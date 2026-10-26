@@ -1,23 +1,26 @@
-# Modrinth Documentation
+# Fewrinth Documentation
 
-Welcome to the Modrinth documentation!
+Documentation for the Fewrinth Minecraft launcher and its codebase.
 
 ## Development
 
-### Pre-requisites
+### Prerequisites
 
-Before you begin, ensure you have the following installed on your machine:
-
-- [Node.js](https://nodejs.org/en/)
+- [Node.js](https://nodejs.org/)
 - [pnpm](https://pnpm.io/)
 
 ### Setup
-
-Follow these steps to set up your development environment:
 
 ```bash
 pnpm install
 pnpm docs:dev
 ```
 
-You should now have a development build of the documentation site running with hot-reloading enabled. Any changes you make to the code will automatically refresh the browser.
+The documentation site runs with hot reloading enabled. Changes to the content are reflected in the browser
+automatically.
+
+### Build
+
+```bash
+pnpm docs:build
+```

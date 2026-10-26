@@ -44,7 +44,7 @@ const messages = defineMessages({
 	body: {
 		id: 'app.update-toast.body',
 		defaultMessage:
-			'Migurinth App v{version} is ready to install! Reload to update now, or automatically when you close Migurinth App.',
+			'Fewrinth v{version} is ready to install! Reload to update now, or automatically when you close Fewrinth.',
 	},
 	reload: {
 		id: 'app.update-toast.reload',
@@ -60,19 +60,15 @@ const messages = defineMessages({
 	},
 	changelog: {
 		id: 'app.update-toast.changelog',
-		defaultMessage: 'Modrinth Changelog',
-	},
-	changelogmigurinth: {
-		id: 'app.update-toast.changelog-migurinth',
-		defaultMessage: 'Migurinth Changelog',
+		defaultMessage: 'Changelog',
 	},
 	meteredBody: {
 		id: 'app.update-toast.body.metered',
-		defaultMessage: `Migurinth App v{version} is available now! Since you're on a metered network, we didn't automatically download it.`,
+		defaultMessage: `Fewrinth v{version} is available now! Since you're on a metered network, we didn't automatically download it.`,
 	},
 	portableBody: {
 		id: 'app.update-toast.body.portable',
-		defaultMessage: `A new version of Migurinth App is available! Please visit our website to download the latest version.`,
+		defaultMessage: `A new version of Fewrinth is available! Please visit the releases page to download the latest version.`,
 	},
 	downloadCompleteTitle: {
 		id: 'app.update-toast.title.download-complete',
@@ -80,7 +76,7 @@ const messages = defineMessages({
 	},
 	downloadedBody: {
 		id: 'app.update-toast.body.download-complete',
-		defaultMessage: `Migurinth App v{version} has finished downloading. Reload to update now, or automatically when you close Migurinth App.`,
+		defaultMessage: `Fewrinth v{version} has finished downloading. Reload to update now, or automatically when you close Fewrinth.`,
 	},
 	portableDownload: {
 		id: 'app.update-toast.portable-download',
@@ -131,7 +127,7 @@ const messages = defineMessages({
 		</p>
 		<div class="flex gap-2 mt-4">
 			<ButtonStyled v-if="isPortable" color="brand">
-				<a href="https://migurinth.miguvt.com/" target="_blank">
+				<a href="https://github.com/shuriv/fewrinth/releases" target="_blank">
 					<DownloadIcon />
 					{{ formatMessage(messages.portableDownload) }}
 				</a>
@@ -153,13 +149,8 @@ const messages = defineMessages({
 				</ButtonStyled>
 			</template>
 			<ButtonStyled>
-				<a href="https://modrinth.com/news/changelog?filter=app">
+				<a href="https://github.com/shuriv/fewrinth/blob/main/changelog.md">
 					{{ formatMessage(messages.changelog) }} <ExternalIcon />
-				</a>
-			</ButtonStyled>
-			<ButtonStyled>
-				<a href="https://github.com/MiguVT/migurinth/blob/main/changelog.md">
-					{{ formatMessage(messages.changelogmigurinth) }} <ExternalIcon />
 				</a>
 			</ButtonStyled>
 		</div>

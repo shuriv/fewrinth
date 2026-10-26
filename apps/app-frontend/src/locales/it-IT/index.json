@@ -33,13 +33,13 @@
     "message": "Gestione risorse"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} è pronta per essere installata! Ricarica per aggiornare ora, o avverrà in automatico alla chiusura di Modrinth App."
+    "message": "Fewrinth v{version} è pronta per essere installata! Ricarica per aggiornare ora, o avverrà in automatico alla chiusura di Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} è stata scaricata. Ricarica per aggiornare ora, o avverrà in automatico alla chiusura di Modrinth App."
+    "message": "Fewrinth v{version} è stata scaricata. Ricarica per aggiornare ora, o avverrà in automatico alla chiusura di Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} è ora disponibile! Poiché sei su una rete a consumo, non l''abbiamo scaricata automaticamente."
+    "message": "Fewrinth v{version} è ora disponibile! Poiché sei su una rete a consumo, non l''abbiamo scaricata automaticamente."
   },
   "app.update-toast.changelog": {
     "message": "Novità"

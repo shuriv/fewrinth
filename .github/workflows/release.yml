@@ -1,4 +1,4 @@
-name: 'Migurinth App Release'
+name: 'Fewrinth App Release'
 
 on:
   workflow_dispatch:
@@ -72,13 +72,13 @@ jobs:
           tag_name: ${{ env.APP_VERSION }}
           name: Release ${{ env.APP_VERSION }}
           body: |
-            A new version of the **MiguRinth** has been released! 🎉
+            A new version of **Fewrinth** has been released! 🎉
 
             🚀 **Download & Install:**
-            - [![Windows](https://img.shields.io/badge/Install-Windows-blue?style=for-the-badge&logo=windows)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Migurinth_${{ env.VERSION }}_x64-setup.exe)
-            - [![Mac](https://img.shields.io/badge/Install-MacOS-black?style=for-the-badge&logo=apple)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Migurinth_${{ env.VERSION }}_universal.dmg)
-            - [![Ubuntu](https://img.shields.io/badge/Install-Ubuntu-orange?style=for-the-badge&logo=ubuntu)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Migurinth_${{ env.VERSION }}_amd64.deb)
-            - [![Linux](https://img.shields.io/badge/Install-AppImage-green?style=for-the-badge&logo=linux)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Migurinth_${{ env.VERSION }}_amd64.AppImage)
+            - [![Windows](https://img.shields.io/badge/Install-Windows-blue?style=for-the-badge&logo=windows)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Fewrinth_${{ env.VERSION }}_x64-setup.exe)
+            - [![Mac](https://img.shields.io/badge/Install-MacOS-black?style=for-the-badge&logo=apple)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Fewrinth_${{ env.VERSION }}_universal.dmg)
+            - [![Ubuntu](https://img.shields.io/badge/Install-Ubuntu-orange?style=for-the-badge&logo=ubuntu)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Fewrinth_${{ env.VERSION }}_amd64.deb)
+            - [![Linux](https://img.shields.io/badge/Install-AppImage-green?style=for-the-badge&logo=linux)](https://github.com/${{ github.repository }}/releases/download/${{ env.APP_VERSION }}/Fewrinth_${{ env.VERSION }}_amd64.AppImage)
           files: |
             artifacts/**/*.AppImage
             artifacts/**/*.AppImage.sig
@@ -137,7 +137,7 @@ jobs:
           cat > $UPDATES_JSON << EOF
           {
             "version": "$VERSION",
-            "notes": "A new version of Migurinth has been released! Check the release page for details.",
+            "notes": "A new version of Fewrinth has been released! Check the release page for details.",
             "pub_date": "$PUB_DATE",
             "platforms": {
           EOF

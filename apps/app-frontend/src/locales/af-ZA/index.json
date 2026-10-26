@@ -24,13 +24,13 @@
     "message": "Hulpbronbestuur"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} is gereed om te installeer! Herlaai nou werk, of outomaties wanneer jy naby Modrinth App."
+    "message": "Fewrinth v{version} is gereed om te installeer! Herlaai nou werk, of outomaties wanneer jy naby Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} klaar afgelaai. Herlaai nou werk, of outomaties wanneer jy naby Modrinth App."
+    "message": "Fewrinth v{version} klaar afgelaai. Herlaai nou werk, of outomaties wanneer jy naby Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} is nou beskikbaar! Aangesien jy op'n gemeterde netwerk, ons het nie outomaties laai dit."
+    "message": "Fewrinth v{version} is nou beskikbaar! Aangesien jy op'n gemeterde netwerk, ons het nie outomaties laai dit."
   },
   "app.update-toast.changelog": {
     "message": "Alle veranderinge"

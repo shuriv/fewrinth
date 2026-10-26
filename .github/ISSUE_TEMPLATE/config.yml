@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 🫶 Support portal
-    about: Get support using through our support website.
-    url: https://support.modrinth.com
-  - name: 💬 Chat on Discord
-    about: Join our Discord server to chat about Modrinth.
-    url: https://discord.modrinth.com
+  - name: 📖 Documentation
+    about: Read the Fewrinth documentation before opening an issue.
+    url: https://github.com/shuriv/fewrinth/tree/main/apps/docs
+  - name: 🐛 Existing issues
+    about: Check whether someone has already reported the same problem.
+    url: https://github.com/shuriv/fewrinth/issues

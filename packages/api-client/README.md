@@ -1,5 +1,3 @@
-![Modrinth Monorepo Cover](/.github/assets/monorepo_cover.png)
-
 # @modrinth/api-client
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-c78aff?style=for-the-badge)](https://www.typescriptlang.org/)
@@ -77,7 +75,7 @@ import { getVersion } from '@tauri-apps/api/app'
 
 const version = await getVersion()
 const client = new TauriModrinthClient({
-	userAgent: `modrinth/theseus/${version} (support@modrinth.com)`,
+	userAgent: `fewrinth/theseus/${version} (https://github.com/shuriv/fewrinth)`,
 	features: [new AuthFeature({ token: 'mrp_...' })],
 })
 

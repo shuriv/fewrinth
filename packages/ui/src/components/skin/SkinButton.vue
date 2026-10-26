@@ -114,8 +114,8 @@ function onImageLoad(type: 'forward' | 'backward') {
 		linear-gradient(
 			157.61deg,
 			var(--color-brand) -76.68%,
-			rgba(27, 217, 106, 0.534) -38.61%,
-			rgba(12, 89, 44, 0.6) 100.4%
+			rgba(245, 166, 35, 0.534) -38.61%,
+			rgba(120, 66, 10, 0.6) 100.4%
 		),
 		var(--color-bg);
 }

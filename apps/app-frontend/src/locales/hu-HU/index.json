@@ -33,13 +33,13 @@
     "message": "Erőforráskezelés"
   },
   "app.update-toast.body": {
-    "message": "A Modrinth App v{version} telepítésre kész! Frissítéshez indítsa újra a programot, vagy zárja be a Modrinth App alkalmazást, és a frissítés automatikusan megtörténik."
+    "message": "A Fewrinth v{version} telepítésre kész! Frissítéshez indítsa újra a programot, vagy zárja be a Fewrinth alkalmazást, és a frissítés automatikusan megtörténik."
   },
   "app.update-toast.body.download-complete": {
-    "message": "A Modrinth App v{version} letöltése befejeződött. Frissítéshez indítsa újra az alkalmazást, vagy zárja be a Modrinth App alkalmazást, és a frissítés automatikusan megtörténik."
+    "message": "A Fewrinth v{version} letöltése befejeződött. Frissítéshez indítsa újra az alkalmazást, vagy zárja be a Fewrinth alkalmazást, és a frissítés automatikusan megtörténik."
   },
   "app.update-toast.body.metered": {
-    "message": "A Modrinth App v{version} már elérhető! Mivel díjköteles hálózaton vagy, így nem töltöttük le automatikusan."
+    "message": "A Fewrinth v{version} már elérhető! Mivel díjköteles hálózaton vagy, így nem töltöttük le automatikusan."
   },
   "app.update-toast.changelog": {
     "message": "Változtatások"

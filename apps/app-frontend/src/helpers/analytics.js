@@ -1,24 +1,11 @@
-import { posthog } from 'posthog-js'
+// Fewrinth does not collect telemetry. These helpers are intentionally no-ops so
+// that the inherited UI code can keep calling them without sending any data.
+export const initAnalytics = () => {}
 
-export const initAnalytics = () => {
-	posthog.init('phc_9Iqi6lFs9sr5BSqh9RRNRSJ0mATS9PSgirDiX3iOYJ', {
-		persistence: 'localStorage',
-		api_host: 'https://posthog.modrinth.com',
-	})
-}
+export const debugAnalytics = () => {}
 
-export const debugAnalytics = () => {
-	posthog.debug()
-}
+export const optOutAnalytics = () => {}
 
-export const optOutAnalytics = () => {
-	posthog.opt_out_capturing()
-}
+export const optInAnalytics = () => {}
 
-export const optInAnalytics = () => {
-	posthog.opt_in_capturing()
-}
-
-export const trackEvent = (eventName, properties) => {
-	posthog.capture(eventName, properties)
-}
+export const trackEvent = () => {}

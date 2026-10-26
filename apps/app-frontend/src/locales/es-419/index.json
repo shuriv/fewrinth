@@ -33,13 +33,13 @@
     "message": "Gestión de recursos"
   },
   "app.update-toast.body": {
-    "message": "¡Modrinth App v{version} lista para instalar! Actualiza ahora o automáticamente al cerrar la aplicación."
+    "message": "¡Fewrinth v{version} lista para instalar! Actualiza ahora o automáticamente al cerrar la aplicación."
   },
   "app.update-toast.body.download-complete": {
-    "message": "La descarga de la Modrinth App v{version} ha finalizado. Actualiza ahora o automáticamente al cerrar la aplicación Modrinth."
+    "message": "La descarga de la Fewrinth v{version} ha finalizado. Actualiza ahora o automáticamente al cerrar la aplicación Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "¡Modrinth App v{version} ya está disponible! Como estás en una red con límite de datos, no se descargó automáticamente."
+    "message": "¡Fewrinth v{version} ya está disponible! Como estás en una red con límite de datos, no se descargó automáticamente."
   },
   "app.update-toast.changelog": {
     "message": "Registro de cambios"

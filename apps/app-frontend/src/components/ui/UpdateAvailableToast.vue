@@ -14,7 +14,7 @@ let checkInterval: ReturnType<typeof setInterval> | null = null
 async function checkForUpdate() {
 	try {
 		const [response, currentVersion] = await Promise.all([
-			fetch('https://launcher-files.modrinth.com/updates.json'),
+			fetch('https://github.com/shuriv/fewrinth/releases/latest/download/updates.json'),
 			getVersion(),
 		])
 		const updates = await response.json()
@@ -54,7 +54,7 @@ const messages = defineMessages({
 	body: {
 		id: 'app.update-toast.body.linux',
 		defaultMessage:
-			'Modrinth App v{version} is available. Use your package manager to update for the latest features and fixes!',
+			'Fewrinth v{version} is available. Use your package manager to update for the latest features and fixes!',
 	},
 	download: {
 		id: 'app.update-toast.download-page',

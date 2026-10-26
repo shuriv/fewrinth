@@ -33,13 +33,13 @@
     "message": "Administrare resurse"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} este gata de instalare! Reîncarcă pentru a actualiza acum, sau automat când închizi Modrinth App."
+    "message": "Fewrinth v{version} este gata de instalare! Reîncarcă pentru a actualiza acum, sau automat când închizi Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} a terminat descărcarea. Reîncarcă pentru a actualiza acum, sau automat când închizi Modrinth App."
+    "message": "Fewrinth v{version} a terminat descărcarea. Reîncarcă pentru a actualiza acum, sau automat când închizi Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} este disponibilă acum! Deoarece ești pe o rețea cu trafic limitat, nu am descărcat-o automat."
+    "message": "Fewrinth v{version} este disponibilă acum! Deoarece ești pe o rețea cu trafic limitat, nu am descărcat-o automat."
   },
   "app.update-toast.changelog": {
     "message": "Istoric modificări"

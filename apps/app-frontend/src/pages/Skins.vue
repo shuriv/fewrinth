@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
 	EditIcon,
-	ExcitedRinthbot,
 	LogInIcon,
 	PlusIcon,
 	SpinnerIcon,
@@ -100,14 +99,14 @@ const skinNametag = computed(() =>
 )
 
 const isOnlineUser = computed(() => {
-  if (!currentUser.value) return false
+	if (!currentUser.value) return false
 
-  // Check if user has offline tokens
-  const hasOfflineToken =
-    (currentUser.value.access_token && currentUser.value.access_token.startsWith('offline')) ||
-    (currentUser.value.refresh_token && currentUser.value.refresh_token.startsWith('offline'))
+	// Check if user has offline tokens
+	const hasOfflineToken =
+		(currentUser.value.access_token && currentUser.value.access_token.startsWith('offline')) ||
+		(currentUser.value.refresh_token && currentUser.value.refresh_token.startsWith('offline'))
 
-  return !hasOfflineToken
+	return !hasOfflineToken
 })
 
 let userCheckInterval: number | null = null
@@ -129,13 +128,13 @@ async function deleteSkin() {
 
 async function loadCapes() {
 	try {
-    // Don't load capes for offline users
-    if (!isOnlineUser.value) {
-      capes.value = []
-      defaultCape.value = undefined
-      originalDefaultCape.value = undefined
-      return
-    }
+		// Don't load capes for offline users
+		if (!isOnlineUser.value) {
+			capes.value = []
+			defaultCape.value = undefined
+			originalDefaultCape.value = undefined
+			return
+		}
 		capes.value = (await get_available_capes()) ?? []
 		defaultCape.value = capes.value.find((c) => c.is_equipped)
 		originalDefaultCape.value = defaultCape.value
@@ -148,12 +147,12 @@ async function loadCapes() {
 
 async function loadSkins() {
 	try {
-    if (!isOnlineUser.value) {
-      skins.value = []
-      selectedSkin.value = null
-      originalSelectedSkin.value = null
-      return
-    }
+		if (!isOnlineUser.value) {
+			skins.value = []
+			selectedSkin.value = null
+			originalSelectedSkin.value = null
+			return
+		}
 
 		skins.value = (await get_available_skins()) ?? []
 		generateSkinPreviews(skins.value, capes.value)
@@ -308,10 +307,10 @@ async function checkUserChanges() {
 		const defaultId = await get_default_user()
 		if (defaultId !== currentUserId.value) {
 			await loadCurrentUser()
-      if (isOnlineUser.value) {
-        await loadCapes()
-        await loadSkins()
-      }
+			if (isOnlineUser.value) {
+				await loadCapes()
+				await loadSkins()
+			}
 		}
 	} catch (error) {
 		if (currentUser.value && error instanceof Error) {
@@ -323,7 +322,7 @@ async function checkUserChanges() {
 // Load user first, then conditionally load skins and capes
 await loadCurrentUser()
 if (isOnlineUser.value) {
-  await Promise.all([loadCapes(), loadSkins()])
+	await Promise.all([loadCapes(), loadSkins()])
 }
 </script>
 
@@ -461,18 +460,18 @@ if (isOnlineUser.value) {
 			class="bg-bg-raised card-shadow rounded-lg p-7 flex flex-col gap-5 shadow-md relative max-w-xl w-full mx-auto"
 		>
 			<img
-				:src="ExcitedRinthbot"
-				alt="Excited Modrinth Bot"
+				src="/fewrinth-logo.svg"
+				alt="Fewrinth logo"
 				class="absolute -top-28 right-8 md:right-20 h-28 w-auto"
 			/>
 			<div
-				class="absolute top-0 left-0 w-full h-[1px] opacity-40 bg-gradient-to-r from-transparent via-green-500 to-transparent"
+				class="absolute top-0 left-0 w-full h-[1px] opacity-40 bg-gradient-to-r from-transparent via-brand to-transparent"
 				style="
 					background: linear-gradient(
 						to right,
 						transparent 2rem,
-						var(--color-green) calc(100% - 13rem),
-						var(--color-green) calc(100% - 5rem),
+						var(--color-brand) calc(100% - 13rem),
+						var(--color-brand) calc(100% - 5rem),
 						transparent calc(100% - 2rem)
 					);
 				"
@@ -481,8 +480,8 @@ if (isOnlineUser.value) {
 			<div class="flex flex-col gap-5">
 				<h1 class="text-3xl font-extrabold m-0">Please sign-in</h1>
 				<p class="text-lg m-0">
-					Please sign into your Microsoft account to use the skin management features of the
-					Modrinth app. You would need internet connection and have a valid minecraft license.
+					Please sign into your Microsoft account to use the skin management features of Fewrinth.
+					You would need internet connection and have a valid minecraft license.
 				</p>
 				<ButtonStyled v-show="accountsCard" color="brand" :disabled="accountsCard.loginDisabled">
 					<button :disabled="accountsCard.loginDisabled" @click="login">

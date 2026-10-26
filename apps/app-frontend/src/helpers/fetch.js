@@ -6,7 +6,9 @@ export const useFetch = async (url, item, isSilent) => {
 		const version = await getVersion()
 		return await fetch(url, {
 			method: 'GET',
-			headers: { 'User-Agent': `modrinth/theseus/${version} (support@modrinth.com)` },
+			headers: {
+				'User-Agent': `fewrinth/theseus/${version} (https://github.com/shuriv/fewrinth)`,
+			},
 		})
 	} catch (err) {
 		if (!isSilent) {

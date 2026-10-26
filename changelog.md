@@ -1,38 +1,76 @@
-# Changelog for Migurinth
+# Changelog for Fewrinth
 
-Note: The Modrinth Changelog is available [here](https://modrinth.com/news/changelog?filter=app)
+All notable changes to Fewrinth are documented in this file.
 
-All notable changes to the Migurinth project will be documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Builds track the corresponding upstream Modrinth App
+version with a Fewrinth suffix.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), following with a "-{migurinth version}" suffix.
+Upstream Modrinth App release notes are available on the
+[Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
-## [0.10.16-136] - 2025-10-31
-
-### Changed
-
-- Updated base project (Modrinth) to 0.10.16, changelog [here](https://modrinth.com/news/changelog?filter=app).
-
-## [0.10.15-136] - 2025-10-27
-
-### Changed
-
-- Updated base project (Modrinth) to 0.10.15, changelog [here](https://modrinth.com/news/changelog?filter=app).
-
-## [0.10.10-136] - 2025-10-05
+## [Unreleased]
 
 ### Added
 
-- Added changelog file.
-- Added different changelog buttons: one for updating Modrinth and another for Migurinth.
-- Updated update notification when in portable mode to use the new UpdateToast component.
-
-## [0.10.10-135] - 2025-10-05
-
-### Fixed
-
-- Fixed an issue where the ErrorModal would not be called correctly.
+- Fewrinth branding across the launcher, installer, documentation, and repository assets.
+- Yellow accent theme as the default Fewrinth color.
+- Fewrinth documentation for installation, portable mode, and contributing.
 
 ### Changed
 
-- Updated base project (Modrinth) to 0.10.10, changelog [here](https://modrinth.com/news/changelog?filter=app).
+- Rebranded the project from Migurinth to Fewrinth.
+- Replaced inherited application, tray, and installer icons with the Fewrinth feather logo.
+- Renamed the portable data directory and default application data directory to `FewrinthData` and `Fewrinth`.
+- Rewrote the README and project documentation for Fewrinth.
+- Updated the application user agent, repository links, and update endpoints for Fewrinth.
+
+### Removed
+
+- Telemetry, analytics, and Sentry crash reporting.
+- Ads and the personalized ads settings UI; Fewrinth always runs with the ad-free Modrinth+ layout.
+- Discord Rich Presence, which relied on upstream Modrinth credentials.
+- Upstream and Migurinth branding assets that are not part of Fewrinth.
+
+### Fixed
+
+- Corrected the desktop application identifier and bundle metadata.
+- Corrected update notification links for Fewrinth releases and its changelog.
+
+## [0.10.16-136] - 2025-10-31
+
+_Inherited from Migurinth before the Fewrinth rebrand._
+
+### Changed
+
+- Updated the base project (Modrinth App) to 0.10.16.
+
+## [0.10.15-136] - 2025-10-27
+
+_Inherited from Migurinth before the Fewrinth rebrand._
+
+### Changed
+
+- Updated the base project (Modrinth App) to 0.10.15.
+
+## [0.10.10-136] - 2025-10-05
+
+_Inherited from Migurinth before the Fewrinth rebrand._
+
+### Added
+
+- Added a changelog file.
+- Added separate changelog buttons for the upstream Modrinth App and the fork.
+- Updated the portable-mode update notification to use the new update toast.
+
+## [0.10.10-135] - 2025-10-05
+
+_Inherited from Migurinth before the Fewrinth rebrand._
+
+### Fixed
+
+- Fixed an issue where the error modal would not be shown correctly.
+
+### Changed
+
+- Updated the base project (Modrinth App) to 0.10.10.

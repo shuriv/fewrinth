@@ -1,51 +1,47 @@
 ---
 title: Getting started
-description: How can I contribute to Modrinth?
+description: How can I contribute to Fewrinth?
 sidebar:
   order: 1
 ---
 
-# Contributing to Modrinth
+# Contributing to Fewrinth
 
-Every public-facing aspect of Modrinth, including everything from our [API/backend][labrinth] and [frontend][knossos] to our [Gradle plugin][minotaur] and [launcher][theseus], is released under free and open source licenses on [GitHub]. As such, we love contributions from community members! Before proceeding to do so, though, there are a number of things you'll want to keep in mind throughout the process, as well as some details specific to certain projects.
+Fewrinth is an open-source project and contributions are welcome. The launcher, its frontend, the documentation, and
+the inherited Modrinth-compatible services all live in the [Fewrinth monorepo][github].
 
-## Things to keep in mind
+## Before You Start
 
-### Consult people on Discord
+### Open an issue or discussion first
 
-There are a number of reasons to want to consult with people on our [Discord] before making a pull request. For example, if you're not sure whether something is a good idea or not, if you're not sure how to implement something, or if you can't get something working, these would all be good opportunities to create a thread in the `#development` forum channel.
-
-If you intend to work on new features, to make significant codebase changes, or to make UI/design changes, please open a discussion thread first to ensure your work is put to its best use.
+For new features, significant codebase changes, or UI and design changes, open an issue or discussion before writing
+code. This avoids duplicated work and makes sure the change fits the project.
 
 ### Don't get discouraged
 
-At times, pull requests may be rejected or left unmerged for a variation of reasons. Don't take it personally, and don't get discouraged! Sometimes a contribution just isn't the right fit for the time, or it might have just been lost in the mess of other things to do. Remember, the core Modrinth team are often busy, whether it be on a specific project/task or on external factors such as offline responsibilities. It all falls back to the same thing: don't get discouraged!
+Pull requests may be declined or take time to review. Fewrinth is maintained in spare time, so please be patient. A
+declined pull request is not a judgement of your work, and smaller, focused contributions are easier to review and
+merge.
 
 ### Code isn't the only way to contribute
 
-You don't need to know how to program to contribute to Modrinth. Quality assurance, supporting the community, coming up with feature ideas, and making sure your voice is heard in public decisions are all great ways to contribute to Modrinth. If you find bugs, reporting them on the appropriate issue tracker is your responsibility; however, remember that potential security breaches and exploits must instead be reported in accordance with our [security policy](https://modrinth.com/legal/security).
+You do not need to know how to program to help. Testing builds, reporting bugs with clear reproduction steps,
+improving documentation, and suggesting features are all valuable contributions.
 
-## Project-specific details
+Security issues should not be reported in public issues. Use the
+[GitHub security advisory form](https://github.com/shuriv/fewrinth/security/advisories/new) instead.
 
-If you wish to contribute code to a specific project, here's the place to start. Most of Modrinth is written in the [Rust language](https://www.rust-lang.org), but some things are written in other languages/frameworks like [Nuxt.js](https://nuxtjs.org) or Java.
+## Project-Specific Details
 
-Most of Modrinth's code is in our monorepo, which you can find [here](https://github.com/modrinth/code). Our monorepo is powered by [Turborepo](https://turborepo.org).
+Most of Fewrinth is written in [Rust](https://www.rust-lang.org), with Vue and TypeScript for the user interfaces. The
+monorepo is powered by [Turborepo](https://turborepo.org).
 
 Follow the project-specific instructions below to get started:
 
-- [Knossos (frontend)](/contributing/knossos)
-- [Theseus (Modrinth App)](/contributing/theseus)
-- [Minotaur (Gradle plugin)](/contributing/minotaur)
-- [Labrinth (API/backend)](/contributing/labrinth)
-- [Daedalus (Metadata service)](/contributing/daedalus)
-- [Docs (Developer/Contributor Documentation)](/contributing/docs)
+- [The Fewrinth desktop app (Theseus)](/contributing/theseus)
+- [The web frontend (Knossos)](/contributing/knossos)
+- [Labrinth (Modrinth-compatible API)](/contributing/labrinth)
+- [Daedalus (metadata service)](/contributing/daedalus)
+- [Documentation](/contributing/docs)
 
-[Discord]: https://discord.modrinth.com
-[GitHub]: https://github.com/modrinth
-[knossos]: https://github.com/modrinth/code/tree/main/apps/frontend
-[labrinth]: https://github.com/modrinth/labrinth
-[theseus]: https://github.com/modrinth/theseus
-[minotaur]: https://github.com/modrinth/minotaur
-[docs]: https://github.com/modrinth/code/tree/main/apps/docs
-[Rust]: https://www.rust-lang.org/tools/install
-[pnpm]: https://pnpm.io
+[github]: https://github.com/shuriv/fewrinth

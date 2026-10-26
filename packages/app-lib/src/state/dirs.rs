@@ -46,7 +46,7 @@ impl DirectoryInfo {
         if let Some(exe_dir) = Self::exe_dir() {
             let portable_txt = exe_dir.join("portable.txt");
             if portable_txt.exists() {
-                return Some(exe_dir.join("MigurinthData"));
+                return Some(exe_dir.join("FewrinthData"));
             }
         }
         None
@@ -82,7 +82,7 @@ impl DirectoryInfo {
         }
         // Otherwise, use THESEUS_CONFIG_DIR if set
         Self::env_path("THESEUS_CONFIG_DIR")
-            .or_else(|| Some(dirs::data_dir()?.join("Migurinth")))
+            .or_else(|| Some(dirs::data_dir()?.join("Fewrinth")))
     }
 
     /// Get all paths needed for Theseus to operate properly

@@ -33,13 +33,13 @@
     "message": "Kaynak yönetimi"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} kuruluma hazır! Şimdi güncellemek için uygulamayı yeniden yükle ya da sen Modrinth App'i kapatınca otomatik olarak güncellensin."
+    "message": "Fewrinth v{version} kuruluma hazır! Şimdi güncellemek için uygulamayı yeniden yükle ya da sen Fewrinth'i kapatınca otomatik olarak güncellensin."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} indirildi. Şimdi güncellemek için uygulamayı yeniden yükle ya da Modrinth App'i kapatınca otomatik olarak güncellensin."
+    "message": "Fewrinth v{version} indirildi. Şimdi güncellemek için uygulamayı yeniden yükle ya da Fewrinth'i kapatınca otomatik olarak güncellensin."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} artık mevcut! Ölçülü ağda olduğunuzdan otomatik olarak indirmedik."
+    "message": "Fewrinth v{version} artık mevcut! Ölçülü ağda olduğunuzdan otomatik olarak indirmedik."
   },
   "app.update-toast.changelog": {
     "message": "Değişiklikler"

@@ -28,10 +28,10 @@ pub use state::State;
 pub use state::dirs::DirectoryInfo;
 pub fn launcher_user_agent() -> String {
     const LAUNCHER_BASE_USER_AGENT: &str =
-        concat!("migurinth/theseus/", env!("CARGO_PKG_VERSION"),);
+        concat!("fewrinth/theseus/", env!("CARGO_PKG_VERSION"),);
 
     format!(
-        "{} ({}; cuentas@migurinth.com)",
+        "{} ({}; https://github.com/shuriv/fewrinth)",
         LAUNCHER_BASE_USER_AGENT,
         std::env::consts::OS
     )

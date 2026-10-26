@@ -7,20 +7,20 @@ body:
     attributes:
       label: Please confirm the following.
       options:
-        - label: I checked the [existing issues](https://github.com/modrinth/code/issues?q=is%3Aissue) for duplicate feature requests
+        - label: I checked the [existing issues](https://github.com/shuriv/fewrinth/issues?q=is%3Aissue) for duplicate feature requests
           required: true
-        - label: I have checked that this feature request is not on our [roadmap](https://roadmap.modrinth.com)
+        - label: I have read the [documentation](https://github.com/shuriv/fewrinth/tree/main/apps/docs)
           required: true
   - type: dropdown
     id: projects
     attributes:
-      label: What parts of Modrinth is your feature request related too?
+      label: Which part of Fewrinth is your feature request related to?
       multiple: true
       options:
-        - Modrinth App
-        - Modrinth.com website
-        - Modrinth Hosting
-        - Modrinth API for developers
+        - Desktop launcher
+        - Documentation
+        - Build and packaging
+        - Other
   - type: textarea
     attributes:
       label: Is your suggested feature related to a problem? Please describe.

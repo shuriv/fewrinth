@@ -1,44 +1,47 @@
 ---
-title: Theseus (Modrinth App)
-description: Guide for contributing to Modrinth's desktop app
+title: Theseus (Fewrinth App)
+description: Guide for contributing to the Fewrinth desktop app
 ---
 
-This project is part of our [monorepo](https://github.com/modrinth/code). You can find it in the `apps/app` directory.
+This project is part of the [Fewrinth monorepo](https://github.com/shuriv/fewrinth). You can find it in the `apps/app`
+directory.
 
-[theseus] is the Tauri-based launcher that lets users conveniently play any mod or modpack on Modrinth. It uses the Rust-based Tauri as the backend and Vue.js as the frontend. To get started, install [pnpm], [Rust], and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. Then, run the following commands:
+Theseus is the Tauri-based launcher that lets users play modded and vanilla Minecraft. It uses Rust for the backend and
+Vue.js for the frontend. To get started, install [pnpm], [Rust], and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. Then run:
 
 ```bash
 pnpm install
-pnpm run app:dev
+pnpm app:dev
 ```
 
-Once the commands finish, you'll be viewing a Tauri window with Nuxt.js hot reloading.
+Once the commands finish, a Tauri window opens with Vue hot reloading enabled.
 
-You can use `pnpm run lint` to find any eslint problems, and `pnpm run fix` to try automatically fixing those problems.
+Use `pnpm lint` to check for ESLint problems and `pnpm fix` to fix the ones that can be fixed automatically.
 
 ### Theseus Architecture
 
-Theseus is split up into three parts:
+Theseus is split into three parts:
 
-- `apps/app-frontend`: The Vue.JS frontend for the app
-- `packages/app-lib`: The library holding all the core logic for the desktop app
-- `apps/app`: The Tauri-based Rust app. This primarily wraps around the library with some additional logic for Tauri.
+- `apps/app-frontend`: The Vue.js frontend for the app
+- `packages/app-lib`: The library holding the core launcher logic
+- `apps/app`: The Tauri-based Rust app, which wraps the library with Tauri-specific logic
 
-The app's internal database is stored in SQLite. For production builds, this is found at <APPDIR>/app.db.
+The app's internal database is stored in SQLite. For production builds, `app.db` is stored in the Fewrinth data
+directory. When running SQLx commands, set the `DATABASE_URL` environment variable to the path of that database.
 
-When running SQLX commands, be sure to set the `DATABASE_URL` environment variable to the path of the database.
-
-You can edit the app's data directory using the `THESEUS_CONFIG_DIR` environment variable.
+You can change the app's data directory with the `THESEUS_CONFIG_DIR` environment variable. See
+[portable mode](/guide/portable-mode) for a self-contained setup.
 
 #### Ready to open a PR?
 
-If you're prepared to contribute by submitting a pull request, ensure you have met the following criteria:
+If you are preparing a pull request, make sure you have:
 
-- Run `pnpm run fix` to address any fixable issues automatically.
-- Run `cargo fmt` to format Rust-related code.
-- Run `cargo clippy` to validate Rust-related code.
-- Run `cargo sqlx prepare --package theseus` if you've changed any SQL code to validate statements.
+- Run `pnpm fix` to address fixable issues automatically.
+- Run `cargo fmt` to format Rust code.
+- Run `cargo clippy` to validate Rust code.
+- Run `cargo sqlx prepare --package theseus` if you changed any SQL.
 
-[theseus]: https://github.com/modrinth/code/tree/main/apps/app
+[theseus]: https://github.com/shuriv/fewrinth/tree/main/apps/app
 [Rust]: https://www.rust-lang.org/tools/install
 [pnpm]: https://pnpm.io

@@ -110,7 +110,7 @@ provideNotificationManager(notificationManager)
 const { handleError, addNotification } = notificationManager
 
 const tauriApiClient = new TauriModrinthClient({
-	userAgent: `modrinth/theseus/${getVersion()} (support@modrinth.com)`,
+	userAgent: `fewrinth/theseus/${getVersion()} (https://github.com/shuriv/fewrinth)`,
 	features: [
 		new AuthFeature({
 			token: async () => (await getCreds()).session,

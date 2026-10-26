@@ -1,163 +1,138 @@
 ---
 title: Portable Mode
-description: Learn how to use Modrinth App in portable mode for maximum flexibility and convenience.
+description: Run Fewrinth and all of its data from a USB drive or any folder.
+sidebar:
+  order: 2
 ---
 
-The Modrinth App supports **portable mode**, which allows you to run the application from any location without requiring installation to system directories. In portable mode, all application data is stored alongside the executable, making it perfect for USB drives, shared computers, or when you want a completely self-contained setup.
+Fewrinth supports **portable mode**, which lets you run the launcher from any location without installing it to system
+directories. In portable mode, all application data is stored alongside the executable, making it useful for USB
+drives, shared computers, and self-contained setups.
 
-## What is Portable Mode?
+## What Portable Mode Changes
 
-Portable mode changes how the Modrinth App stores its data. Instead of using system directories like:
+Instead of storing data in the system data directory:
 
-- `%APPDATA%\ModrinthApp` (Windows)
-- `~/Library/Application Support/ModrinthApp` (macOS)
-- `~/.local/share/ModrinthApp` (Linux)
+- `%APPDATA%\Fewrinth` (Windows)
+- `~/Library/Application Support/Fewrinth` (macOS)
+- `~/.local/share/Fewrinth` (Linux)
 
-All data is stored in a `ModrinthAppData` folder right next to the executable, making the entire installation truly portable.
-
-## Benefits of Portable Mode
-
-- **No Installation Required**: Run directly from any location
-- **System Independence**: No registry entries or system directory modifications
-- **Easy Backup**: Simply copy the entire folder to backup everything
-- **Multi-System**: Use the same setup across different computers
-- **Clean Removal**: Delete the folder to completely remove all traces
-- **Isolation**: Perfect for testing without affecting main installations
+Fewrinth stores everything in a `FewrinthData` folder next to the executable.
 
 ## Enabling Portable Mode
 
-To enable portable mode, simply create an empty file named `portable.txt` in the same directory as your Modrinth App executable, then launch the app. The app will automatically detect the file and enable portable mode. All app data will be stored in a `ModrinthAppData` folder next to the executable.
+1. Place the Fewrinth executable in a writable folder.
+2. Create an empty file named `portable.txt` in the same folder as the executable.
+3. Start Fewrinth.
 
-```
-YourFolder/
-├── Modrinth App.exe (or modrinth-app on Linux/macOS)
-├── portable.txt          ← Create this file
-└── ModrinthAppData/      ← Created automatically on first run
+The app detects `portable.txt` on launch and creates `FewrinthData` automatically.
+
+```text
+Fewrinth/
+├── Fewrinth (or Fewrinth.exe)
+├── portable.txt
+└── FewrinthData/        # Created on first launch
 ```
 
 ## Directory Structure
 
-When portable mode is enabled, your directory structure will look like this:
-
-```
+```text
 YourPortableFolder/
-├── Modrinth App.exe          # The application executable
-├── portable.txt              # Enables portable mode (Method 1)
-└── ModrinthAppData/          # All app data stored here
-    ├── profiles/             # Minecraft instances and profiles
-    │   ├── vanilla/
-    │   ├── modded/
-    │   └── ...
-    ├── caches/               # Downloaded files cache
-    │   ├── mods/
-    │   ├── resource_packs/
-    │   └── ...
-    ├── launcher_logs/        # Application logs
-    ├── meta/                 # Metadata files
-    └── app.db               # Application database
+├── Fewrinth              # The application executable (Fewrinth.exe on Windows)
+├── portable.txt          # Enables portable mode
+└── FewrinthData/         # All launcher data
+    ├── profiles/         # Minecraft instances
+    ├── caches/           # Downloaded files and icons
+    ├── meta/             # Minecraft metadata
+    ├── launcher_logs/    # Launcher logs
+    └── app.db            # Launcher database
 ```
 
 ## Creating a Portable Installation
 
-### From Source (Developers)
+### From a Release
 
-If you're building from source:
+1. Download the Fewrinth executable from the [releases page](https://github.com/shuriv/fewrinth/releases).
+2. Place it in the folder you want to use.
+3. Create an empty `portable.txt` file next to it.
+4. Launch Fewrinth.
 
-1. Build the application:
+### From Source
 
-   ```bash
-   pnpm app:build
-   ```
-
-2. Copy the executable from `target/release/` to your portable folder
-
-3. Create the portable indicator:
-   ```bash
-   # Create portable.txt file
-   echo "Portable mode enabled" > portable.txt
-   ```
-
-### From Release Binary
-
-1. Download the Modrinth App executable from [modrinth.com/app](https://modrinth.com/app)
-2. Place it in your desired portable folder
-3. Create an empty `portable.txt` file next to the executable
-4. Launch the app
+1. Build the application with `pnpm app:build`.
+2. Copy the executable from `target/release/` into your portable folder.
+3. Create an empty `portable.txt` file next to it.
+4. Launch the app.
 
 ## Use Cases
 
-### USB Drive Setup
+### USB Drive
 
-Perfect for carrying your complete Minecraft setup on a USB drive:
+Keep your launcher, instances, and settings together on a USB drive:
 
-```
+```text
 USB_Drive/
-├── ModrinthApp/
-│   ├── Modrinth App.exe
-│   ├── portable.txt
-│   └── ModrinthAppData/
-└── other_files/
+└── Fewrinth/
+    ├── Fewrinth.exe
+    ├── portable.txt
+    └── FewrinthData/
 ```
 
-### Shared Computer
+### Shared Computers
 
-Use your personal setup on shared computers without affecting other users or requiring installation permissions.
+Use your own setup on a shared computer without installing anything or affecting other users.
 
-### Testing Environment
+### Testing
 
-Test different modrinth configurations or app versions without affecting your main installation.
+Try different Fewrinth versions or configurations without changing your main installation.
 
-### System Migration
+### Migration
 
-Easily move your entire Minecraft setup to a new computer by copying the portable folder.
+Move your entire Minecraft setup to another computer by copying the portable folder.
 
 ## Switching Between Modes
 
-### Converting Regular Installation to Portable
+### Regular Installation to Portable
 
-1. Create a portable folder with the executable and `portable.txt`
-2. Copy your existing data from the system directory to `ModrinthAppData/`
-3. Launch the portable version
+1. Create a portable folder containing the executable and `portable.txt`.
+2. Copy your existing data from the system data directory into `FewrinthData/`.
+3. Launch the portable version.
 
-### Converting Portable to Regular Installation
+### Portable to Regular Installation
 
-1. Install the app normally
-2. Copy data from `ModrinthAppData/` to the system directory
-3. Remove the `portable.txt` file
+1. Install Fewrinth normally.
+2. Copy the contents of `FewrinthData/` into the system data directory.
+3. Remove `portable.txt` and the portable folder.
 
 ## Technical Notes
 
-- **Detection**: Portable mode is enabled only by the presence of `portable.txt` next to the executable
-- **Config Directory**: The app sets the `THESEUS_CONFIG_DIR` environment variable automatically when portable mode is detected, ensuring all components use the correct data directory
-- **Performance**: Portable mode has identical performance to regular installations
-- **Platform Support**: Available on Windows, macOS, and Linux
-- **First Launch**: The `ModrinthAppData` directory is created automatically on first run
-- **File Permissions**: Ensure the portable folder has write permissions
+- **Detection:** Portable mode is enabled only by the presence of `portable.txt` next to the executable.
+- **Config Directory:** Fewrinth sets the `THESEUS_CONFIG_DIR` environment variable automatically so that all components
+  use the portable data directory.
+- **Platform Support:** Windows, macOS, and Linux.
+- **File Permissions:** Make sure the portable folder is writable.
 
 ## Troubleshooting
 
-### App Not Detecting Portable Mode
+### Portable Mode Is Not Detected
 
-- Verify `portable.txt` is in the same directory as the executable
-- Check file permissions on the portable folder
+- Confirm `portable.txt` is in the same folder as the executable.
+- Check that the file is named exactly `portable.txt` and is not a directory.
+- Verify the launcher has permission to read the folder.
 
-### Data Not Saving
+### Data Is Not Saving
 
-- Ensure the portable folder has write permissions
-- Check that antivirus software isn't blocking file creation
-- Verify there's sufficient disk space
+- Make sure the portable folder is writable.
+- Check that antivirus software is not blocking file creation.
+- Confirm there is enough free disk space.
 
 ### Performance Issues
 
-- Portable mode shouldn't affect performance
-- If using a USB drive, ensure it has adequate read/write speeds
-- Consider using USB 3.0+ for better performance
+Portable mode does not change performance. If you use a USB drive, prefer USB 3.0 or newer for reasonable read and
+write speeds.
 
-## Security Considerations
+## Security
 
-- **Portable Storage**: Be mindful of where you store portable installations
-- **Data Encryption**: Consider encrypting USB drives with sensitive data
-- **Access Control**: Set appropriate file permissions on shared systems
-- **Backup**: Regularly backup your portable installation
-
-Portable mode makes the Modrinth App incredibly flexible and convenient for various use cases while maintaining all the functionality of a standard installation.
+- Store portable installations in a location you control.
+- Consider encrypting removable drives that contain account data.
+- Back up your portable folder regularly.

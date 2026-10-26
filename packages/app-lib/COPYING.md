@@ -1,9 +1,18 @@
 # Copying
 
-The source code of Modrinth App's backend is licensed under the GNU General Public License, Version 3 only, which is provided in the file [LICENSE](./LICENSE). However, some files listed below are licensed under a different license.
+The source code of Fewrinth's backend library is licensed under the GNU General Public License, Version 3 only, which
+is provided in the file [LICENSE](./LICENSE). Some files listed below are licensed under a different license.
 
-## Modrinth logo
+## Fewrinth logo
 
-The use of Modrinth branding elements, including but not limited to the wrench-in-labyrinth logo, the landing image, and any variations thereof, is strictly prohibited without explicit written permission from Rinth, Inc. This includes trademarks, logos, or other branding elements.
+The Fewrinth name and feather logo are branding of the Fewrinth project.
 
-> All rights reserved. © 2020-2025 Rinth, Inc.
+> Copyright © 2026 Fewrinth contributors. All rights reserved.
+
+The branding assets are not licensed under the GPL, and modified distributions must not imply that they are official
+Fewrinth releases.
+
+## Upstream content
+
+The backend library is derived from the Modrinth App backend. Modrinth branding remains the property of Rinth, Inc. and
+is not included in this fork. Fewrinth is not affiliated with or endorsed by Rinth, Inc.

@@ -8,6 +8,7 @@
 		"app:dev": "turbo run dev --filter=@modrinth/app",
 		"app:build": "turbo run build --filter=@modrinth/app",
 		"docs:dev": "turbo run dev --filter=@modrinth/docs",
+		"docs:build": "turbo run build --filter=@modrinth/docs",
 		"pages:build": "NITRO_PRESET=cloudflare-pages pnpm --filter frontend run build",
 		"build": "turbo run build --continue",
 		"lint": "turbo run lint lint:ancillary --continue",

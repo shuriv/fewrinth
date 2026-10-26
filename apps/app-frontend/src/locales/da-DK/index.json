@@ -33,13 +33,13 @@
     "message": "Ressourcestyring"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} er allerede installeret! Genindlæs for at opdatere nu, eller automatisk når du lukker Modrinth App."
+    "message": "Fewrinth v{version} er allerede installeret! Genindlæs for at opdatere nu, eller automatisk når du lukker Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} er færdig med at download. Genindlæs for at opdatere nu, eller automatisk når du lukker Modrinth App."
+    "message": "Fewrinth v{version} er færdig med at download. Genindlæs for at opdatere nu, eller automatisk når du lukker Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} er nu tilgængelig! Siden du er på et begrænset netværk, vi downloadede den ikke automatisk."
+    "message": "Fewrinth v{version} er nu tilgængelig! Siden du er på et begrænset netværk, vi downloadede den ikke automatisk."
   },
   "app.update-toast.changelog": {
     "message": "Ændringslog"

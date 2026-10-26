@@ -485,7 +485,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.17",
  "utoipa",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -1318,7 +1318,7 @@ checksum = "d38f2da7a0a2c4ccf0065be06397cc26a81f4e528be095826eee9d4adbb8c60f"
 dependencies = [
  "byteorder",
  "fnv",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -1475,7 +1475,7 @@ dependencies = [
  "time",
  "tokio",
  "url",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -2124,7 +2124,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bef552e6f588e446098f6ba40d89ac146c8c7b64aade83c051ee00bb5d2bc18d"
 dependencies = [
  "serde",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -2291,21 +2291,6 @@ dependencies = [
  "libc",
  "redox_users 0.4.6",
  "winapi",
-]
-
-[[package]]
-name = "discord-rich-presence"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ead3c5edc7e048c317c6fc4a7e24aff0c7e4c136918e2ba38106a385b2cc53a5"
-dependencies = [
- "log",
- "serde",
- "serde_derive",
- "serde_json",
- "serde_repr",
- "thiserror 2.0.17",
- "uuid 0.8.2",
 ]
 
 [[package]]
@@ -4580,7 +4565,7 @@ dependencies = [
  "utoipa",
  "utoipa-actix-web",
  "utoipa-swagger-ui",
- "uuid 1.18.1",
+ "uuid",
  "validator",
  "webp",
  "woothee",
@@ -4975,7 +4960,7 @@ dependencies = [
  "thiserror 2.0.17",
  "time",
  "tokio",
- "uuid 1.18.1",
+ "uuid",
  "wasm-bindgen-futures",
  "web-sys",
  "yaup",
@@ -5115,7 +5100,7 @@ dependencies = [
  "rustc_version",
  "smallvec",
  "tagptr",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -5166,7 +5151,7 @@ dependencies = [
  "serde_with",
  "strum",
  "utoipa",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -7282,7 +7267,7 @@ dependencies = [
  "rkyv_derive",
  "seahash",
  "tinyvec",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -7663,7 +7648,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -7932,7 +7917,7 @@ dependencies = [
  "thiserror 2.0.17",
  "time",
  "url",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -8476,7 +8461,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
- "uuid 1.18.1",
+ "uuid",
  "webpki-roots 0.26.11",
 ]
 
@@ -8559,7 +8544,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.17",
  "tracing",
- "uuid 1.18.1",
+ "uuid",
  "whoami",
 ]
 
@@ -8599,7 +8584,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.17",
  "tracing",
- "uuid 1.18.1",
+ "uuid",
  "whoami",
 ]
 
@@ -8626,7 +8611,7 @@ dependencies = [
  "thiserror 2.0.17",
  "tracing",
  "url",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -9048,7 +9033,7 @@ dependencies = [
  "thiserror 2.0.17",
  "time",
  "url",
- "uuid 1.18.1",
+ "uuid",
  "walkdir",
 ]
 
@@ -9356,7 +9341,7 @@ dependencies = [
  "toml 0.9.8",
  "url",
  "urlpattern",
- "uuid 1.18.1",
+ "uuid",
  "walkdir",
 ]
 
@@ -9426,7 +9411,6 @@ dependencies = [
  "data-url",
  "derive_more 2.0.1",
  "dirs",
- "discord-rich-presence",
  "dotenvy",
  "dunce",
  "either",
@@ -9471,7 +9455,7 @@ dependencies = [
  "tracing-error",
  "tracing-subscriber",
  "url",
- "uuid 1.18.1",
+ "uuid",
  "whoami",
  "windows",
  "windows-core 0.61.2",
@@ -9514,7 +9498,7 @@ dependencies = [
  "tracing-error",
  "url",
  "urlencoding",
- "uuid 1.18.1",
+ "uuid",
  "webview2-com",
  "windows-core 0.61.2",
 ]
@@ -9952,7 +9936,7 @@ dependencies = [
  "mutually_exclusive_features",
  "pin-project",
  "tracing",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -10338,7 +10322,7 @@ dependencies = [
  "regex",
  "syn 2.0.106",
  "url",
- "uuid 1.18.1",
+ "uuid",
 ]
 
 [[package]]
@@ -10365,15 +10349,6 @@ name = "utoipa-swagger-ui-vendored"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2eebbbfe4093922c2b6734d7c679ebfebd704a0d7e56dfcb0d05818ce28977d"
-
-[[package]]
-name = "uuid"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc5cf98d8186244414c848017f0e2676b3fcb46807f6668a97dfe67359a3c4b7"
-dependencies = [
- "getrandom 0.2.16",
-]
 
 [[package]]
 name = "uuid"

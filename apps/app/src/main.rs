@@ -119,7 +119,7 @@ fn main() {
     */
     let _log_guard = theseus::start_logger();
 
-    tracing::info!("Initialized tracing subscriber. Loading Migurinth App!");
+    tracing::info!("Initialized tracing subscriber. Loading Fewrinth App!");
 
     let mut builder = tauri::Builder::default();
 
@@ -335,7 +335,7 @@ fn main() {
                     DialogBuilder::message()
                         .set_level(MessageLevel::Error)
                         .set_title("Initialization error")
-                        .set_text("Your Microsoft Edge WebView2 installation is corrupt.\n\nMicrosoft Edge WebView2 is required to run Migurinth App.\n\nLearn how to repair it at https://support.modrinth.com/en/articles/8797765-corrupted-microsoft-edge-webview2-installation")
+                        .set_text("Your Microsoft Edge WebView2 installation is corrupt.\n\nMicrosoft Edge WebView2 is required to run Fewrinth App.\n\nLearn how to repair it at https://learn.microsoft.com/en-us/microsoft-edge/webview2/consumer/")
                         .alert()
                         .show()
                         .unwrap();

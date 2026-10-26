@@ -1,5 +1,5 @@
-name: 🎮 Bug with Modrinth App
-description: For issues with Modrinth App.
+name: 🎮 Bug with Fewrinth
+description: For issues with Fewrinth.
 labels: [app]
 type: 'bug'
 body:
@@ -7,17 +7,17 @@ body:
     attributes:
       label: Please confirm the following.
       options:
-        - label: I checked the [existing issues](https://github.com/modrinth/code/issues?q=is%3Aissue) for duplicate problems
+        - label: I checked the [existing issues](https://github.com/shuriv/fewrinth/issues?q=is%3Aissue) for duplicate problems
           required: true
-        - label: I have tried resolving the issue using the [support portal](https://support.modrinth.com)
+        - label: I have read the [documentation](https://github.com/shuriv/fewrinth/tree/main/apps/docs)
           required: true
-        - label: I have ensured my Modrinth App installation is up to date
+        - label: I have ensured my Fewrinth installation is up to date
           required: true
   - type: input
     id: version
     attributes:
-      label: What version of the Modrinth App are you using?
-      description: Find this in ⚙️ Settings (bottom right) -> After Modrinth App (bottom left)
+      label: What version of Fewrinth are you using?
+      description: Find this in ⚙️ Settings (bottom right) → Fewrinth (bottom left)
     validations:
       required: true
   - type: dropdown

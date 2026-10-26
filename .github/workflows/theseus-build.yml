@@ -1,4 +1,4 @@
-name: Migurinth build
+name: Fewrinth build
 on:
   push:
     branches:
@@ -129,11 +129,11 @@ jobs:
         with:
           name: App bundle (${{ matrix.artifact-target-name }})
           path: |
-            target/release/bundle/appimage/Migurinth_*.AppImage*
-            target/release/bundle/deb/Migurinth_*.deb*
-            target/release/bundle/rpm/Migurinth_-*.rpm*
-            target/universal-apple-darwin/release/bundle/macos/Migurinth_.app.tar.gz*
-            target/universal-apple-darwin/release/bundle/dmg/Migurinth_*.dmg*
-            target/release/bundle/nsis/Migurinth_*-setup.exe*
-            target/release/bundle/nsis/Migurinth_*-setup.nsis.zip*
-            target/release/Migurinth.exe
+            target/release/bundle/appimage/Fewrinth_*.AppImage*
+            target/release/bundle/deb/Fewrinth_*.deb*
+            target/release/bundle/rpm/Fewrinth_-*.rpm*
+            target/universal-apple-darwin/release/bundle/macos/Fewrinth_.app.tar.gz*
+            target/universal-apple-darwin/release/bundle/dmg/Fewrinth_*.dmg*
+            target/release/bundle/nsis/Fewrinth_*-setup.exe*
+            target/release/bundle/nsis/Fewrinth_*-setup.nsis.zip*
+            target/release/Fewrinth.exe

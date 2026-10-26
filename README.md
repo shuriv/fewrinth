@@ -1,147 +1,143 @@
-# 🌱 **Migurinth**
+<p align="center">
+  <img src=".github/assets/Fewrinth/logo.png" alt="Fewrinth logo" width="140" />
+</p>
 
-[![Latest Release](https://img.shields.io/github/v/release/miguvt/migurinth?color=ea76cb&label=Latest%20Release&style=for-the-badge)](https://github.com/miguvt/migurinth/releases)
-![Commit Activity](https://img.shields.io/github/commit-activity/m/miguvt/migurinth?color=ea76cb&label=commits&style=for-the-badge)
-![Last Commit](https://img.shields.io/github/last-commit/miguvt/migurinth?color=ea76cb&label=last%20commit&style=for-the-badge)
+<h1 align="center">Fewrinth</h1>
 
-> **Migurinth** is an independent fork of the original Modrinth App, offering a **cleaner, privacy-focused experience** by removing telemetry and ads, while providing **full offline/cracked account support**.
-> This project is **not affiliated** with or **endorsed by Modrinth**.
+<p align="center">
+  A modern, open-source Minecraft launcher with a focus on privacy, offline play, and a clean experience.
+</p>
 
----
+<p align="center">
+  <a href="https://github.com/shuriv/fewrinth/releases">
+    <img src="https://img.shields.io/github/v/release/shuriv/fewrinth?color=f5a623&label=latest%20release&style=for-the-badge" alt="Latest release" />
+  </a>
+  <a href="apps/app/LICENSE">
+    <img src="https://img.shields.io/badge/license-GPL--3.0-f5a623?style=for-the-badge" alt="GPL-3.0 license" />
+  </a>
+  <a href="https://github.com/shuriv/fewrinth/commits/main">
+    <img src="https://img.shields.io/github/last-commit/shuriv/fewrinth?color=f5a623&label=last%20commit&style=for-the-badge" alt="Last commit" />
+  </a>
+</p>
 
-## ⚠️ **Important Notice - Project Status**
+> [!NOTE]
+> Fewrinth is an independent fork of [Migurinth](https://github.com/MiguVT/migurinth), which is itself a fork of the
+> open-source [Modrinth App](https://github.com/modrinth/code). Fewrinth is **not affiliated with or endorsed by
+> Modrinth or Rinth, Inc.** “Modrinth” is a trademark of Rinth, Inc. and is used here only to describe the platform
+> and API that Fewrinth integrates with.
 
-> **📢 MiguRinth is currently in maintenance mode with limited updates (~once per month, sometimes more or less).**
+## Why Fewrinth?
 
-After extensive experience maintaining this fork and learning about the internal issues within Modrinth App's codebase, **we now recommend alternative launchers** that offer better stability, architecture, and development practices:
+- **No telemetry.** Fewrinth does not collect usage analytics or send crash reports to third parties.
+- **No ads.** A clean launcher without promotional banners or tracking.
+- **Offline accounts.** Play Minecraft with an offline account alongside Microsoft accounts.
+- **Portable mode.** Keep the launcher, instances, and settings on a USB drive or in any folder.
+- **The full Modrinth catalog.** Browse and install mods, modpacks, resource packs, shaders, and datapacks from
+  Modrinth.
+- **All the essentials.** Vanilla, Fabric, Forge, NeoForge, Quilt, and many other loaders, with modpack import and
+  export support.
 
-### 🎯 **Recommended Alternatives**:
-- **[Prism Launcher](https://github.com/PrismLauncher/PrismLauncher)** - Lightweight, stable, and highly efficient
-  - For **offline/cracked support + more features**: Use [**Freesm Launcher**](https://elyprismlauncher.github.io/)
-- **[Pandora Launcher](https://github.com/Moulberry/PandoraLauncher/)** - WIP, follow the best practices, learn about what other projects have done wrong and made by a dev who really knows what hes doing (Axiom DEV)
-- **[AstralRinth](https://git.astralium.su/didirus/AstralRinth)** - Modrinth fork, same as migurinth but with also elyby support and not in maintenance mode.
+## Download
 
-### 📦 **Portable Mode**
-Both **Prism Launcher** and **Pandora Launcher** (and their forks) include **native portable mode support** with much more organized and professional development practices than Modrinth App.
+Download the latest installer for your platform from the
+[releases page](https://github.com/shuriv/fewrinth/releases).
 
----
+| Platform | Package               |
+| -------- | --------------------- |
+| Windows  | `.exe` installer      |
+| macOS    | `.dmg` (universal)    |
+| Linux    | `.AppImage` or `.deb` |
 
-### 🚫 **Feature Requests Policy**
+### Installing on Linux
 
-**Issues requesting new features or improvements will NOT be implemented.** Here's why:
+For the AppImage build:
 
-- The **Modrinth development team** has demonstrated **zero collaboration** when it comes to accepting or implementing new features from the community
-- Their "if it works, don't touch it" philosophy has resulted in **poorly structured code** and **architectural limitations** that prevent meaningful improvements
-- The codebase has significant technical debt with **outdated/obsolete libraries** that cause frequent issues
-- **Every change we make risks breaking something else** due to the fragile codebase structure
+```bash
+chmod +x Fewrinth_*.AppImage
+./Fewrinth_*.AppImage
+```
 
-We believe in transparency: Modrinth's infrastructure for hosting mods and modpacks is excellent, but **the launcher itself has not been properly rewritten since its creation** and the team has not prioritized fixing fundamental architectural problems.
+## Portable Mode
 
----
+Fewrinth supports a fully portable installation:
 
-### 💙 **Thank You to Our Users**
+1. Place the Fewrinth executable in a writable folder.
+2. Create an empty file named `portable.txt` next to the executable.
+3. Start Fewrinth. All data is stored in a `FewrinthData` folder beside the executable.
 
-We are incredibly grateful for the support all our users have given us throughout this journey. We apologize that we have to maintain this limited update schedule, but the reality is that **Modrinth App's codebase makes it extremely difficult to implement changes without causing breakage**.
+See the [portable mode guide](apps/docs/src/content/docs/guide/portable-mode.md) for details.
 
-**If you're a current MiguRinth user**, we encourage you to explore the alternatives mentioned above for a more stable, feature-rich experience with better long-term support.
+## Building from Source
 
----
+### Prerequisites
 
-## 📚 Table of Contents
+- [Node.js](https://nodejs.org/) 20 or newer
+- [pnpm](https://pnpm.io/) 9
+- [Rust](https://www.rust-lang.org/tools/install) (stable)
+- The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
 
-- [🌱 **Migurinth**](#-migurinth)
-  - [📚 Table of Contents](#-table-of-contents)
-  - [🚀 **Why Choose Migurinth?**](#-why-choose-migurinth)
-    - [✨ **Features**](#-features)
-  - [📸 **Screenshots**](#-screenshots)
-  - [📥 **Download \& Installation**](#-download--installation)
-    - [**Installation Instructions**](#installation-instructions)
-  - [🌟 **What Makes Migurinth Different?**](#-what-makes-migurinth-different)
-  - [📄 **License**](#-license)
-  - [⚠️ **Disclaimer**](#️-disclaimer)
-  - [📧 **Contact**](#-contact)
+### Development
 
----
+```bash
+pnpm install
+pnpm app:dev
+```
 
-## 🚀 **Why Choose Migurinth?**
+### Production Build
 
-### ✨ **Features**
+```bash
+pnpm app:build
+```
 
-- **No Telemetry**: Enjoy your privacy—no data tracking or analytics.
-- **Ad-Free Experience**: No intrusive ads for a clean and distraction-free experience.
-- **Offline/Cracked Support**: Full support for offline/cracked Minecraft accounts.
-- **Same Build Process**: Uses the same build and update system as the original Modrinth app for full compatibility.
+Build artifacts are written to `target/release/bundle/`.
 
----
+### Documentation
 
-## 📸 **Screenshots**
+The documentation site lives in [`apps/docs`](apps/docs). To run it locally:
 
-|                             Home                             |                                Mod Browser                                |                               Settings                               |
-| :----------------------------------------------------------: | :-----------------------------------------------------------------------: | :------------------------------------------------------------------: |
-| ![Home Screenshot](.github/assets/MiguRinth/Readme/home.png) | ![Mod Browser Screenshot](.github/assets/MiguRinth/Readme/modbrowser.png) | ![Settings Screenshot](.github/assets/MiguRinth/Readme/settings.png) |
+```bash
+pnpm docs:dev
+```
 
-> _*Screenshots may vary slightly depending on your operating system or app version. Click on the images to view them in full resolution.*_
+## Project Structure
 
----
+| Path                | Description                              |
+| ------------------- | ---------------------------------------- |
+| `apps/app`          | Tauri desktop application (Rust)         |
+| `apps/app-frontend` | Desktop launcher interface (Vue)         |
+| `apps/frontend`     | Modrinth platform web app                |
+| `apps/labrinth`     | Modrinth-compatible backend              |
+| `apps/docs`         | Documentation site                       |
+| `packages/app-lib`  | Launcher library used by the desktop app |
+| `packages/assets`   | Shared branding and assets               |
+| `packages/ui`       | Shared Vue components                    |
 
-## 📥 **Download & Installation**
+## Contributing
 
-You can download the latest version of Migurinth from the [**Releases**](https://github.com/miguvt/migurinth/releases) page.
+Contributions are welcome. Before opening a pull request:
 
-### **Installation Instructions**
+1. Read the [contributing guide](apps/docs/src/content/docs/contributing/getting-started.md).
+2. Keep changes focused and consistent with the existing code style.
+3. Run the relevant checks with `pnpm lint` and `pnpm test`.
 
-1. **Windows:**
+For bug reports, use the [issue templates](https://github.com/shuriv/fewrinth/issues/new/choose). Please do not report
+Fewrinth bugs to the Modrinth or Migurinth projects.
 
-   - Click "INSTALL WINDOWS"
-   - Run the installer and follow the prompts.
+## Credits
 
-2. **macOS:**
+Fewrinth exists thanks to the work of the projects and people below.
 
-   - Click "INSTALL MACOS"
-   - Open the `.dmg` and drag Migurinth into the **Applications** folder.
+- **matthew** ([@shuriv](https://github.com/shuriv)) — creator and maintainer of Fewrinth.
+- **[Modrinth App](https://github.com/modrinth/code)** by [Rinth, Inc.](https://modrinth.com) — the open-source
+  launcher Fewrinth is built on.
+- **[Migurinth](https://github.com/MiguVT/migurinth)** by [MiguVT](https://github.com/MiguVT) — the fork Fewrinth
+  was originally derived from.
+- All upstream contributors to Theseus, the Modrinth App frontend, and the wider Modrinth codebase.
 
-3. **Linux:**
+## License
 
-   - Download the appropriate `.AppImage`, `.deb`, or `.rpm` package.
-   - Follow your distribution’s standard installation procedure.
-   - For AppImage, make it executable with:
+Fewrinth's source code is licensed under the [GNU General Public License, version 3](apps/app/LICENSE), unless a
+specific file or package states otherwise.
 
-     ```bash
-     chmod +x Migurinth.AppImage
-     ./Migurinth.AppImage
-     ```
-
----
-
-## 🌟 **What Makes Migurinth Different?**
-
-| Feature            | Original Modrinth | **Migurinth**                  | Other Forks         |
-| ------------------ | ----------------- | ------------------------------ | ------------------- |
-| Telemetry          | Enabled           | **Disabled**                   | Sometimes enabled   |
-| Ads                | Supported         | **No Ads**                     | Often present       |
-| Offline/Cracked    | Unsupported       | **Full Support**               | Rarely supported    |
-| Build Process      | Standard          | **Same as Original**           | Often modified      |
-| User Experience    | Standard          | **Cleaner (No Ads/Telemetry)** | Sometimes intrusive |
-| Auto-Update System | Standard          | **Same as Original**           | Inconsistent        |
-
-Migurinth was created to provide a **clean, privacy-friendly experience** with **full offline/cracked account support** without sacrificing usability or performance.
-
----
-
-## 📄 **License**
-
-Migurinth is based on the original Modrinth App, which is licensed under the [AGPL-3.0 License](https://github.com/modrinth/code/blob/main/apps/app/LICENSE).
-This fork makes non-intrusive changes focused on removing telemetry and ads for a better user experience.
-
----
-
-## ⚠️ **Disclaimer**
-
-Migurinth is an **independent fork** and is **not affiliated** with or **endorsed by Modrinth**.
-This project was created for a better experience without telemetry, ads, or intrusive features.
-
----
-
-## 📧 **Contact**
-
-Have questions or feedback? Feel free to open an issue or reach out on [GitHub](https://github.com/miguvt/migurinth).
+The Fewrinth name, logo, and other branding assets are not covered by the GPL. See [COPYING.md](COPYING.md) for
+details. Modrinth branding remains the property of Rinth, Inc. and is not included in this fork.

@@ -2,9 +2,9 @@
 name = "theseus_gui"
 version = "1.0.0-local"                                                                     # The actual version is set by the theseus-build workflow on tagging
 edition.workspace = true
-description = "The Migurinth App is a desktop application for managing your Minecraft mods"
+description = "Fewrinth is a desktop application for managing your Minecraft mods"
 license = "GPL-3.0-only"
-repository = "https://github.com/modrinth/code/apps/app/"
+repository = "https://github.com/shuriv/fewrinth"
 
 [dependencies]
 chrono = { workspace = true }

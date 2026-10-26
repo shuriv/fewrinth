@@ -33,13 +33,13 @@
     "message": "资源管理"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} 更新已就绪！立即重启更新，或退出时自动安装。"
+    "message": "Fewrinth v{version} 更新已就绪！立即重启更新，或退出时自动安装。"
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} 已经完成下载。现在重新启动以更新，或在关闭 Modrinth App 时自动更新。"
+    "message": "Fewrinth v{version} 已经完成下载。现在重新启动以更新，或在关闭 Fewrinth 时自动更新。"
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} 现已发布！由于你正在使用按流量计费的网络，该更新未自动下载。"
+    "message": "Fewrinth v{version} 现已发布！由于你正在使用按流量计费的网络，该更新未自动下载。"
   },
   "app.update-toast.changelog": {
     "message": "更新日志"

@@ -4,20 +4,15 @@ import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi'
 
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://docs.modrinth.com',
 	integrations: [
 		starlight({
-			title: 'Modrinth Documentation',
+			title: 'Fewrinth Documentation',
 			favicon: '/favicon.ico',
 			editLink: {
-				baseUrl: 'https://github.com/modrinth/code/edit/main/apps/docs/',
+				baseUrl: 'https://github.com/shuriv/fewrinth/edit/main/apps/docs/',
 			},
 			social: {
-				github: 'https://github.com/modrinth/code',
-				discord: 'https://discord.modrinth.com',
-				'x.com': 'https://x.com/modrinth',
-				mastodon: 'https://floss.social/@modrinth',
-				threads: 'https://threads.net/@modrinth',
+				github: 'https://github.com/shuriv/fewrinth',
 			},
 			logo: {
 				light: './src/assets/light-logo.svg',
@@ -41,7 +36,7 @@ export default defineConfig({
 			],
 			sidebar: [
 				{
-					label: 'Contributing to Modrinth',
+					label: 'Contributing to Fewrinth',
 					autogenerate: { directory: 'contributing' },
 				},
 				{

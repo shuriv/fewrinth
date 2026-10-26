@@ -945,7 +945,7 @@ useSeoMeta({
 				'Discover and publish projects on Modrinth with a modern, easy to use interface and API.',
 		}),
 	publisher: 'Modrinth',
-	themeColor: '#1bd96a',
+	themeColor: '#f5a623',
 	colorScheme: 'dark light',
 
 	// OpenGraph

@@ -33,13 +33,13 @@
     "message": "Bronnenbeheer"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} is klaar om geïnstalleerd te worden! Herlaad om nu te updaten, of automatisch wanneer je de Modrinth App afsluit."
+    "message": "Fewrinth v{version} is klaar om geïnstalleerd te worden! Herlaad om nu te updaten, of automatisch wanneer je de Fewrinth afsluit."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} is klaar met downloaden. Herlaad om nu te updaten, of automatisch wanneer je de Modrinth App afsluit."
+    "message": "Fewrinth v{version} is klaar met downloaden. Herlaad om nu te updaten, of automatisch wanneer je de Fewrinth afsluit."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} is nu beschikbaar! Omdat je nu op een netwerk met datalimiet zit, is de download niet automatisch gestart."
+    "message": "Fewrinth v{version} is nu beschikbaar! Omdat je nu op een netwerk met datalimiet zit, is de download niet automatisch gestart."
   },
   "app.update-toast.changelog": {
     "message": "Wijzigingenlogboek"

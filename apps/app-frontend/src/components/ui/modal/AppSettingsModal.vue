@@ -182,7 +182,7 @@ const messages = defineMessages({
 							@click="devModeCount"
 						></button>
 						<div>
-							<p class="m-0">Migurinth {{ version }}</p>
+							<p class="m-0">Fewrinth {{ version }}</p>
 							<p class="m-0">
 								<span v-if="osPlatform === 'macos'">macOS</span>
 								<span v-else class="capitalize">{{ osPlatform }}</span>

@@ -30,13 +30,13 @@
     "message": "Pagdumala sa kahinguhaan"
   },
   "app.update-toast.body": {
-    "message": "Andam na mataud ang Modrinth App v{version}! Sa pagpasibo karun pagkarga kausab, kun unya sa kinaugalingon kini sunod sa pagtak-op sa Modrinth App."
+    "message": "Andam na mataud ang Fewrinth v{version}! Sa pagpasibo karun pagkarga kausab, kun unya sa kinaugalingon kini sunod sa pagtak-op sa Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Nahuman ang pagkarganug sa Modrinth App v{version}. Sa pagpasibo karun pagkarga kausab, kun unya sa kinaugalingon kini sunod sa pagtak-op sa Modrinth App."
+    "message": "Nahuman ang pagkarganug sa Fewrinth v{version}. Sa pagpasibo karun pagkarga kausab, kun unya sa kinaugalingon kini sunod sa pagtak-op sa Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Magamit na karon ang Modrinth App v{version}! Wala namo karganugi daan kay inihap man ang imong pum-ot."
+    "message": "Magamit na karon ang Fewrinth v{version}! Wala namo karganugi daan kay inihap man ang imong pum-ot."
   },
   "app.update-toast.changelog": {
     "message": "Talaan sa Kausaban"

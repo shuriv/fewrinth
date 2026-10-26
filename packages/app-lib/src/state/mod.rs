@@ -22,9 +22,6 @@ pub use self::process::*;
 mod java_globals;
 pub use self::java_globals::*;
 
-mod discord;
-pub use self::discord::*;
-
 mod minecraft_auth;
 pub use self::minecraft_auth::*;
 
@@ -65,9 +62,6 @@ pub struct State {
     /// to keep API functionality while the app is performing intensive tasks.
     pub api_semaphore: FetchSemaphore,
 
-    /// Discord RPC
-    pub discord_rpc: DiscordGuard,
-
     /// Process manager
     pub process_manager: ProcessManager,
 
@@ -87,14 +81,15 @@ impl State {
 
         tokio::task::spawn(async move {
             let res = tokio::try_join!(
-                state.discord_rpc.clear_to_default(true),
                 Profile::refresh_all(),
                 Settings::migrate(&state.pool),
                 ModrinthCredentials::refresh_all(),
             );
 
             if let Err(e) = res {
-                tracing::error!("Error running discord RPC: {e}");
+                tracing::error!(
+                    "Error running background initialization tasks: {e}"
+                );
             }
 
             let _ = state
@@ -157,8 +152,6 @@ impl State {
         .await?;
         let directories = DirectoryInfo::init(settings.custom_dir).await?;
 
-        let discord_rpc = DiscordGuard::init()?;
-
         tracing::info!("Initializing file watcher");
         let file_watcher = fs_watcher::init_watcher().await?;
         fs_watcher::watch_profiles_init(&file_watcher, &directories).await;
@@ -172,7 +165,6 @@ impl State {
             fetch_semaphore,
             io_semaphore,
             api_semaphore,
-            discord_rpc,
             process_manager,
             friends_socket,
             pool,

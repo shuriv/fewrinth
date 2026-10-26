@@ -1,5 +1,6 @@
-![labrinth banner](/.github/assets/api_cover.png)
+# Labrinth
 
-## Modrinth's laboratory for its backend service & API!
+Labrinth is the Rust-based, Modrinth-compatible backend and API included in the Fewrinth monorepo.
 
-For contributing information, please see the labrinth section of the [Modrinth contributing guide](https://docs.modrinth.com/contributing/labrinth/). For documentation on the API itself, see the [API Spec](https://docs.modrinth.com/api/).
+For contributing information, see the Labrinth section of the [Fewrinth documentation](../docs/src/content/docs/contributing/labrinth.md).
+For the API specification, see [`apps/docs/public/openapi.yaml`](../docs/public/openapi.yaml).

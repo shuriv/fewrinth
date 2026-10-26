@@ -1,11 +1,12 @@
 ---
 title: Knossos (Frontend)
-description: Guide for contributing to Modrinth's frontend
+description: Guide for contributing to Fewrinth's web frontend
 ---
 
-This project is part of our [monorepo](https://github.com/modrinth/code). You can find it in the `apps/frontend` directory.
+This project is part of the [Fewrinth monorepo](https://github.com/shuriv/fewrinth). You can find it in the
+`apps/frontend` directory.
 
-[knossos] is the Nuxt.js frontend. You will need to install [pnpm] and run the standard commands:
+[knossos] is the Nuxt.js web frontend. You will need to install [pnpm] and run the standard commands:
 
 ```bash
 pnpm install
@@ -31,5 +32,5 @@ If you're prepared to contribute by submitting a pull request, ensure you have m
 
 - `pnpm run fix` has been run.
 
-[knossos]: https://github.com/modrinth/code/tree/main/apps/frontend
+[knossos]: https://github.com/shuriv/fewrinth/tree/main/apps/frontend
 [pnpm]: https://pnpm.io

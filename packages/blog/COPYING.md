@@ -1,15 +1,19 @@
 # Copying
 
-The source code of Modrinth's blog is licensed under the GNU General Public License, Version 3 only, which is provided in the file [LICENSE](./LICENSE). However, some files listed below are licensed under a different license.
+The source code of the inherited Modrinth blog package is licensed under the GNU General Public License, Version 3 only,
+which is provided in the file [LICENSE](./LICENSE). Some files listed below are licensed under a different license.
 
-## Modrinth logo
+## Upstream content
 
-The use of Modrinth branding elements, including but not limited to the wrench-in-labyrinth logo, the landing image, and any variations thereof, is strictly prohibited without explicit written permission from Rinth, Inc. This includes trademarks, logos, or other branding elements. The content of the blog articles and images used in them are also subject to the same restrictions.
+The blog articles, compiled articles, and images in this package are inherited from Modrinth's blog and remain subject
+to Modrinth's copyright and branding terms.
 
-> All rights reserved. © 2020-2025 Rinth, Inc.
+> All rights reserved. © 2020-2026 Rinth, Inc.
 
-This includes, but may not be limited to, the following files:
+This includes, but may not be limited to:
 
-- src/articles/\*
-- src/compiled/\*
-- public/\*
+- `src/articles/*`
+- `src/compiled/*`
+- `public/*`
+
+The Fewrinth name and logo are branding of the Fewrinth project and are not covered by these terms.

@@ -30,13 +30,13 @@
     "message": "Pamamahala ng mapagkukunan"
   },
   "app.update-toast.body": {
-    "message": "Handa nang maikabit ang Modrinth App v{version}. Muling dalhin upang maisapanahon, o pagkusaan sa pagpinid ng Modrinth App."
+    "message": "Handa nang maikabit ang Fewrinth v{version}. Muling dalhin upang maisapanahon, o pagkusaan sa pagpinid ng Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Tapos nang maidalamba ang Modrinth App v{version}. Muling dalhin upang maisapanahon, o pagkusaan sa pagpinid ng Modrinth App."
+    "message": "Tapos nang maidalamba ang Fewrinth v{version}. Muling dalhin upang maisapanahon, o pagkusaan sa pagpinid ng Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Magagamit na ngayon ang Modrinth App v{version}! Hindi namin dinalamba kaagad dahil bilang ang inyong kabalagan."
+    "message": "Magagamit na ngayon ang Fewrinth v{version}! Hindi namin dinalamba kaagad dahil bilang ang inyong kabalagan."
   },
   "app.update-toast.changelog": {
     "message": "Tala ng Pagbabago"

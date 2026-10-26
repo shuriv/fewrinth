@@ -33,13 +33,13 @@
     "message": "Ressursforvaltning"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version} er klar for installering! Last inn på nytt for å oppdatere nå, eller automatisk når du lukker Modrinth App."
+    "message": "Fewrinth v{version} er klar for installering! Last inn på nytt for å oppdatere nå, eller automatisk når du lukker Fewrinth."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} er ferdig lastet ned. Last in på nytt for å oppdatere nå, eller automatisk når du lukker Modrinth App."
+    "message": "Fewrinth v{version} er ferdig lastet ned. Last in på nytt for å oppdatere nå, eller automatisk når du lukker Fewrinth."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version} er tilgjengelig nå! Siden du er på en forbruksmålt tilkobling, lastet vi den ikke ned automatisk."
+    "message": "Fewrinth v{version} er tilgjengelig nå! Siden du er på en forbruksmålt tilkobling, lastet vi den ikke ned automatisk."
   },
   "app.update-toast.changelog": {
     "message": "Endringslogg"

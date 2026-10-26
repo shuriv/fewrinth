@@ -33,13 +33,13 @@
     "message": "리소스 관리"
   },
   "app.update-toast.body": {
-    "message": "Modrinth App v{version}을 설치할 준비가 완료되었습니다! 새로고침하거나 Modrinth App을 종료하면 자동으로 업데이트합니다."
+    "message": "Fewrinth v{version}을 설치할 준비가 완료되었습니다! 새로고침하거나 Fewrinth을 종료하면 자동으로 업데이트합니다."
   },
   "app.update-toast.body.download-complete": {
-    "message": "Modrinth App v{version} 다운로드가 완료되었습니다. 새로고침하거나 Modrinth App을 종료하면 자동으로 업데이트합니다."
+    "message": "Fewrinth v{version} 다운로드가 완료되었습니다. 새로고침하거나 Fewrinth을 종료하면 자동으로 업데이트합니다."
   },
   "app.update-toast.body.metered": {
-    "message": "Modrinth App v{version}이 지금 이용 가능합니다! 종량제 네트워크에 있기 때문에, 자동으로 다운로드하지 않았습니다."
+    "message": "Fewrinth v{version}이 지금 이용 가능합니다! 종량제 네트워크에 있기 때문에, 자동으로 다운로드하지 않았습니다."
   },
   "app.update-toast.changelog": {
     "message": "변경 내역"
