@@ -282,7 +282,8 @@ impl Credentials {
     #[tracing::instrument(skip(self))]
     pub async fn online_profile(&self) -> Option<Arc<MinecraftProfile>> {
         // Skip online profile fetching for offline users
-        if self.is_offline() { // return ok
+        if self.is_offline() {
+            // return ok
             return None;
         }
 

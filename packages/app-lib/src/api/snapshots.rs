@@ -83,11 +83,15 @@ fn normalize_name(name: Option<String>) -> String {
 
 fn validate_id(id: &str) -> Result<()> {
     if id.is_empty()
-        || !id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+        || !id.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || character == '-'
+                || character == '_'
+        })
     {
-        return Err(ErrorKind::InputError("Invalid snapshot ID".to_string()).into());
+        return Err(
+            ErrorKind::InputError("Invalid snapshot ID".to_string()).into()
+        );
     }
 
     Ok(())
@@ -206,11 +210,8 @@ pub async fn create(
     io::create_dir_all(&dir).await?;
 
     let suffix = Uuid::new_v4().simple().to_string();
-    let id = format!(
-        "{}-{}",
-        Local::now().format("%Y%m%d-%H%M%S"),
-        &suffix[..8]
-    );
+    let id =
+        format!("{}-{}", Local::now().format("%Y%m%d-%H%M%S"), &suffix[..8]);
     let archive_path = dir.join(format!("{id}.zip"));
 
     if let Err(error) = create_archive(&instance, &archive_path).await {
@@ -248,7 +249,9 @@ pub async fn list(profile_path: &str) -> Result<Vec<Snapshot>> {
 
     while let Some(entry) = entries.next_entry().await? {
         let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("zip") {
+        if path.extension().and_then(|extension| extension.to_str())
+            != Some("zip")
+        {
             continue;
         }
 
@@ -311,7 +314,9 @@ pub async fn delete(profile_path: &str, id: &str) -> Result<()> {
     let archive_path = dir.join(format!("{id}.zip"));
 
     if !archive_path.exists() {
-        return Err(ErrorKind::InputError("Snapshot not found".to_string()).into());
+        return Err(
+            ErrorKind::InputError("Snapshot not found".to_string()).into()
+        );
     }
 
     io::remove_file(&archive_path).await?;
@@ -365,19 +370,22 @@ fn safe_zip_path(filename: &str) -> Result<PathBuf> {
     Ok(safe_path)
 }
 
-async fn extract_archive(archive_path: &Path, destination: &Path) -> Result<()> {
+async fn extract_archive(
+    archive_path: &Path,
+    destination: &Path,
+) -> Result<()> {
     let reader =
         async_zip::tokio::read::fs::ZipFileReader::new(archive_path).await?;
 
     for index in 0..reader.file().entries().len() {
-        let entry = reader
-            .file()
-            .entries()
-            .get(index)
-            .ok_or_else(|| ErrorKind::InputError("Invalid snapshot entry".to_string()))?;
+        let entry = reader.file().entries().get(index).ok_or_else(|| {
+            ErrorKind::InputError("Invalid snapshot entry".to_string())
+        })?;
 
         let filename = entry.filename().as_str().map_err(|error| {
-            ErrorKind::InputError(format!("Invalid snapshot entry name: {error}"))
+            ErrorKind::InputError(format!(
+                "Invalid snapshot entry name: {error}"
+            ))
         })?;
         let relative = safe_zip_path(filename)?;
         let output_path = destination.join(&relative);
@@ -427,7 +435,9 @@ pub async fn restore(
     let archive_path = dir.join(format!("{id}.zip"));
 
     if !archive_path.exists() {
-        return Err(ErrorKind::InputError("Snapshot not found".to_string()).into());
+        return Err(
+            ErrorKind::InputError("Snapshot not found".to_string()).into()
+        );
     }
 
     if !process::get_by_profile_path(profile_path).await?.is_empty() {
@@ -437,9 +447,9 @@ pub async fn restore(
         .into());
     }
 
-    let snapshot = find(profile_path, id)
-        .await?
-        .ok_or_else(|| ErrorKind::InputError("Snapshot not found".to_string()))?;
+    let snapshot = find(profile_path, id).await?.ok_or_else(|| {
+        ErrorKind::InputError("Snapshot not found".to_string())
+    })?;
 
     let safety_backup = if create_safety_backup {
         Some(
@@ -461,7 +471,8 @@ pub async fn restore(
         ErrorKind::FSError("Instance has no parent directory".to_string())
     })?;
 
-    let temp_path = parent.join(format!(".fewrinth-restore-{}", Uuid::new_v4()));
+    let temp_path =
+        parent.join(format!(".fewrinth-restore-{}", Uuid::new_v4()));
     if temp_path.exists() {
         io::remove_dir_all(&temp_path).await?;
     }
@@ -567,18 +578,30 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("instance");
 
-        tokio::fs::create_dir_all(source.join("mods")).await.unwrap();
-        tokio::fs::create_dir_all(source.join("saves/world")).await.unwrap();
-        tokio::fs::create_dir_all(source.join("logs")).await.unwrap();
-        tokio::fs::write(source.join("mods/foo.jar"), b"mod data").await.unwrap();
+        tokio::fs::create_dir_all(source.join("mods"))
+            .await
+            .unwrap();
+        tokio::fs::create_dir_all(source.join("saves/world"))
+            .await
+            .unwrap();
+        tokio::fs::create_dir_all(source.join("logs"))
+            .await
+            .unwrap();
+        tokio::fs::write(source.join("mods/foo.jar"), b"mod data")
+            .await
+            .unwrap();
         tokio::fs::write(source.join("saves/world/level.dat"), b"level")
             .await
             .unwrap();
         tokio::fs::write(source.join("saves/world/session.lock"), b"lock")
             .await
             .unwrap();
-        tokio::fs::write(source.join("logs/latest.log"), b"log").await.unwrap();
-        tokio::fs::write(source.join("options.txt"), b"options").await.unwrap();
+        tokio::fs::write(source.join("logs/latest.log"), b"log")
+            .await
+            .unwrap();
+        tokio::fs::write(source.join("options.txt"), b"options")
+            .await
+            .unwrap();
 
         let archive = temp.path().join("snapshot.zip");
         create_archive(&source, &archive).await.unwrap();
@@ -595,7 +618,9 @@ mod tests {
         assert!(!destination.join("logs/latest.log").exists());
 
         assert_eq!(
-            tokio::fs::read(destination.join("mods/foo.jar")).await.unwrap(),
+            tokio::fs::read(destination.join("mods/foo.jar"))
+                .await
+                .unwrap(),
             b"mod data"
         );
     }
@@ -619,8 +644,12 @@ mod tests {
 
         let profile_path = "snapshot-test";
         let instance = state.directories.profiles_dir().join(profile_path);
-        tokio::fs::create_dir_all(instance.join("mods")).await.unwrap();
-        tokio::fs::create_dir_all(instance.join("logs")).await.unwrap();
+        tokio::fs::create_dir_all(instance.join("mods"))
+            .await
+            .unwrap();
+        tokio::fs::create_dir_all(instance.join("logs"))
+            .await
+            .unwrap();
         tokio::fs::write(instance.join("mods/example.jar"), b"mod")
             .await
             .unwrap();

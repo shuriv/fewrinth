@@ -7,8 +7,8 @@
 use native_dialog::{DialogBuilder, MessageLevel};
 use std::env;
 use tauri::{Listener, Manager};
-use theseus::prelude::*;
 use theseus::DirectoryInfo;
+use theseus::prelude::*;
 
 mod api;
 mod error;
@@ -174,53 +174,50 @@ fn main() {
     }
 
     builder = builder.setup(|app| {
-            #[cfg(target_os = "macos")]
-            {
-                let payload = macos::deep_link::get_or_init_payload(app);
+        #[cfg(target_os = "macos")]
+        {
+            let payload = macos::deep_link::get_or_init_payload(app);
 
-                let mtx_copy = payload.payload;
-                app.listen("deep-link://new-url", move |url| {
-                    let mtx_copy_copy = mtx_copy.clone();
-                    let request = url.payload().to_owned();
+            let mtx_copy = payload.payload;
+            app.listen("deep-link://new-url", move |url| {
+                let mtx_copy_copy = mtx_copy.clone();
+                let request = url.payload().to_owned();
 
-                    let actual_request =
-                        serde_json::from_str::<Vec<String>>(&request)
-                            .ok()
-                            .map(|mut x| x.remove(0))
-                            .unwrap_or(request);
+                let actual_request =
+                    serde_json::from_str::<Vec<String>>(&request)
+                        .ok()
+                        .map(|mut x| x.remove(0))
+                        .unwrap_or(request);
 
-                    tauri::async_runtime::spawn(async move {
-                        tracing::info!("Handling deep link {actual_request}");
+                tauri::async_runtime::spawn(async move {
+                    tracing::info!("Handling deep link {actual_request}");
 
-                        let mut payload = mtx_copy_copy.lock().await;
-                        if payload.is_none() {
-                            *payload = Some(actual_request.clone());
-                        }
+                    let mut payload = mtx_copy_copy.lock().await;
+                    if payload.is_none() {
+                        *payload = Some(actual_request.clone());
+                    }
 
-                        let _ =
-                            api::utils::handle_command(actual_request).await;
-                    });
+                    let _ = api::utils::handle_command(actual_request).await;
                 });
-            };
-
-            #[cfg(not(target_os = "macos"))]
-            app.listen("deep-link://new-url", |url| {
-                let payload = url.payload().to_owned();
-                tracing::info!("Handling deep link {payload}");
-                tauri::async_runtime::spawn(api::utils::handle_command(
-                    payload,
-                ));
             });
+        };
 
-            #[cfg(not(target_os = "linux"))]
-            if let Some(window) = app.get_window("main")
-                && let Err(e) = window.set_shadow(true)
-            {
-                tracing::warn!("Failed to set window shadow: {e}");
-            }
-
-            Ok(())
+        #[cfg(not(target_os = "macos"))]
+        app.listen("deep-link://new-url", |url| {
+            let payload = url.payload().to_owned();
+            tracing::info!("Handling deep link {payload}");
+            tauri::async_runtime::spawn(api::utils::handle_command(payload));
         });
+
+        #[cfg(not(target_os = "linux"))]
+        if let Some(window) = app.get_window("main")
+            && let Err(e) = window.set_shadow(true)
+        {
+            tracing::warn!("Failed to set window shadow: {e}");
+        }
+
+        Ok(())
+    });
 
     builder = builder
         .plugin(api::auth::init())

@@ -4,8 +4,8 @@ use crate::event::emit::{emit_loading, init_loading};
 use crate::state::{JavaVersion, Profile, Settings};
 use crate::util::fetch::IoSemaphore;
 use dashmap::DashSet;
-use std::path::{Path, PathBuf};
 use std::env;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::fs;
 
@@ -37,7 +37,9 @@ impl DirectoryInfo {
     }
     /// Returns the path to the directory containing the running executable, if possible.
     fn exe_dir() -> Option<PathBuf> {
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
     }
 
     /// Checks if portable mode is enabled (portable.txt) and returns the portable data dir if so.

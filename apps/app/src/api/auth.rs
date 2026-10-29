@@ -98,14 +98,16 @@ pub async fn login_offline(username: String) -> Result<Credentials> {
 
     if !username.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return Err(theseus::ErrorKind::InputError(
-            "Username can only contain letters, numbers, and underscores".to_string(),
+            "Username can only contain letters, numbers, and underscores"
+                .to_string(),
         )
         .as_error()
         .into());
     }
 
     // Create offline credentials
-    let credentials = minecraft_auth::create_offline_credentials(username).await?;
+    let credentials =
+        minecraft_auth::create_offline_credentials(username).await?;
 
     Ok(credentials)
 }

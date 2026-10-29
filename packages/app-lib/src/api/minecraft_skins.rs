@@ -100,10 +100,11 @@ pub enum UrlOrBlob {
 pub async fn get_available_capes() -> crate::Result<Vec<Cape>> {
     let state = State::get().await?;
 
-    let selected_credentials = match Credentials::get_default_credential(&state.pool).await? {
-        Some(credentials) => credentials,
-        None => return Ok(vec![]), // No account selected, return empty list
-    };
+    let selected_credentials =
+        match Credentials::get_default_credential(&state.pool).await? {
+            Some(credentials) => credentials,
+            None => return Ok(vec![]), // No account selected, return empty list
+        };
 
     // If offline mode, return empty cape list since capes require online authentication
     if selected_credentials.is_offline() {
@@ -147,10 +148,11 @@ pub async fn get_available_capes() -> crate::Result<Vec<Cape>> {
 pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
     let state = State::get().await?;
 
-    let selected_credentials = match Credentials::get_default_credential(&state.pool).await? {
-        Some(credentials) => credentials,
-        None => return Ok(vec![]), // No account selected, return empty list
-    };
+    let selected_credentials =
+        match Credentials::get_default_credential(&state.pool).await? {
+            Some(credentials) => credentials,
+            None => return Ok(vec![]), // No account selected, return empty list
+        };
 
     // If offline mode, return an empty list since skins require online authentication
     if selected_credentials.is_offline() {

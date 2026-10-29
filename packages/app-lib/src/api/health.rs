@@ -91,8 +91,7 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if profile.loader != ModLoader::Vanilla
-        && profile.loader_version.is_none()
+    if profile.loader != ModLoader::Vanilla && profile.loader_version.is_none()
     {
         issues.push(issue(
             HealthIssueLevel::Warning,
@@ -132,9 +131,8 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
                 continue;
             }
 
-            let normalized = file_name
-                .trim_end_matches(".disabled")
-                .to_lowercase();
+            let normalized =
+                file_name.trim_end_matches(".disabled").to_lowercase();
 
             *mod_names.entry(normalized).or_default() += 1;
 
@@ -175,7 +173,9 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if profile.loader == ModLoader::Vanilla && mod_count + disabled_mod_count > 0 {
+    if profile.loader == ModLoader::Vanilla
+        && mod_count + disabled_mod_count > 0
+    {
         issues.push(issue(
             HealthIssueLevel::Warning,
             "mods-on-vanilla",
