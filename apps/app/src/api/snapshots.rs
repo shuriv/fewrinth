@@ -1,0 +1,49 @@
+use crate::api::Result;
+use tauri::Runtime;
+use theseus::health::{self, InstanceHealth};
+use theseus::snapshots::{self, Snapshot, SnapshotRestore};
+
+pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("snapshots")
+        .invoke_handler(tauri::generate_handler![
+            snapshot_list,
+            snapshot_create,
+            snapshot_restore,
+            snapshot_delete,
+            snapshot_health,
+        ])
+        .build()
+}
+
+#[tauri::command]
+pub async fn snapshot_list(path: &str) -> Result<Vec<Snapshot>> {
+    Ok(snapshots::list(path).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_create(
+    path: &str,
+    name: Option<String>,
+) -> Result<Snapshot> {
+    Ok(snapshots::create(path, name).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_restore(
+    path: &str,
+    id: &str,
+    safety_backup: bool,
+) -> Result<SnapshotRestore> {
+    Ok(snapshots::restore(path, id, safety_backup).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_delete(path: &str, id: &str) -> Result<()> {
+    snapshots::delete(path, id).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn snapshot_health(path: &str) -> Result<InstanceHealth> {
+    Ok(health::check(path).await?)
+}

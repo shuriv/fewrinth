@@ -3,6 +3,7 @@ import {
 	ChevronRightIcon,
 	CodeIcon,
 	CoffeeIcon,
+	HistoryIcon,
 	InfoIcon,
 	MonitorIcon,
 	WrenchIcon,
@@ -15,6 +16,7 @@ import GeneralSettings from '@/components/ui/instance_settings/GeneralSettings.v
 import HooksSettings from '@/components/ui/instance_settings/HooksSettings.vue'
 import InstallationSettings from '@/components/ui/instance_settings/InstallationSettings.vue'
 import JavaSettings from '@/components/ui/instance_settings/JavaSettings.vue'
+import MaintenanceSettings from '@/components/ui/instance_settings/MaintenanceSettings.vue'
 import WindowSettings from '@/components/ui/instance_settings/WindowSettings.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 
@@ -40,6 +42,14 @@ const tabs: TabbedModalTab<InstanceSettingsTabProps>[] = [
 		}),
 		icon: WrenchIcon,
 		content: InstallationSettings,
+	},
+	{
+		name: defineMessage({
+			id: 'instance.settings.tabs.maintenance',
+			defaultMessage: 'Backups & health',
+		}),
+		icon: HistoryIcon,
+		content: MaintenanceSettings,
 	},
 	{
 		name: defineMessage({

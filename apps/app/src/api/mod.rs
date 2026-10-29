@@ -20,6 +20,7 @@ pub mod utils;
 pub mod ads;
 pub mod cache;
 pub mod friends;
+pub mod snapshots;
 pub mod worlds;
 
 mod oauth_utils;

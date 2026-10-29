@@ -140,3 +140,34 @@ export type InstanceSettingsTabProps = {
 	instance: GameInstance
 	offline?: boolean
 }
+
+export type InstanceSnapshot = {
+	id: string
+	name: string
+	path: string
+	created: string
+	size: number
+}
+
+export type HealthIssueLevel = 'error' | 'warning' | 'info'
+
+export type InstanceHealthIssue = {
+	level: HealthIssueLevel
+	code: string
+	title: string
+	description: string
+	action?: string
+}
+
+export type InstanceHealth = {
+	issues: InstanceHealthIssue[]
+	mod_count: number
+	disabled_mod_count: number
+	duplicate_mods: string[]
+	checked_at: string
+}
+
+export type SnapshotRestoreResult = {
+	restored: InstanceSnapshot
+	safety_backup?: InstanceSnapshot
+}

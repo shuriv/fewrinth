@@ -1,0 +1,526 @@
+//! Full-instance snapshots and restore support.
+
+use crate::api::{process, profile};
+use crate::state::State;
+use crate::util::io;
+use crate::{ErrorKind, Result};
+use async_walkdir::WalkDir;
+use async_zip::tokio::write::ZipFileWriter;
+use async_zip::{Compression, ZipEntryBuilder};
+use chrono::{DateTime, Local, Utc};
+use futures::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path, PathBuf};
+use tokio::fs::File;
+use tokio::io::AsyncWriteExt;
+use tokio_util::compat::{
+    FuturesAsyncReadCompatExt, FuturesAsyncWriteCompatExt,
+};
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Snapshot {
+    pub id: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub created: DateTime<Utc>,
+    pub size: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct SnapshotRestore {
+    pub restored: Snapshot,
+    pub safety_backup: Option<Snapshot>,
+}
+
+/// Returns the directory where snapshots for a profile are stored.
+///
+/// Snapshots are kept outside the instance directory so restoring an instance
+/// does not remove the snapshots themselves.
+fn snapshots_dir(config_dir: &Path, profile_path: &str) -> PathBuf {
+    let safe_key: String = profile_path
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric()
+                || character == '-'
+                || character == '_'
+                || character == ' '
+            {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    let safe_key = if safe_key.trim().is_empty() {
+        "instance".to_string()
+    } else {
+        safe_key
+    };
+
+    config_dir.join("snapshots").join(safe_key)
+}
+
+fn default_name() -> String {
+    format!("Snapshot {}", Local::now().format("%b %d, %Y %H:%M"))
+}
+
+fn normalize_name(name: Option<String>) -> String {
+    let name = name
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(80)
+        .collect::<String>();
+
+    if name.is_empty() {
+        default_name()
+    } else {
+        name
+    }
+}
+
+fn validate_id(id: &str) -> Result<()> {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+    {
+        return Err(ErrorKind::InputError("Invalid snapshot ID".to_string()).into());
+    }
+
+    Ok(())
+}
+
+fn is_ignored(relative: &Path) -> bool {
+    if relative
+        .file_name()
+        .is_some_and(|name| name == "session.lock")
+    {
+        return true;
+    }
+
+    let Some(Component::Normal(first)) = relative.components().next() else {
+        return false;
+    };
+
+    matches!(
+        first.to_string_lossy().as_ref(),
+        "logs" | "crash-reports" | "backups" | ".cache" | ".git"
+    )
+}
+
+async fn write_metadata(dir: &Path, snapshot: &Snapshot) -> Result<()> {
+    let data = serde_json::to_vec_pretty(snapshot)?;
+    io::write(dir.join(format!("{}.json", snapshot.id)), data).await?;
+    Ok(())
+}
+
+async fn create_archive(instance: &Path, archive_path: &Path) -> Result<()> {
+    let writer = File::create(archive_path).await?;
+    let mut writer = ZipFileWriter::with_tokio(writer);
+    let mut walker = WalkDir::new(instance);
+
+    while let Some(entry) = walker.next().await {
+        let entry = entry.map_err(|error| {
+            ErrorKind::FSError(format!("Failed to scan instance: {error}"))
+        })?;
+
+        if !entry.file_type().await?.is_file() {
+            continue;
+        }
+
+        let entry_path = entry.path();
+        let relative = entry_path.strip_prefix(instance)?;
+        if is_ignored(relative) {
+            continue;
+        }
+
+        let zip_filename = relative.to_string_lossy().replace('\\', "/");
+        let mut source = File::open(&entry_path).await?;
+        let mut stream = writer
+            .write_entry_stream(
+                ZipEntryBuilder::new(zip_filename.into(), Compression::Deflate)
+                    .build(),
+            )
+            .await?
+            .compat_write();
+
+        tokio::io::copy(&mut source, &mut stream).await?;
+        stream.into_inner().close().await?;
+    }
+
+    writer.close().await?;
+    Ok(())
+}
+
+pub async fn create(
+    profile_path: &str,
+    name: Option<String>,
+) -> Result<Snapshot> {
+    let state = State::get().await?;
+    let instance = profile::get_full_path(profile_path).await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    io::create_dir_all(&dir).await?;
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    let id = format!(
+        "{}-{}",
+        Local::now().format("%Y%m%d-%H%M%S"),
+        &suffix[..8]
+    );
+    let archive_path = dir.join(format!("{id}.zip"));
+
+    if let Err(error) = create_archive(&instance, &archive_path).await {
+        let _ = io::remove_file(&archive_path).await;
+        return Err(error);
+    }
+
+    let snapshot = Snapshot {
+        id,
+        name: normalize_name(name),
+        path: archive_path,
+        created: Utc::now(),
+        size: 0,
+    };
+
+    let snapshot = Snapshot {
+        size: io::metadata(&snapshot.path).await?.len(),
+        ..snapshot
+    };
+
+    write_metadata(&dir, &snapshot).await?;
+    Ok(snapshot)
+}
+
+pub async fn list(profile_path: &str) -> Result<Vec<Snapshot>> {
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut entries = io::read_dir(&dir).await?;
+    let mut snapshots = Vec::new();
+
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("zip") {
+            continue;
+        }
+
+        let id = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default()
+            .to_string();
+
+        if id.is_empty() {
+            continue;
+        }
+
+        let metadata_path = dir.join(format!("{id}.json"));
+        let metadata = io::read(&metadata_path)
+            .await
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Snapshot>(&bytes).ok());
+
+        let file_metadata = io::metadata(&path).await?;
+        let mut snapshot = metadata.unwrap_or_else(|| {
+            let created = file_metadata
+                .modified()
+                .map(DateTime::<Utc>::from)
+                .unwrap_or_else(|_| Utc::now());
+
+            Snapshot {
+                id: id.clone(),
+                name: id.clone(),
+                path: path.clone(),
+                created,
+                size: file_metadata.len(),
+            }
+        });
+
+        // Keep the metadata in sync with the actual archive on disk.
+        snapshot.id = id;
+        snapshot.path = path;
+        snapshot.size = file_metadata.len();
+
+        snapshots.push(snapshot);
+    }
+
+    snapshots.sort_by(|left, right| right.created.cmp(&left.created));
+    Ok(snapshots)
+}
+
+async fn find(profile_path: &str, id: &str) -> Result<Option<Snapshot>> {
+    Ok(list(profile_path)
+        .await?
+        .into_iter()
+        .find(|snapshot| snapshot.id == id))
+}
+
+pub async fn delete(profile_path: &str, id: &str) -> Result<()> {
+    validate_id(id)?;
+
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    let archive_path = dir.join(format!("{id}.zip"));
+
+    if !archive_path.exists() {
+        return Err(ErrorKind::InputError("Snapshot not found".to_string()).into());
+    }
+
+    io::remove_file(&archive_path).await?;
+    let _ = io::remove_file(dir.join(format!("{id}.json"))).await;
+    Ok(())
+}
+
+fn safe_zip_path(filename: &str) -> Result<PathBuf> {
+    let normalized = filename.replace('\\', "/");
+    let path = Path::new(&normalized);
+
+    if path.is_absolute() {
+        return Err(ErrorKind::InputError(
+            "Snapshot contains an absolute path".to_string(),
+        )
+        .into());
+    }
+
+    let mut safe_path = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => safe_path.push(part),
+            Component::CurDir => {}
+            _ => {
+                return Err(ErrorKind::InputError(
+                    "Snapshot contains an unsafe path".to_string(),
+                )
+                .into());
+            }
+        }
+    }
+
+    if safe_path.as_os_str().is_empty() {
+        return Err(ErrorKind::InputError(
+            "Snapshot contains an empty path".to_string(),
+        )
+        .into());
+    }
+
+    Ok(safe_path)
+}
+
+async fn extract_archive(archive_path: &Path, destination: &Path) -> Result<()> {
+    let reader =
+        async_zip::tokio::read::fs::ZipFileReader::new(archive_path).await?;
+
+    for index in 0..reader.file().entries().len() {
+        let entry = reader
+            .file()
+            .entries()
+            .get(index)
+            .ok_or_else(|| ErrorKind::InputError("Invalid snapshot entry".to_string()))?;
+
+        let filename = entry.filename().as_str().map_err(|error| {
+            ErrorKind::InputError(format!("Invalid snapshot entry name: {error}"))
+        })?;
+        let relative = safe_zip_path(filename)?;
+        let output_path = destination.join(&relative);
+
+        if !output_path.starts_with(destination) {
+            return Err(ErrorKind::InputError(
+                "Snapshot contains an unsafe path".to_string(),
+            )
+            .into());
+        }
+
+        if entry.dir()? {
+            io::create_dir_all(&output_path).await?;
+            continue;
+        }
+
+        if let Some(parent) = output_path.parent() {
+            io::create_dir_all(parent).await?;
+        }
+
+        let mut entry_reader = reader.reader_with_entry(index).await?.compat();
+        let mut output = File::create(&output_path).await?;
+        tokio::io::copy(&mut entry_reader, &mut output).await?;
+        output.flush().await?;
+
+        let mut entry_reader = entry_reader.into_inner();
+        if entry_reader.compute_hash() != entry.crc32() {
+            return Err(ErrorKind::InputError(
+                "Snapshot entry failed its integrity check".to_string(),
+            )
+            .into());
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn restore(
+    profile_path: &str,
+    id: &str,
+    create_safety_backup: bool,
+) -> Result<SnapshotRestore> {
+    validate_id(id)?;
+
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    let archive_path = dir.join(format!("{id}.zip"));
+
+    if !archive_path.exists() {
+        return Err(ErrorKind::InputError("Snapshot not found".to_string()).into());
+    }
+
+    if !process::get_by_profile_path(profile_path).await?.is_empty() {
+        return Err(ErrorKind::OtherError(
+            "Close the instance before restoring a snapshot.".to_string(),
+        )
+        .into());
+    }
+
+    let snapshot = find(profile_path, id)
+        .await?
+        .ok_or_else(|| ErrorKind::InputError("Snapshot not found".to_string()))?;
+
+    let safety_backup = if create_safety_backup {
+        Some(
+            create(
+                profile_path,
+                Some(format!(
+                    "Before restore - {}",
+                    Local::now().format("%Y-%m-%d %H:%M")
+                )),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+
+    let instance = profile::get_full_path(profile_path).await?;
+    let parent = instance.parent().ok_or_else(|| {
+        ErrorKind::FSError("Instance has no parent directory".to_string())
+    })?;
+
+    let temp_path = parent.join(format!(".fewrinth-restore-{}", Uuid::new_v4()));
+    if temp_path.exists() {
+        io::remove_dir_all(&temp_path).await?;
+    }
+    io::create_dir_all(&temp_path).await?;
+
+    if let Err(error) = extract_archive(&archive_path, &temp_path).await {
+        let _ = io::remove_dir_all(&temp_path).await;
+        return Err(error);
+    }
+
+    let old_path = parent.join(format!(".fewrinth-old-{}", Uuid::new_v4()));
+    io::rename_or_move(&instance, &old_path).await?;
+
+    if let Err(error) = io::rename_or_move(&temp_path, &instance).await {
+        let _ = io::rename_or_move(&old_path, &instance).await;
+        let _ = io::remove_dir_all(&temp_path).await;
+        return Err(error.into());
+    }
+
+    if let Err(error) = io::remove_dir_all(&old_path).await {
+        tracing::warn!(
+            "Failed to remove the old instance directory {}: {error}",
+            old_path.display()
+        );
+    }
+
+    Ok(SnapshotRestore {
+        restored: snapshot,
+        safety_backup,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unsafe_zip_paths() {
+        assert!(safe_zip_path("../evil.txt").is_err());
+        assert!(safe_zip_path("/etc/passwd").is_err());
+        assert!(safe_zip_path("dir/../../evil.txt").is_err());
+        assert!(safe_zip_path("").is_err());
+
+        assert_eq!(
+            safe_zip_path("mods/foo.jar").unwrap(),
+            PathBuf::from("mods").join("foo.jar")
+        );
+        assert_eq!(
+            safe_zip_path("dir\\sub\\file.txt").unwrap(),
+            PathBuf::from("dir").join("sub").join("file.txt")
+        );
+    }
+
+    #[test]
+    fn ignores_noise_directories() {
+        assert!(is_ignored(Path::new("logs/latest.log")));
+        assert!(is_ignored(Path::new("crash-reports/crash.txt")));
+        assert!(is_ignored(Path::new("backups/world.zip")));
+        assert!(is_ignored(Path::new(".cache/data")));
+        assert!(is_ignored(Path::new("saves/world/session.lock")));
+
+        assert!(!is_ignored(Path::new("mods/foo.jar")));
+        assert!(!is_ignored(Path::new("saves/world/level.dat")));
+        assert!(!is_ignored(Path::new("options.txt")));
+    }
+
+    #[test]
+    fn validates_snapshot_ids() {
+        assert!(validate_id("20261030-120000-deadbeef").is_ok());
+        assert!(validate_id("abc_123-456").is_ok());
+        assert!(validate_id("").is_err());
+        assert!(validate_id("../escape").is_err());
+        assert!(validate_id("with/slash").is_err());
+        assert!(validate_id("with.dot").is_err());
+    }
+
+    #[tokio::test]
+    async fn archive_round_trip_excludes_logs() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("instance");
+
+        tokio::fs::create_dir_all(source.join("mods")).await.unwrap();
+        tokio::fs::create_dir_all(source.join("saves/world")).await.unwrap();
+        tokio::fs::create_dir_all(source.join("logs")).await.unwrap();
+        tokio::fs::write(source.join("mods/foo.jar"), b"mod data").await.unwrap();
+        tokio::fs::write(source.join("saves/world/level.dat"), b"level")
+            .await
+            .unwrap();
+        tokio::fs::write(source.join("saves/world/session.lock"), b"lock")
+            .await
+            .unwrap();
+        tokio::fs::write(source.join("logs/latest.log"), b"log").await.unwrap();
+        tokio::fs::write(source.join("options.txt"), b"options").await.unwrap();
+
+        let archive = temp.path().join("snapshot.zip");
+        create_archive(&source, &archive).await.unwrap();
+        assert!(archive.exists());
+
+        let destination = temp.path().join("restored");
+        tokio::fs::create_dir_all(&destination).await.unwrap();
+        extract_archive(&archive, &destination).await.unwrap();
+
+        assert!(destination.join("mods/foo.jar").exists());
+        assert!(destination.join("options.txt").exists());
+        assert!(destination.join("saves/world/level.dat").exists());
+        assert!(!destination.join("saves/world/session.lock").exists());
+        assert!(!destination.join("logs/latest.log").exists());
+
+        assert_eq!(
+            tokio::fs::read(destination.join("mods/foo.jar")).await.unwrap(),
+            b"mod data"
+        );
+    }
+}

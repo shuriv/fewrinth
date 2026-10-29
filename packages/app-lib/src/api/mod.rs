@@ -2,6 +2,7 @@
 pub mod cache;
 pub mod friends;
 pub mod handler;
+pub mod health;
 pub mod jre;
 pub mod logs;
 pub mod metadata;
@@ -13,6 +14,7 @@ pub mod process;
 pub mod profile;
 pub mod server_address;
 pub mod settings;
+pub mod snapshots;
 pub mod tags;
 pub mod worlds;
 

@@ -1,0 +1,488 @@
+<script setup lang="ts">
+import {
+	CheckIcon,
+	InfoIcon,
+	IssuesIcon,
+	PlusIcon,
+	RotateCounterClockwiseIcon,
+	SpinnerIcon,
+	TrashIcon,
+	TriangleAlertIcon,
+} from '@modrinth/assets'
+import {
+	ButtonStyled,
+	Checkbox,
+	defineMessages,
+	injectNotificationManager,
+	useVIntl,
+} from '@modrinth/ui'
+import { formatBytes } from '@modrinth/utils'
+import dayjs from 'dayjs'
+import { computed, ref } from 'vue'
+
+import ConfirmModalWrapper from '@/components/ui/modal/ConfirmModalWrapper.vue'
+import {
+	check_instance_health,
+	create_snapshot,
+	delete_snapshot,
+	list_snapshots,
+	restore_snapshot,
+} from '@/helpers/snapshots'
+
+import type {
+	HealthIssueLevel,
+	InstanceHealth,
+	InstanceSettingsTabProps,
+	InstanceSnapshot,
+} from '../../../helpers/types'
+
+const props = defineProps<InstanceSettingsTabProps>()
+const { formatMessage } = useVIntl()
+const { addNotification, handleError } = injectNotificationManager()
+
+const restoreModal = ref()
+const deleteModal = ref()
+
+const health = ref<InstanceHealth | null>(null)
+const healthError = ref<string | null>(null)
+const checking = ref(false)
+
+const snapshots = ref<InstanceSnapshot[]>([])
+const loadingSnapshots = ref(true)
+const creating = ref(false)
+const restoring = ref(false)
+const deleting = ref(false)
+const newSnapshotName = ref('')
+const safetyBackup = ref(true)
+const selectedSnapshot = ref<InstanceSnapshot | null>(null)
+
+const messages = defineMessages({
+	healthTitle: {
+		id: 'instance.settings.tabs.maintenance.health.title',
+		defaultMessage: 'Instance health',
+	},
+	healthDescription: {
+		id: 'instance.settings.tabs.maintenance.health.description',
+		defaultMessage:
+			'Check for common problems like duplicate mods, a missing Java path, or an incomplete installation.',
+	},
+	runCheck: {
+		id: 'instance.settings.tabs.maintenance.health.run-check',
+		defaultMessage: 'Run check',
+	},
+	checking: {
+		id: 'instance.settings.tabs.maintenance.health.checking',
+		defaultMessage: 'Checking...',
+	},
+	healthOk: {
+		id: 'instance.settings.tabs.maintenance.health.ok',
+		defaultMessage: 'No problems found',
+	},
+	healthOkDescription: {
+		id: 'instance.settings.tabs.maintenance.health.ok.description',
+		defaultMessage:
+			'This instance looks healthy. Snapshots are still a good idea before big changes.',
+	},
+	healthFailed: {
+		id: 'instance.settings.tabs.maintenance.health.failed',
+		defaultMessage: 'Health check failed:',
+	},
+	healthIssues: {
+		id: 'instance.settings.tabs.maintenance.health.issues',
+		defaultMessage: '{count} issue(s) found',
+	},
+	enabledMods: {
+		id: 'instance.settings.tabs.maintenance.health.enabled-mods',
+		defaultMessage: '{count} enabled mod(s)',
+	},
+	disabledMods: {
+		id: 'instance.settings.tabs.maintenance.health.disabled-mods',
+		defaultMessage: '{count} disabled',
+	},
+	snapshotsTitle: {
+		id: 'instance.settings.tabs.maintenance.snapshots.title',
+		defaultMessage: 'Snapshots',
+	},
+	snapshotsDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.description',
+		defaultMessage:
+			'Save a full copy of this instance before updating mods or changing your setup.',
+	},
+	snapshotNamePlaceholder: {
+		id: 'instance.settings.tabs.maintenance.snapshots.name-placeholder',
+		defaultMessage: 'Snapshot name (optional)',
+	},
+	createSnapshot: {
+		id: 'instance.settings.tabs.maintenance.snapshots.create',
+		defaultMessage: 'Create snapshot',
+	},
+	creatingSnapshot: {
+		id: 'instance.settings.tabs.maintenance.snapshots.creating',
+		defaultMessage: 'Creating...',
+	},
+	loadingSnapshots: {
+		id: 'instance.settings.tabs.maintenance.snapshots.loading',
+		defaultMessage: 'Loading snapshots...',
+	},
+	noSnapshots: {
+		id: 'instance.settings.tabs.maintenance.snapshots.empty',
+		defaultMessage: 'No snapshots yet',
+	},
+	noSnapshotsDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.empty.description',
+		defaultMessage: 'Create one before a big modpack update so you can roll back safely.',
+	},
+	restore: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restore',
+		defaultMessage: 'Restore',
+	},
+	restoring: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restoring',
+		defaultMessage: 'Restoring snapshot...',
+	},
+	delete: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete',
+		defaultMessage: 'Delete',
+	},
+	restoreConfirmTitle: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restore.title',
+		defaultMessage: 'Restore this snapshot?',
+	},
+	restoreConfirmDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restore.description',
+		defaultMessage:
+			'This will replace the current instance files with the snapshot. A safety snapshot of the current state will be created first.',
+	},
+	deleteConfirmTitle: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete.title',
+		defaultMessage: 'Delete this snapshot?',
+	},
+	deleteConfirmDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete.description',
+		defaultMessage: 'This permanently deletes “{name}”. The instance itself will not be changed.',
+	},
+	safetyBackup: {
+		id: 'instance.settings.tabs.maintenance.snapshots.safety-backup',
+		defaultMessage: 'Create a safety snapshot before restoring',
+	},
+	snapshotCreated: {
+		id: 'instance.settings.tabs.maintenance.snapshots.created',
+		defaultMessage: 'Snapshot created',
+	},
+	snapshotRestored: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restored',
+		defaultMessage: 'Snapshot restored',
+	},
+	snapshotDeleted: {
+		id: 'instance.settings.tabs.maintenance.snapshots.deleted',
+		defaultMessage: 'Snapshot deleted',
+	},
+	safetyBackupCreated: {
+		id: 'instance.settings.tabs.maintenance.snapshots.safety-backup-created',
+		defaultMessage: 'A safety snapshot of the previous state was created.',
+	},
+})
+
+const deleteConfirmDescription = computed(() =>
+	selectedSnapshot.value
+		? formatMessage(messages.deleteConfirmDescription, { name: selectedSnapshot.value.name })
+		: '',
+)
+
+const healthSummary = computed(() => {
+	if (!health.value) return formatMessage(messages.healthDescription)
+	if (health.value.issues.length === 0) return formatMessage(messages.healthOk)
+	return formatMessage(messages.healthIssues, { count: health.value.issues.length })
+})
+
+async function refreshSnapshots() {
+	loadingSnapshots.value = true
+	try {
+		snapshots.value = await list_snapshots(props.instance.path)
+	} catch (error) {
+		handleError(error)
+	} finally {
+		loadingSnapshots.value = false
+	}
+}
+
+async function runHealthCheck() {
+	checking.value = true
+	healthError.value = null
+	try {
+		health.value = await check_instance_health(props.instance.path)
+	} catch (error) {
+		health.value = null
+		healthError.value = error instanceof Error ? error.message : String(error)
+	} finally {
+		checking.value = false
+	}
+}
+
+async function createSnapshot() {
+	creating.value = true
+	try {
+		const snapshot = await create_snapshot(
+			props.instance.path,
+			newSnapshotName.value.trim() || undefined,
+		)
+		newSnapshotName.value = ''
+		await refreshSnapshots()
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotCreated),
+			text: snapshot.name,
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		creating.value = false
+	}
+}
+
+function confirmRestore(snapshot: InstanceSnapshot) {
+	selectedSnapshot.value = snapshot
+	restoreModal.value?.show()
+}
+
+function confirmDelete(snapshot: InstanceSnapshot) {
+	selectedSnapshot.value = snapshot
+	deleteModal.value?.show()
+}
+
+async function restoreSelected() {
+	if (!selectedSnapshot.value) return
+
+	restoring.value = true
+	const snapshotName = selectedSnapshot.value.name
+	try {
+		const result = await restore_snapshot(
+			props.instance.path,
+			selectedSnapshot.value.id,
+			safetyBackup.value,
+		)
+		await Promise.all([refreshSnapshots(), runHealthCheck()])
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotRestored),
+			text: result.safety_backup
+				? formatMessage(messages.safetyBackupCreated)
+				: formatMessage(messages.snapshotRestored) + ': ' + snapshotName,
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		restoring.value = false
+		restoreModal.value?.hide()
+		selectedSnapshot.value = null
+	}
+}
+
+async function deleteSelected() {
+	if (!selectedSnapshot.value) return
+
+	deleting.value = true
+	const snapshotName = selectedSnapshot.value.name
+	try {
+		await delete_snapshot(props.instance.path, selectedSnapshot.value.id)
+		await refreshSnapshots()
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotDeleted),
+			text: snapshotName,
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		deleting.value = false
+		deleteModal.value?.hide()
+		selectedSnapshot.value = null
+	}
+}
+
+function issueColor(level: HealthIssueLevel) {
+	if (level === 'error') return 'text-brand-red'
+	if (level === 'warning') return 'text-orange'
+	return 'text-secondary'
+}
+
+function issueIcon(level: HealthIssueLevel) {
+	if (level === 'error') return IssuesIcon
+	if (level === 'warning') return TriangleAlertIcon
+	return InfoIcon
+}
+
+await Promise.all([refreshSnapshots(), runHealthCheck()])
+</script>
+
+<template>
+	<ConfirmModalWrapper
+		ref="restoreModal"
+		:title="formatMessage(messages.restoreConfirmTitle)"
+		:description="formatMessage(messages.restoreConfirmDescription)"
+		:proceed-icon="RotateCounterClockwiseIcon"
+		:proceed-label="formatMessage(messages.restore)"
+		:show-ad-on-close="false"
+		@proceed="restoreSelected"
+	/>
+	<ConfirmModalWrapper
+		ref="deleteModal"
+		:title="formatMessage(messages.deleteConfirmTitle)"
+		:description="deleteConfirmDescription"
+		:proceed-icon="TrashIcon"
+		:proceed-label="formatMessage(messages.delete)"
+		:show-ad-on-close="false"
+		@proceed="deleteSelected"
+	/>
+
+	<div>
+		<h2 class="m-0 mb-1 text-lg font-extrabold text-contrast">
+			{{ formatMessage(messages.healthTitle) }}
+		</h2>
+		<p class="m-0">
+			{{ formatMessage(messages.healthDescription) }}
+		</p>
+
+		<div class="mt-3 rounded-2xl bg-bg p-4">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div class="flex items-center gap-2">
+					<SpinnerIcon v-if="checking" class="h-5 w-5 animate-spin text-secondary" />
+					<CheckIcon v-else-if="health && health.issues.length === 0" class="h-5 w-5 text-green" />
+					<TriangleAlertIcon v-else-if="health" class="h-5 w-5 text-orange" />
+					<IssuesIcon v-else class="h-5 w-5 text-brand-red" />
+					<div>
+						<div class="font-semibold">{{ healthSummary }}</div>
+						<div v-if="health" class="text-sm text-secondary">
+							{{ formatMessage(messages.enabledMods, { count: health.mod_count }) }}
+							<template v-if="health.disabled_mod_count > 0">
+								· {{ formatMessage(messages.disabledMods, { count: health.disabled_mod_count }) }}
+							</template>
+						</div>
+					</div>
+				</div>
+				<ButtonStyled color="brand" type="outlined">
+					<button :disabled="checking" @click="runHealthCheck">
+						<SpinnerIcon v-if="checking" class="animate-spin" />
+						<RotateCounterClockwiseIcon v-else />
+						{{ checking ? formatMessage(messages.checking) : formatMessage(messages.runCheck) }}
+					</button>
+				</ButtonStyled>
+			</div>
+
+			<p v-if="healthError" class="m-0 mt-3 text-sm text-brand-red">
+				{{ formatMessage(messages.healthFailed) }} {{ healthError }}
+			</p>
+
+			<div v-if="health && health.issues.length > 0" class="mt-3 flex flex-col gap-2">
+				<div
+					v-for="issue in health.issues"
+					:key="issue.code"
+					class="rounded-xl border border-solid border-button-border bg-bg-raised p-3"
+				>
+					<div class="flex items-center gap-2 font-semibold">
+						<component
+							:is="issueIcon(issue.level)"
+							class="h-4 w-4"
+							:class="issueColor(issue.level)"
+						/>
+						{{ issue.title }}
+					</div>
+					<p class="m-0 mt-1 text-sm text-secondary">{{ issue.description }}</p>
+				</div>
+			</div>
+
+			<p v-else-if="health && !checking" class="m-0 mt-3 text-sm text-secondary">
+				{{ formatMessage(messages.healthOkDescription) }}
+			</p>
+		</div>
+
+		<h2 class="m-0 mb-1 mt-6 text-lg font-extrabold text-contrast">
+			{{ formatMessage(messages.snapshotsTitle) }}
+		</h2>
+		<p class="m-0">
+			{{ formatMessage(messages.snapshotsDescription) }}
+		</p>
+
+		<div class="mt-3 flex gap-2">
+			<input
+				v-model="newSnapshotName"
+				type="text"
+				class="min-w-0 flex-1"
+				:placeholder="formatMessage(messages.snapshotNamePlaceholder)"
+				:disabled="creating"
+				@keydown.enter="createSnapshot"
+			/>
+			<ButtonStyled color="brand">
+				<button :disabled="creating" @click="createSnapshot">
+					<SpinnerIcon v-if="creating" class="animate-spin" />
+					<PlusIcon v-else />
+					{{
+						creating
+							? formatMessage(messages.creatingSnapshot)
+							: formatMessage(messages.createSnapshot)
+					}}
+				</button>
+			</ButtonStyled>
+		</div>
+
+		<Checkbox v-model="safetyBackup" :label="formatMessage(messages.safetyBackup)" class="mt-3" />
+
+		<div v-if="restoring" class="mt-3 flex items-center gap-2 text-sm text-secondary">
+			<SpinnerIcon class="h-4 w-4 animate-spin" />
+			{{ formatMessage(messages.restoring) }}
+		</div>
+
+		<div v-if="loadingSnapshots" class="mt-3 flex items-center gap-2 text-sm text-secondary">
+			<SpinnerIcon class="h-4 w-4 animate-spin" />
+			{{ formatMessage(messages.loadingSnapshots) }}
+		</div>
+
+		<div v-else-if="snapshots.length === 0" class="mt-3 rounded-2xl bg-bg p-4">
+			<p class="m-0 font-semibold">{{ formatMessage(messages.noSnapshots) }}</p>
+			<p class="m-0 mt-1 text-sm text-secondary">
+				{{ formatMessage(messages.noSnapshotsDescription) }}
+			</p>
+		</div>
+
+		<div v-else class="mt-3 flex flex-col gap-2">
+			<div
+				v-for="snapshot in snapshots"
+				:key="snapshot.id"
+				class="flex items-center justify-between gap-3 rounded-2xl bg-bg p-3"
+			>
+				<div class="min-w-0">
+					<div class="truncate font-semibold">{{ snapshot.name }}</div>
+					<div class="text-sm text-secondary">
+						{{ dayjs(snapshot.created).format('MMM D, YYYY [at] h:mm A') }} ·
+						{{ formatBytes(snapshot.size) }}
+					</div>
+				</div>
+				<div class="flex shrink-0 gap-1">
+					<ButtonStyled color="brand" type="transparent">
+						<button :disabled="restoring || deleting" @click="confirmRestore(snapshot)">
+							<SpinnerIcon
+								v-if="restoring && selectedSnapshot?.id === snapshot.id"
+								class="animate-spin"
+							/>
+							<RotateCounterClockwiseIcon v-else />
+							{{ formatMessage(messages.restore) }}
+						</button>
+					</ButtonStyled>
+					<ButtonStyled color="red" type="transparent">
+						<button
+							:aria-label="formatMessage(messages.delete)"
+							:disabled="restoring || deleting"
+							@click="confirmDelete(snapshot)"
+						>
+							<SpinnerIcon
+								v-if="deleting && selectedSnapshot?.id === snapshot.id"
+								class="animate-spin"
+							/>
+							<TrashIcon v-else />
+						</button>
+					</ButtonStyled>
+				</div>
+			</div>
+		</div>
+	</div>
+</template>
