@@ -17,6 +17,12 @@ Upstream Modrinth App release notes are available on the
 - Yellow accent theme as the default Fewrinth color.
 - Fewrinth documentation for installation, portable mode, and contributing.
 
+### Performance
+
+- Lazy-loaded application routes and moved 3D skin rendering into an on-demand chunk, cutting the initial JavaScript bundle by roughly 45%.
+- Bundled the Inter font family and default avatar/gallery artwork locally instead of loading them from Modrinth's CDN.
+- Kept the development-only render tracker out of production builds.
+
 ### Changed
 
 - Rebranded the project from Migurinth to Fewrinth.

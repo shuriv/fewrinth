@@ -25,11 +25,7 @@
 			<img
 				class="image"
 				:class="{ 'zoomed-in': zoomedIn }"
-				:src="
-					expandedGalleryItem.raw_url
-						? expandedGalleryItem.raw_url
-						: 'https://cdn.modrinth.com/placeholder-banner.svg'
-				"
+				:src="expandedGalleryItem.raw_url ? expandedGalleryItem.raw_url : placeholderBanner"
 				:alt="expandedGalleryItem.title ? expandedGalleryItem.title : 'gallery-image'"
 				@click.stop="() => {}"
 			/>
@@ -51,11 +47,7 @@
 						<a
 							class="open btn icon-only"
 							target="_blank"
-							:href="
-								expandedGalleryItem.raw_url
-									? expandedGalleryItem.raw_url
-									: 'https://cdn.modrinth.com/placeholder-banner.svg'
-							"
+							:href="expandedGalleryItem.raw_url ? expandedGalleryItem.raw_url : placeholderBanner"
 						>
 							<ExternalIcon aria-hidden="true" />
 						</a>
@@ -94,6 +86,7 @@ import {
 import { Button, Card } from '@modrinth/ui'
 import { onMounted, onUnmounted, ref } from 'vue'
 
+import placeholderBanner from '@/assets/placeholder-banner.svg'
 import { hide_ads_window, show_ads_window } from '@/helpers/ads.js'
 import { trackEvent } from '@/helpers/analytics'
 

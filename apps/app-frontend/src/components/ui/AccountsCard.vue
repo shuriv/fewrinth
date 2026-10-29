@@ -7,12 +7,7 @@
 			:class="{ expanded: mode === 'expanded' }"
 			@click="toggleMenu"
 		>
-			<Avatar
-				size="36px"
-				:src="
-					selectedAccount ? avatarUrl : 'https://launcher-files.modrinth.com/assets/steve_head.png'
-				"
-			/>
+			<Avatar size="36px" :src="selectedAccount ? avatarUrl : defaultAvatar" />
 			<div class="flex flex-col w-full">
 				<span>{{ selectedAccount ? selectedAccount.profile.name : 'Select account' }}</span>
 				<span class="text-secondary text-xs">{{ accountTypeText }}</span>
@@ -82,15 +77,15 @@
 
 <script setup>
 import { DropdownIcon, LogInIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
+import { Avatar, Button, Card, injectNotificationManager } from '@modrinth/ui'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 
+import defaultAvatar from '@/assets/default-avatar.svg'
 import LoginModal from '@/components/ui/modal/LoginModal.vue'
 import { trackEvent } from '@/helpers/analytics'
 import { get_default_user, remove_user, set_default_user, users } from '@/helpers/auth'
 import { process_listener } from '@/helpers/events'
-import { getPlayerHeadUrl } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { get_available_skins } from '@/helpers/skins'
-import { Avatar, Button, Card, injectNotificationManager } from '@modrinth/ui'
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 
 defineProps({
 	mode: {
@@ -131,17 +126,31 @@ async function refreshValues() {
 			equippedSkin.value = skins.find((skin) => skin.is_equipped)
 
 			if (equippedSkin.value) {
-				try {
-					const headUrl = await getPlayerHeadUrl(equippedSkin.value)
-					headUrlCache.value.set(equippedSkin.value.texture_key, headUrl)
-				} catch (error) {
-					console.warn('Failed to get head render for equipped skin:', error)
-				}
+				void scheduleHeadRender(equippedSkin.value)
 			}
 		} catch (error) {
 			console.warn('Failed to get available skins:', error)
 			equippedSkin.value = null
 		}
+	}
+}
+
+function scheduleHeadRender(skin) {
+	const render = () => {
+		import('@/helpers/rendering/batch-skin-renderer.ts')
+			.then(async ({ getPlayerHeadUrl }) => {
+				const headUrl = await getPlayerHeadUrl(skin)
+				headUrlCache.value.set(skin.texture_key, headUrl)
+			})
+			.catch((error) => {
+				console.warn('Failed to get head render for equipped skin:', error)
+			})
+	}
+
+	if ('requestIdleCallback' in window) {
+		window.requestIdleCallback(render, { timeout: 2000 })
+	} else {
+		setTimeout(render, 750)
 	}
 }
 
@@ -168,7 +177,7 @@ const avatarUrl = computed(() => {
 
 	if (isOfflineAccount) {
 		// For offline accounts, always use Steve avatar
-		return 'https://launcher-files.modrinth.com/assets/steve_head.png'
+		return defaultAvatar
 	}
 
 	if (equippedSkin.value?.texture_key) {
@@ -181,7 +190,7 @@ const avatarUrl = computed(() => {
 	if (selectedAccount.value?.profile?.id) {
 		return `https://mc-heads.net/avatar/${selectedAccount.value.profile.id}/128`
 	}
-	return 'https://launcher-files.modrinth.com/assets/steve_head.png'
+	return defaultAvatar
 })
 
 function getAccountAvatarUrl(account) {
@@ -192,7 +201,7 @@ function getAccountAvatarUrl(account) {
 
 	if (isOfflineAccount) {
 		// For offline accounts, always use Steve avatar
-		return 'https://launcher-files.modrinth.com/assets/steve_head.png'
+		return defaultAvatar
 	}
 
 	if (

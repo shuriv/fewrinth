@@ -99,8 +99,6 @@ import { useInstall } from '@/store/install.js'
 import { useLoading, useTheming } from '@/store/state'
 
 import { create_profile_and_install_from_file } from './helpers/pack'
-import { generateSkinPreviews } from './helpers/rendering/batch-skin-renderer'
-import { get_available_capes, get_available_skins } from './helpers/skins'
 import { AppNotificationManager } from './providers/app-notifications'
 
 const themeStore = useTheming()
@@ -335,14 +333,6 @@ async function setupApp() {
 
 	get_opening_command().then(handleCommand)
 	fetchCredentials()
-
-	try {
-		const skins = (await get_available_skins()) ?? []
-		const capes = (await get_available_capes()) ?? []
-		generateSkinPreviews(skins, capes)
-	} catch (error) {
-		console.warn('Failed to generate skin previews in app setup.', error)
-	}
 
 	if (pending_update_toast_for_version !== null) {
 		const settings = await getSettings()

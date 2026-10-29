@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fewrinth avatar">
+	<defs>
+		<linearGradient id="fewrinth-avatar" x1="0" y1="0" x2="1" y2="1">
+			<stop offset="0" stop-color="#F5A623" />
+			<stop offset="1" stop-color="#A16207" />
+		</linearGradient>
+	</defs>
+	<rect width="64" height="64" rx="12" fill="url(#fewrinth-avatar)" />
+	<circle cx="32" cy="25" r="9" fill="#FFF7E6" fill-opacity="0.95" />
+	<path d="M14 56c0-9.94 8.06-18 18-18s18 8.06 18 18" fill="#FFF7E6" fill-opacity="0.95" />
+</svg>
