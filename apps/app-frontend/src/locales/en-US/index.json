@@ -44,6 +44,9 @@
   "app.update-toast.body.metered": {
     "message": "Fewrinth v{version} is available now! Since you're on a metered network, we didn't automatically download it."
   },
+  "app.update-toast.body.portable": {
+    "message": "A new version of Fewrinth is available! Please visit the releases page to download the latest version."
+  },
   "app.update-toast.changelog": {
     "message": "Changelog"
   },
@@ -55,6 +58,9 @@
   },
   "app.update-toast.downloading": {
     "message": "Downloading..."
+  },
+  "app.update-toast.portable-download": {
+    "message": "Download"
   },
   "app.update-toast.reload": {
     "message": "Reload"
@@ -76,6 +82,12 @@
   },
   "app.update.downloading-update": {
     "message": "Downloading update ({percent}%)"
+  },
+  "app.update.portable.available-text": {
+    "message": "Version {version} is available, but auto-updater is not supported in portable installations. Please download the update manually from our website."
+  },
+  "app.update.portable.available-title": {
+    "message": "Update Available"
   },
   "app.update.reload-to-update": {
     "message": "Reload to install update"
@@ -445,6 +457,117 @@
   },
   "instance.settings.tabs.java.java-memory": {
     "message": "Memory allocated"
+  },
+  "instance.settings.tabs.maintenance": {
+    "message": "Backups & health"
+  },
+  "instance.settings.tabs.maintenance.health.checking": {
+    "message": "Checking..."
+  },
+  "instance.settings.tabs.maintenance.health.description": {
+    "message": "Check for common problems like duplicate mods, a missing Java path, or an incomplete installation."
+  },
+  "instance.settings.tabs.maintenance.health.disabled-mods": {
+    "message": "{count} disabled"
+  },
+  "instance.settings.tabs.maintenance.health.enabled-mods": {
+    "message": "{count} enabled mod(s)"
+  },
+  "instance.settings.tabs.maintenance.health.failed": {
+    "message": "Health check failed:"
+  },
+  "instance.settings.tabs.maintenance.health.issues": {
+    "message": "{count} issue(s) found"
+  },
+  "instance.settings.tabs.maintenance.health.ok": {
+    "message": "No problems found"
+  },
+  "instance.settings.tabs.maintenance.health.ok.description": {
+    "message": "This instance looks healthy. Snapshots are still a good idea before big changes."
+  },
+  "instance.settings.tabs.maintenance.health.run-check": {
+    "message": "Run check"
+  },
+  "instance.settings.tabs.maintenance.health.title": {
+    "message": "Instance health"
+  },
+  "instance.settings.tabs.maintenance.snapshots.create": {
+    "message": "Create snapshot"
+  },
+  "instance.settings.tabs.maintenance.snapshots.created": {
+    "message": "Snapshot created"
+  },
+  "instance.settings.tabs.maintenance.snapshots.creating": {
+    "message": "Creating..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete": {
+    "message": "Delete"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all": {
+    "message": "Delete all"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.description": {
+    "message": "This permanently deletes all {count} snapshots for this instance. The instance itself will not be changed."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.done": {
+    "message": "All snapshots deleted"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.title": {
+    "message": "Delete all snapshots?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete.description": {
+    "message": "This permanently deletes “{name}”. The instance itself will not be changed."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete.title": {
+    "message": "Delete this snapshot?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.deleted": {
+    "message": "Snapshot deleted"
+  },
+  "instance.settings.tabs.maintenance.snapshots.description": {
+    "message": "Save a full copy of this instance before updating mods or changing your setup."
+  },
+  "instance.settings.tabs.maintenance.snapshots.empty": {
+    "message": "No snapshots yet"
+  },
+  "instance.settings.tabs.maintenance.snapshots.empty.description": {
+    "message": "Create one before a big modpack update so you can roll back safely."
+  },
+  "instance.settings.tabs.maintenance.snapshots.loading": {
+    "message": "Loading snapshots..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.name-placeholder": {
+    "message": "Snapshot name (optional)"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore": {
+    "message": "Restore"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore.description": {
+    "message": "This will replace the current instance files with the snapshot. A safety snapshot of the current state will be created first."
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore.title": {
+    "message": "Restore this snapshot?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restored": {
+    "message": "Snapshot restored"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restoring": {
+    "message": "Restoring snapshot..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.reveal": {
+    "message": "Show in folder"
+  },
+  "instance.settings.tabs.maintenance.snapshots.safety-backup": {
+    "message": "Create a safety snapshot before restoring"
+  },
+  "instance.settings.tabs.maintenance.snapshots.safety-backup-created": {
+    "message": "A safety snapshot of the previous state was created."
+  },
+  "instance.settings.tabs.maintenance.snapshots.summary": {
+    "message": "{count} snapshot(s) · {size}"
+  },
+  "instance.settings.tabs.maintenance.snapshots.title": {
+    "message": "Snapshots"
   },
   "instance.settings.tabs.window": {
     "message": "Window"
