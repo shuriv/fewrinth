@@ -523,4 +523,101 @@ mod tests {
             b"mod data"
         );
     }
+
+    #[tokio::test]
+    #[ignore = "boots the full launcher state in a temp dir; run with --ignored"]
+    async fn snapshot_lifecycle_in_sandbox() {
+        use crate::data::ModLoader;
+        use crate::settings::Hooks;
+        use crate::state::{
+            LauncherFeatureVersion, Profile, ProfileInstallStage,
+        };
+
+        let sandbox = tempfile::tempdir().unwrap();
+        unsafe {
+            std::env::set_var("THESEUS_CONFIG_DIR", sandbox.path());
+        }
+
+        State::init().await.unwrap();
+        let state = State::get().await.unwrap();
+
+        let profile_path = "snapshot-test";
+        let instance = state.directories.profiles_dir().join(profile_path);
+        tokio::fs::create_dir_all(instance.join("mods")).await.unwrap();
+        tokio::fs::create_dir_all(instance.join("logs")).await.unwrap();
+        tokio::fs::write(instance.join("mods/example.jar"), b"mod")
+            .await
+            .unwrap();
+        tokio::fs::write(instance.join("options.txt"), b"options")
+            .await
+            .unwrap();
+        tokio::fs::write(instance.join("logs/latest.log"), b"log")
+            .await
+            .unwrap();
+
+        let now = Utc::now();
+        let profile = Profile {
+            path: profile_path.to_string(),
+            install_stage: ProfileInstallStage::Installed,
+            launcher_feature_version: LauncherFeatureVersion::MOST_RECENT,
+            name: "Snapshot Test".to_string(),
+            icon_path: None,
+            game_version: "1.20.1".to_string(),
+            protocol_version: None,
+            loader: ModLoader::Vanilla,
+            loader_version: None,
+            groups: Vec::new(),
+            linked_data: None,
+            created: now,
+            modified: now,
+            last_played: None,
+            submitted_time_played: 0,
+            recent_time_played: 0,
+            java_path: None,
+            extra_launch_args: None,
+            custom_env_vars: None,
+            memory: None,
+            force_fullscreen: None,
+            game_resolution: None,
+            hooks: Hooks {
+                pre_launch: None,
+                wrapper: None,
+                post_exit: None,
+            },
+        };
+        profile.upsert(&state.pool).await.unwrap();
+
+        let health = crate::api::health::check(profile_path).await.unwrap();
+        assert_eq!(health.mod_count, 1);
+        assert!(
+            health
+                .issues
+                .iter()
+                .any(|issue| issue.code == "mods-on-vanilla"),
+            "expected a mods-on-vanilla warning, got: {:?}",
+            health.issues
+        );
+
+        let snapshot = create(profile_path, Some("Test snapshot".to_string()))
+            .await
+            .unwrap();
+        assert!(snapshot.path.exists());
+        assert!(snapshot.size > 0);
+        assert_eq!(list(profile_path).await.unwrap().len(), 1);
+
+        tokio::fs::write(instance.join("options.txt"), b"changed")
+            .await
+            .unwrap();
+        let result = restore(profile_path, &snapshot.id, true).await.unwrap();
+        assert!(result.safety_backup.is_some());
+        assert_eq!(list(profile_path).await.unwrap().len(), 2);
+        assert_eq!(
+            tokio::fs::read(instance.join("options.txt")).await.unwrap(),
+            b"options"
+        );
+        assert!(!instance.join("logs/latest.log").exists());
+
+        delete(profile_path, &snapshot.id).await.unwrap();
+        assert_eq!(list(profile_path).await.unwrap().len(), 1);
+    }
 }
