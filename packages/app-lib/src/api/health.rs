@@ -8,6 +8,7 @@ use crate::{ErrorKind, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,75 +210,83 @@ pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
         .unwrap_or_default();
 
     let mut report = String::new();
-    report.push_str("Fewrinth diagnostics report\n");
-    report.push_str("===========================\n\n");
-    report.push_str(&format!("Generated: {}\n", Utc::now().to_rfc3339()));
-    report.push_str(&format!("Launcher: {}\n", crate::launcher_user_agent()));
-    report.push_str(&format!(
-        "OS: {} {}\n\n",
+    let _ = writeln!(report, "Fewrinth diagnostics report");
+    let _ = writeln!(report, "===========================");
+    let _ = writeln!(report);
+    let _ = writeln!(report, "Generated: {}", Utc::now().to_rfc3339());
+    let _ = writeln!(report, "Launcher: {}", crate::launcher_user_agent());
+    let _ = writeln!(
+        report,
+        "OS: {} {}",
         std::env::consts::OS,
         std::env::consts::ARCH
-    ));
+    );
+    let _ = writeln!(report);
 
-    report.push_str("Instance\n--------\n");
-    report.push_str(&format!("Name: {}\n", profile.name));
-    report.push_str(&format!("Path: {}\n", profile.path));
-    report.push_str(&format!("Game version: {}\n", profile.game_version));
-    report.push_str(&format!("Loader: {}\n", profile.loader.as_str()));
-    report.push_str(&format!(
-        "Loader version: {}\n",
+    let _ = writeln!(report, "Instance");
+    let _ = writeln!(report, "--------");
+    let _ = writeln!(report, "Name: {}", profile.name);
+    let _ = writeln!(report, "Path: {}", profile.path);
+    let _ = writeln!(report, "Game version: {}", profile.game_version);
+    let _ = writeln!(report, "Loader: {}", profile.loader.as_str());
+    let _ = writeln!(
+        report,
+        "Loader version: {}",
         profile.loader_version.as_deref().unwrap_or("(none)")
-    ));
-    report.push_str(&format!(
-        "Install stage: {}\n",
-        profile.install_stage.as_str()
-    ));
+    );
+    let _ =
+        writeln!(report, "Install stage: {}", profile.install_stage.as_str());
     if let Some(linked) = &profile.linked_data {
-        report.push_str(&format!(
-            "Modpack: {} @ {}\n",
+        let _ = writeln!(
+            report,
+            "Modpack: {} @ {}",
             linked.project_id, linked.version_id
-        ));
+        );
     }
-    report.push_str(&format!(
-        "Java path: {}\n",
+    let _ = writeln!(
+        report,
+        "Java path: {}",
         profile.java_path.as_deref().unwrap_or("(automatic)")
-    ));
-    report.push_str(&format!(
-        "Instance folder found: {}\n\n",
-        instance.is_some()
-    ));
+    );
+    let _ = writeln!(report, "Instance folder found: {}", instance.is_some());
+    let _ = writeln!(report);
 
-    report.push_str("Health\n------\n");
-    report.push_str(&format!(
-        "Enabled mods: {}, disabled mods: {}\n",
+    let _ = writeln!(report, "Health");
+    let _ = writeln!(report, "------");
+    let _ = writeln!(
+        report,
+        "Enabled mods: {}, disabled mods: {}",
         health.mod_count, health.disabled_mod_count
-    ));
+    );
     if health.issues.is_empty() {
-        report.push_str("No problems found.\n");
+        let _ = writeln!(report, "No problems found.");
     } else {
         for issue in &health.issues {
-            report.push_str(&format!(
-                "[{:?}] {} - {}\n",
+            let _ = writeln!(
+                report,
+                "[{:?}] {} - {}",
                 issue.level, issue.title, issue.description
-            ));
+            );
         }
     }
-    report.push('\n');
+    let _ = writeln!(report);
 
-    report.push_str("Snapshots\n---------\n");
+    let _ = writeln!(report, "Snapshots");
+    let _ = writeln!(report, "---------");
     if snapshots.is_empty() {
-        report.push_str("(none)\n");
+        let _ = writeln!(report, "(none)");
     } else {
         for snapshot in &snapshots {
-            report.push_str(&format!(
-                "{} - {} ({} bytes)\n",
+            let _ = writeln!(
+                report,
+                "{} - {} ({} bytes)",
                 snapshot.created.to_rfc3339(),
                 snapshot.name,
                 snapshot.size
-            ));
+            );
         }
     }
-    report.push('\n');
+    let _ = writeln!(report);
 
     if let Some(instance) = &instance {
         append_log_tail(
@@ -308,10 +317,8 @@ pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
 const MAX_LOG_TAIL_LINES: usize = 100;
 
 async fn append_log_tail(report: &mut String, path: &Path, title: &str) {
-    report.push_str(title);
-    report.push('\n');
-    report.push_str(&"-".repeat(title.len()));
-    report.push('\n');
+    let _ = writeln!(report, "{title}");
+    let _ = writeln!(report, "{}", "-".repeat(title.len()));
 
     match io::read(path).await {
         Ok(bytes) => {
@@ -319,12 +326,13 @@ async fn append_log_tail(report: &mut String, path: &Path, title: &str) {
             let lines = text.lines().collect::<Vec<_>>();
             let start = lines.len().saturating_sub(MAX_LOG_TAIL_LINES);
             for line in &lines[start..] {
-                report.push_str(line);
-                report.push('\n');
+                let _ = writeln!(report, "{line}");
             }
         }
-        Err(_) => report.push_str("(not found)\n"),
+        Err(_) => {
+            let _ = writeln!(report, "(not found)");
+        }
     }
 
-    report.push('\n');
+    let _ = writeln!(report);
 }

@@ -83,7 +83,7 @@ impl ProfileInstallStage {
         }
     }
 
-    pub fn from_str(val: &str) -> Self {
+    pub fn from_name(val: &str) -> Self {
         match val {
             "installed" => Self::Installed,
             "minecraft_installing" => Self::MinecraftInstalling,
@@ -119,7 +119,7 @@ impl LauncherFeatureVersion {
         }
     }
 
-    pub fn from_str(val: &str) -> Self {
+    pub fn from_name(val: &str) -> Self {
         match val {
             "none" => Self::None,
             "migrated_server_last_play_time" => {
@@ -320,8 +320,8 @@ impl TryFrom<ProfileQueryResult> for Profile {
     fn try_from(x: ProfileQueryResult) -> Result<Self, Self::Error> {
         Ok(Profile {
             path: x.path,
-            install_stage: ProfileInstallStage::from_str(&x.install_stage),
-            launcher_feature_version: LauncherFeatureVersion::from_str(
+            install_stage: ProfileInstallStage::from_name(&x.install_stage),
+            launcher_feature_version: LauncherFeatureVersion::from_name(
                 &x.launcher_feature_version,
             ),
             name: x.name,
