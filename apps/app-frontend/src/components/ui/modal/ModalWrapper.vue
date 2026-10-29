@@ -2,7 +2,6 @@
 import { NewModal as Modal } from '@modrinth/ui'
 import { useTemplateRef } from 'vue'
 
-import { hide_ads_window, show_ads_window } from '@/helpers/ads.js'
 import { useTheming } from '@/store/theme.ts'
 
 const themeStore = useTheming()
@@ -35,7 +34,6 @@ const modal = useTemplateRef('modal')
 
 defineExpose({
 	show: (e: MouseEvent) => {
-		hide_ads_window()
 		modal.value?.show(e)
 	},
 	hide: () => {
@@ -45,9 +43,6 @@ defineExpose({
 })
 
 function onModalHide() {
-	if (props.showAdOnClose) {
-		show_ads_window()
-	}
 	props.onHide?.()
 }
 </script>
