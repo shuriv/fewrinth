@@ -20,9 +20,11 @@ import {
 } from '@modrinth/ui'
 import { formatBytes } from '@modrinth/utils'
 import dayjs from 'dayjs'
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 
 import ConfirmModalWrapper from '@/components/ui/modal/ConfirmModalWrapper.vue'
+import { process_listener } from '@/helpers/events'
+import { get_by_profile_path } from '@/helpers/process'
 import {
 	check_instance_health,
 	create_snapshot,
@@ -60,6 +62,7 @@ const creating = ref(false)
 const restoring = ref(false)
 const deleting = ref(false)
 const deletingAll = ref(false)
+const instanceRunning = ref(false)
 const newSnapshotName = ref('')
 const safetyBackup = ref(true)
 const selectedSnapshot = ref<InstanceSnapshot | null>(null)
@@ -222,6 +225,10 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.diagnostics.exported',
 		defaultMessage: 'Diagnostics report saved',
 	},
+	instanceRunningHint: {
+		id: 'instance.settings.tabs.maintenance.snapshots.instance-running',
+		defaultMessage: 'Stop the instance before restoring a snapshot.',
+	},
 })
 
 const deleteConfirmDescription = computed(() =>
@@ -273,6 +280,11 @@ async function runHealthCheck() {
 	} finally {
 		checking.value = false
 	}
+}
+
+async function refreshRunning() {
+	const processes = await get_by_profile_path(props.instance.path).catch(() => [])
+	instanceRunning.value = processes.length > 0
 }
 
 async function exportDiagnostics() {
@@ -410,7 +422,12 @@ function issueIcon(level: HealthIssueLevel) {
 	return InfoIcon
 }
 
-await Promise.all([refreshSnapshots(), runHealthCheck()])
+await Promise.all([refreshSnapshots(), runHealthCheck(), refreshRunning()])
+
+const unlistenProcesses = await process_listener(() => {
+	refreshRunning()
+})
+onUnmounted(() => unlistenProcesses())
 </script>
 
 <template>
@@ -557,6 +574,10 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 
 		<Checkbox v-model="safetyBackup" :label="formatMessage(messages.safetyBackup)" class="mt-3" />
 
+		<p v-if="instanceRunning" class="m-0 mt-3 text-sm text-orange">
+			{{ formatMessage(messages.instanceRunningHint) }}
+		</p>
+
 		<div v-if="restoring" class="mt-3 flex items-center gap-2 text-sm text-secondary">
 			<SpinnerIcon class="h-4 w-4 animate-spin" />
 			{{ formatMessage(messages.restoring) }}
@@ -598,7 +619,10 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 						</button>
 					</ButtonStyled>
 					<ButtonStyled color="brand" type="transparent">
-						<button :disabled="restoring || deleting" @click="confirmRestore(snapshot)">
+						<button
+							:disabled="restoring || deleting || instanceRunning"
+							@click="confirmRestore(snapshot)"
+						>
 							<SpinnerIcon
 								v-if="restoring && selectedSnapshot?.id === snapshot.id"
 								class="animate-spin"
