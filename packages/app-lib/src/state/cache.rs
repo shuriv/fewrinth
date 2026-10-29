@@ -15,6 +15,21 @@ use std::path::{Path, PathBuf};
 // 1 day
 const DEFAULT_ID: &str = "0";
 
+/// The manifest format version the launcher-meta server exposes for a loader.
+///
+/// Most loaders are published under `v0`, but the server serves Quilt's
+/// manifest under `v1`. Requesting the wrong version returns 404 and leaves the
+/// loader version picker empty.
+fn loader_format_version(loader: &str) -> usize {
+    match loader {
+        "quilt" => daedalus::modded::CURRENT_QUILT_FORMAT_VERSION,
+        "neo" => daedalus::modded::CURRENT_NEOFORGE_FORMAT_VERSION,
+        "forge" => daedalus::modded::CURRENT_FORGE_FORMAT_VERSION,
+        "fabric" => daedalus::modded::CURRENT_FABRIC_FORMAT_VERSION,
+        _ => 0,
+    }
+}
+
 #[derive(Serialize, Deserialize, Copy, Clone, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheValueType {
@@ -1120,12 +1135,15 @@ impl CachedEntry {
                 let fetch_urls = keys
                     .iter()
                     .map(|x| {
+                        let key = x.key().to_string();
+                        let format_version = loader_format_version(&key);
                         (
-                            x.key().to_string(),
+                            key.clone(),
                             format!(
-                                "{}{}/v0/manifest.json",
+                                "{}{}/v{}/manifest.json",
                                 env!("MODRINTH_LAUNCHER_META_URL"),
-                                x.key()
+                                key,
+                                format_version
                             ),
                         )
                     })
@@ -1494,4 +1512,47 @@ pub async fn cache_file_hash(
     .await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loader_format_versions_match_the_meta_server() {
+        // launcher-meta.modrinth.com publishes Quilt's manifest under v1 and
+        // every other loader under v0.
+        assert_eq!(loader_format_version("quilt"), 1);
+        assert_eq!(loader_format_version("fabric"), 0);
+        assert_eq!(loader_format_version("forge"), 0);
+        assert_eq!(loader_format_version("neo"), 0);
+        assert_eq!(loader_format_version("unknown"), 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network access"]
+    async fn loader_manifests_are_reachable_and_parse() {
+        for loader in ["fabric", "forge", "neo", "quilt"] {
+            let url = format!(
+                "{}{}/v{}/manifest.json",
+                env!("MODRINTH_LAUNCHER_META_URL"),
+                loader,
+                loader_format_version(loader)
+            );
+
+            let response = reqwest::get(&url).await.unwrap();
+            assert!(
+                response.status().is_success(),
+                "{loader} manifest returned {} at {url}",
+                response.status()
+            );
+
+            let manifest: daedalus::modded::Manifest =
+                response.json().await.unwrap();
+            assert!(
+                !manifest.game_versions.is_empty(),
+                "{loader} manifest had no game versions"
+            );
+        }
+    }
 }
