@@ -1,11 +1,12 @@
 <script setup>
 import { CheckIcon } from '@modrinth/assets'
-import { Badge, Button } from '@modrinth/ui'
+import { Badge, Button, Checkbox, injectNotificationManager } from '@modrinth/ui'
 import { computed, ref } from 'vue'
 
 import { SwapIcon } from '@/assets/icons/index.js'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import { update_managed_modrinth_version } from '@/helpers/profile'
+import { create_snapshot } from '@/helpers/snapshots'
 import { releaseColor } from '@/helpers/utils'
 
 const props = defineProps({
@@ -26,6 +27,7 @@ defineExpose({
 })
 
 const emit = defineEmits(['finish-install'])
+const { addNotification, handleError } = injectNotificationManager()
 
 const filteredVersions = computed(() => {
 	return props.versions
@@ -35,13 +37,45 @@ const modpackVersionModal = ref(null)
 const installedVersion = computed(() => props.instance?.linked_data?.version_id)
 const installing = computed(() => props.instance.install_stage !== 'installed')
 const inProgress = ref(false)
+const createSafetySnapshot = ref(true)
 
-const switchVersion = async (versionId) => {
+const switchVersion = async (version) => {
 	modpackVersionModal.value.hide()
 	inProgress.value = true
-	await update_managed_modrinth_version(props.instance.path, versionId)
-	inProgress.value = false
-	emit('finish-install')
+
+	if (createSafetySnapshot.value) {
+		addNotification({
+			type: 'info',
+			title: 'Creating a safety snapshot',
+			text: `Backing up this instance before updating to ${version.version_number}.`,
+		})
+
+		try {
+			await create_snapshot(props.instance.path, `Before ${version.version_number} update`)
+			addNotification({
+				type: 'success',
+				title: 'Safety snapshot created',
+				text: 'You can restore it from the Backups & health tab.',
+			})
+		} catch (error) {
+			addNotification({
+				type: 'warning',
+				title: 'Could not create a safety snapshot',
+				text: `The update will continue without a backup. ${
+					error instanceof Error ? error.message : String(error)
+				}`,
+			})
+		}
+	}
+
+	try {
+		await update_managed_modrinth_version(props.instance.path, version.id)
+	} catch (error) {
+		handleError(error)
+	} finally {
+		inProgress.value = false
+		emit('finish-install')
+	}
 }
 
 const onHide = () => {
@@ -78,7 +112,7 @@ const onHide = () => {
 									:color="version.id === installedVersion ? '' : 'primary'"
 									icon-only
 									:disabled="inProgress || installing || version.id === installedVersion"
-									@click.stop="() => switchVersion(version.id)"
+									@click.stop="() => switchVersion(version)"
 								>
 									<SwapIcon v-if="version.id !== installedVersion" />
 									<CheckIcon v-else />
@@ -119,6 +153,7 @@ const onHide = () => {
 					</div>
 				</div>
 			</div>
+			<Checkbox v-model="createSafetySnapshot" label="Create a snapshot before updating" />
 		</div>
 	</ModalWrapper>
 </template>
