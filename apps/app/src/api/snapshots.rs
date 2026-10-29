@@ -10,6 +10,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             snapshot_create,
             snapshot_restore,
             snapshot_delete,
+            snapshot_delete_all,
             snapshot_health,
         ])
         .build()
@@ -40,6 +41,12 @@ pub async fn snapshot_restore(
 #[tauri::command]
 pub async fn snapshot_delete(path: &str, id: &str) -> Result<()> {
     snapshots::delete(path, id).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn snapshot_delete_all(path: &str) -> Result<()> {
+    snapshots::delete_all(path).await?;
     Ok(())
 }
 

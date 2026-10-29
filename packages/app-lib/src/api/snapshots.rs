@@ -319,6 +319,17 @@ pub async fn delete(profile_path: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn delete_all(profile_path: &str) -> Result<()> {
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+
+    if dir.exists() {
+        io::remove_dir_all(&dir).await?;
+    }
+
+    Ok(())
+}
+
 fn safe_zip_path(filename: &str) -> Result<PathBuf> {
     let normalized = filename.replace('\\', "/");
     let path = Path::new(&normalized);
@@ -684,6 +695,9 @@ mod tests {
 
         delete(profile_path, &snapshot.id).await.unwrap();
         assert_eq!(list(profile_path).await.unwrap().len(), 1);
+
+        delete_all(profile_path).await.unwrap();
+        assert!(list(profile_path).await.unwrap().is_empty());
 
         // A missing instance folder should be reported, not thrown.
         tokio::fs::remove_dir_all(&instance).await.unwrap();

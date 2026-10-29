@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	CheckIcon,
+	FolderOpenIcon,
 	InfoIcon,
 	IssuesIcon,
 	PlusIcon,
@@ -24,10 +25,12 @@ import ConfirmModalWrapper from '@/components/ui/modal/ConfirmModalWrapper.vue'
 import {
 	check_instance_health,
 	create_snapshot,
+	delete_all_snapshots,
 	delete_snapshot,
 	list_snapshots,
 	restore_snapshot,
 } from '@/helpers/snapshots'
+import { highlightInFolder } from '@/helpers/utils'
 
 import type {
 	HealthIssueLevel,
@@ -42,6 +45,7 @@ const { addNotification, handleError } = injectNotificationManager()
 
 const restoreModal = ref()
 const deleteModal = ref()
+const deleteAllModal = ref()
 
 const health = ref<InstanceHealth | null>(null)
 const healthError = ref<string | null>(null)
@@ -52,6 +56,7 @@ const loadingSnapshots = ref(true)
 const creating = ref(false)
 const restoring = ref(false)
 const deleting = ref(false)
+const deletingAll = ref(false)
 const newSnapshotName = ref('')
 const safetyBackup = ref(true)
 const selectedSnapshot = ref<InstanceSnapshot | null>(null)
@@ -181,12 +186,52 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.snapshots.safety-backup-created',
 		defaultMessage: 'A safety snapshot of the previous state was created.',
 	},
+	deleteAll: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete-all',
+		defaultMessage: 'Delete all',
+	},
+	deleteAllConfirmTitle: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete-all.title',
+		defaultMessage: 'Delete all snapshots?',
+	},
+	deleteAllConfirmDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete-all.description',
+		defaultMessage:
+			'This permanently deletes all {count} snapshots for this instance. The instance itself will not be changed.',
+	},
+	deleteAllDone: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete-all.done',
+		defaultMessage: 'All snapshots deleted',
+	},
+	revealInFolder: {
+		id: 'instance.settings.tabs.maintenance.snapshots.reveal',
+		defaultMessage: 'Show in folder',
+	},
+	snapshotsSummary: {
+		id: 'instance.settings.tabs.maintenance.snapshots.summary',
+		defaultMessage: '{count} snapshot(s) · {size}',
+	},
 })
 
 const deleteConfirmDescription = computed(() =>
 	selectedSnapshot.value
 		? formatMessage(messages.deleteConfirmDescription, { name: selectedSnapshot.value.name })
 		: '',
+)
+
+const deleteAllConfirmDescription = computed(() =>
+	formatMessage(messages.deleteAllConfirmDescription, { count: snapshots.value.length }),
+)
+
+const snapshotsSize = computed(() =>
+	snapshots.value.reduce((total, snapshot) => total + snapshot.size, 0),
+)
+
+const snapshotsSummary = computed(() =>
+	formatMessage(messages.snapshotsSummary, {
+		count: snapshots.value.length,
+		size: formatBytes(snapshotsSize.value),
+	}),
 )
 
 const healthSummary = computed(() => {
@@ -300,6 +345,31 @@ async function deleteSelected() {
 	}
 }
 
+function confirmDeleteAll() {
+	deleteAllModal.value?.show()
+}
+
+async function deleteAllSelected() {
+	deletingAll.value = true
+	try {
+		await delete_all_snapshots(props.instance.path)
+		await refreshSnapshots()
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.deleteAllDone),
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		deletingAll.value = false
+		deleteAllModal.value?.hide()
+	}
+}
+
+function revealSnapshot(snapshot: InstanceSnapshot) {
+	highlightInFolder(snapshot.path).catch(handleError)
+}
+
 function issueColor(level: HealthIssueLevel) {
 	if (level === 'error') return 'text-brand-red'
 	if (level === 'warning') return 'text-orange'
@@ -333,6 +403,15 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 		:proceed-label="formatMessage(messages.delete)"
 		:show-ad-on-close="false"
 		@proceed="deleteSelected"
+	/>
+	<ConfirmModalWrapper
+		ref="deleteAllModal"
+		:title="formatMessage(messages.deleteAllConfirmTitle)"
+		:description="deleteAllConfirmDescription"
+		:proceed-icon="TrashIcon"
+		:proceed-label="formatMessage(messages.deleteAll)"
+		:show-ad-on-close="false"
+		@proceed="deleteAllSelected"
 	/>
 
 	<div>
@@ -396,12 +475,26 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 			</p>
 		</div>
 
-		<h2 class="m-0 mb-1 mt-6 text-lg font-extrabold text-contrast">
-			{{ formatMessage(messages.snapshotsTitle) }}
-		</h2>
-		<p class="m-0">
-			{{ formatMessage(messages.snapshotsDescription) }}
-		</p>
+		<div class="mt-6 flex flex-wrap items-end justify-between gap-3">
+			<div>
+				<h2 class="m-0 text-lg font-extrabold text-contrast">
+					{{ formatMessage(messages.snapshotsTitle) }}
+				</h2>
+				<p class="m-0">
+					{{ formatMessage(messages.snapshotsDescription) }}
+				</p>
+			</div>
+			<div v-if="snapshots.length > 0" class="flex items-center gap-2">
+				<span class="text-sm text-secondary">{{ snapshotsSummary }}</span>
+				<ButtonStyled color="red" type="outlined">
+					<button :disabled="deletingAll || restoring || deleting" @click="confirmDeleteAll">
+						<SpinnerIcon v-if="deletingAll" class="animate-spin" />
+						<TrashIcon v-else />
+						{{ formatMessage(messages.deleteAll) }}
+					</button>
+				</ButtonStyled>
+			</div>
+		</div>
 
 		<div class="mt-3 flex gap-2">
 			<input
@@ -458,6 +551,15 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 					</div>
 				</div>
 				<div class="flex shrink-0 gap-1">
+					<ButtonStyled type="transparent">
+						<button
+							:aria-label="formatMessage(messages.revealInFolder)"
+							:disabled="restoring || deleting"
+							@click="revealSnapshot(snapshot)"
+						>
+							<FolderOpenIcon />
+						</button>
+					</ButtonStyled>
 					<ButtonStyled color="brand" type="transparent">
 						<button :disabled="restoring || deleting" @click="confirmRestore(snapshot)">
 							<SpinnerIcon
