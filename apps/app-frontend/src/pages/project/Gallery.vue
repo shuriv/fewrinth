@@ -86,7 +86,7 @@ import {
 import { Button, Card } from '@modrinth/ui'
 import { onMounted, onUnmounted, ref } from 'vue'
 
-import placeholderBanner from '@/assets/placeholder-banner.svg'
+import placeholderBanner from '@/assets/placeholder-banner.svg?url'
 import { hide_ads_window, show_ads_window } from '@/helpers/ads.js'
 import { trackEvent } from '@/helpers/analytics'
 

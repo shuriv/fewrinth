@@ -80,7 +80,7 @@ import { DropdownIcon, LogInIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modr
 import { Avatar, Button, Card, injectNotificationManager } from '@modrinth/ui'
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 
-import defaultAvatar from '@/assets/default-avatar.svg'
+import defaultAvatar from '@/assets/default-avatar.svg?url'
 import LoginModal from '@/components/ui/modal/LoginModal.vue'
 import { trackEvent } from '@/helpers/analytics'
 import { get_default_user, remove_user, set_default_user, users } from '@/helpers/auth'
