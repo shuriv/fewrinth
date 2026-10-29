@@ -164,6 +164,11 @@ const messages = defineMessages({
 		defaultMessage:
 			'This will replace the current instance files with the snapshot. A safety snapshot of the current state will be created first.',
 	},
+	restoreConfirmDescriptionNamed: {
+		id: 'instance.settings.tabs.maintenance.snapshots.restore.description-named',
+		defaultMessage:
+			'This will replace the current instance files with “{name}” (created {date}). A safety snapshot of the current state will be created first.',
+	},
 	deleteConfirmTitle: {
 		id: 'instance.settings.tabs.maintenance.snapshots.delete.title',
 		defaultMessage: 'Delete this snapshot?',
@@ -235,6 +240,15 @@ const deleteConfirmDescription = computed(() =>
 	selectedSnapshot.value
 		? formatMessage(messages.deleteConfirmDescription, { name: selectedSnapshot.value.name })
 		: '',
+)
+
+const restoreConfirmDescription = computed(() =>
+	selectedSnapshot.value
+		? formatMessage(messages.restoreConfirmDescriptionNamed, {
+				name: selectedSnapshot.value.name,
+				date: dayjs(selectedSnapshot.value.created).format('MMM D, YYYY [at] h:mm A'),
+			})
+		: formatMessage(messages.restoreConfirmDescription),
 )
 
 const deleteAllConfirmDescription = computed(() =>
@@ -434,7 +448,7 @@ onUnmounted(() => unlistenProcesses())
 	<ConfirmModalWrapper
 		ref="restoreModal"
 		:title="formatMessage(messages.restoreConfirmTitle)"
-		:description="formatMessage(messages.restoreConfirmDescription)"
+		:description="restoreConfirmDescription"
 		:proceed-icon="RotateCounterClockwiseIcon"
 		:proceed-label="formatMessage(messages.restore)"
 		:show-ad-on-close="false"

@@ -566,6 +566,9 @@
   "instance.settings.tabs.maintenance.snapshots.restore.description": {
     "message": "This will replace the current instance files with the snapshot. A safety snapshot of the current state will be created first."
   },
+  "instance.settings.tabs.maintenance.snapshots.restore.description-named": {
+    "message": "This will replace the current instance files with “{name}” (created {date}). A safety snapshot of the current state will be created first."
+  },
   "instance.settings.tabs.maintenance.snapshots.restore.title": {
     "message": "Restore this snapshot?"
   },
