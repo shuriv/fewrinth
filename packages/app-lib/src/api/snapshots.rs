@@ -111,6 +111,44 @@ fn is_ignored(relative: &Path) -> bool {
     )
 }
 
+/// Jars, images, audio, and region files are already compressed, so running
+/// them through Deflate again just burns CPU for little or no size win.
+fn compression_for(path: &Path) -> Compression {
+    let already_compressed = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_ascii_lowercase())
+        .is_some_and(|extension| {
+            matches!(
+                extension.as_str(),
+                "jar"
+                    | "zip"
+                    | "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "ogg"
+                    | "mp3"
+                    | "m4a"
+                    | "mca"
+                    | "mcr"
+                    | "gz"
+                    | "xz"
+                    | "zst"
+                    | "7z"
+                    | "rar"
+                    | "lzma"
+                    | "br"
+            )
+        });
+
+    if already_compressed {
+        Compression::Stored
+    } else {
+        Compression::Deflate
+    }
+}
+
 async fn write_metadata(dir: &Path, snapshot: &Snapshot) -> Result<()> {
     let data = serde_json::to_vec_pretty(snapshot)?;
     io::write(dir.join(format!("{}.json", snapshot.id)), data).await?;
@@ -141,8 +179,11 @@ async fn create_archive(instance: &Path, archive_path: &Path) -> Result<()> {
         let mut source = File::open(&entry_path).await?;
         let mut stream = writer
             .write_entry_stream(
-                ZipEntryBuilder::new(zip_filename.into(), Compression::Deflate)
-                    .build(),
+                ZipEntryBuilder::new(
+                    zip_filename.into(),
+                    compression_for(relative),
+                )
+                .build(),
             )
             .await?
             .compat_write();
@@ -484,6 +525,30 @@ mod tests {
         assert!(validate_id("../escape").is_err());
         assert!(validate_id("with/slash").is_err());
         assert!(validate_id("with.dot").is_err());
+    }
+
+    #[test]
+    fn stores_already_compressed_files_without_recompressing() {
+        assert!(matches!(
+            compression_for(Path::new("mods/foo.jar")),
+            Compression::Stored
+        ));
+        assert!(matches!(
+            compression_for(Path::new("icon.PNG")),
+            Compression::Stored
+        ));
+        assert!(matches!(
+            compression_for(Path::new("saves/world/r.0.0.mca")),
+            Compression::Stored
+        ));
+        assert!(matches!(
+            compression_for(Path::new("options.txt")),
+            Compression::Deflate
+        ));
+        assert!(matches!(
+            compression_for(Path::new("config/foo.json")),
+            Compression::Deflate
+        ));
     }
 
     #[tokio::test]
