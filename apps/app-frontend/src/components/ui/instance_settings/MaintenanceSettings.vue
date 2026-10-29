@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	CheckIcon,
+	DownloadIcon,
 	FolderOpenIcon,
 	InfoIcon,
 	IssuesIcon,
@@ -27,6 +28,7 @@ import {
 	create_snapshot,
 	delete_all_snapshots,
 	delete_snapshot,
+	export_instance_diagnostics,
 	list_snapshots,
 	restore_snapshot,
 } from '@/helpers/snapshots'
@@ -50,6 +52,7 @@ const deleteAllModal = ref()
 const health = ref<InstanceHealth | null>(null)
 const healthError = ref<string | null>(null)
 const checking = ref(false)
+const exportingDiagnostics = ref(false)
 
 const snapshots = ref<InstanceSnapshot[]>([])
 const loadingSnapshots = ref(true)
@@ -211,6 +214,14 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.snapshots.summary',
 		defaultMessage: '{count} snapshot(s) · {size}',
 	},
+	exportDiagnostics: {
+		id: 'instance.settings.tabs.maintenance.diagnostics.export',
+		defaultMessage: 'Export diagnostics',
+	},
+	diagnosticsExported: {
+		id: 'instance.settings.tabs.maintenance.diagnostics.exported',
+		defaultMessage: 'Diagnostics report saved',
+	},
 })
 
 const deleteConfirmDescription = computed(() =>
@@ -261,6 +272,23 @@ async function runHealthCheck() {
 		healthError.value = error instanceof Error ? error.message : String(error)
 	} finally {
 		checking.value = false
+	}
+}
+
+async function exportDiagnostics() {
+	exportingDiagnostics.value = true
+	try {
+		const path = await export_instance_diagnostics(props.instance.path)
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.diagnosticsExported),
+			text: path,
+		})
+		highlightInFolder(path).catch(handleError)
+	} catch (error) {
+		handleError(error)
+	} finally {
+		exportingDiagnostics.value = false
 	}
 }
 
@@ -439,13 +467,22 @@ await Promise.all([refreshSnapshots(), runHealthCheck()])
 						</div>
 					</div>
 				</div>
-				<ButtonStyled color="brand" type="outlined">
-					<button :disabled="checking" @click="runHealthCheck">
-						<SpinnerIcon v-if="checking" class="animate-spin" />
-						<RotateCounterClockwiseIcon v-else />
-						{{ checking ? formatMessage(messages.checking) : formatMessage(messages.runCheck) }}
-					</button>
-				</ButtonStyled>
+				<div class="flex items-center gap-2">
+					<ButtonStyled type="outlined">
+						<button :disabled="exportingDiagnostics" @click="exportDiagnostics">
+							<SpinnerIcon v-if="exportingDiagnostics" class="animate-spin" />
+							<DownloadIcon v-else />
+							{{ formatMessage(messages.exportDiagnostics) }}
+						</button>
+					</ButtonStyled>
+					<ButtonStyled color="brand" type="outlined">
+						<button :disabled="checking" @click="runHealthCheck">
+							<SpinnerIcon v-if="checking" class="animate-spin" />
+							<RotateCounterClockwiseIcon v-else />
+							{{ checking ? formatMessage(messages.checking) : formatMessage(messages.runCheck) }}
+						</button>
+					</ButtonStyled>
+				</div>
 			</div>
 
 			<p v-if="healthError" class="m-0 mt-3 text-sm text-brand-red">

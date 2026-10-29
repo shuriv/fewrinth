@@ -473,6 +473,12 @@
   "instance.settings.tabs.maintenance": {
     "message": "Backups & health"
   },
+  "instance.settings.tabs.maintenance.diagnostics.export": {
+    "message": "Export diagnostics"
+  },
+  "instance.settings.tabs.maintenance.diagnostics.exported": {
+    "message": "Diagnostics report saved"
+  },
   "instance.settings.tabs.maintenance.health.checking": {
     "message": "Checking..."
   },

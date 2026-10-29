@@ -12,6 +12,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             snapshot_delete,
             snapshot_delete_all,
             snapshot_health,
+            export_instance_diagnostics,
         ])
         .build()
 }
@@ -53,4 +54,10 @@ pub async fn snapshot_delete_all(path: &str) -> Result<()> {
 #[tauri::command]
 pub async fn snapshot_health(path: &str) -> Result<InstanceHealth> {
     Ok(health::check(path).await?)
+}
+
+#[tauri::command]
+pub async fn export_instance_diagnostics(path: &str) -> Result<String> {
+    let path = health::export_diagnostics(path).await?;
+    Ok(path.to_string_lossy().to_string())
 }

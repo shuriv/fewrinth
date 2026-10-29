@@ -36,3 +36,7 @@ export async function delete_all_snapshots(path: string): Promise<void> {
 export async function check_instance_health(path: string): Promise<InstanceHealth> {
 	return await invoke('plugin:snapshots|snapshot_health', { path })
 }
+
+export async function export_instance_diagnostics(path: string): Promise<string> {
+	return await invoke('plugin:snapshots|export_instance_diagnostics', { path })
+}

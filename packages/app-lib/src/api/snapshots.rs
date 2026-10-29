@@ -728,6 +728,15 @@ mod tests {
         delete_all(profile_path).await.unwrap();
         assert!(list(profile_path).await.unwrap().is_empty());
 
+        // The diagnostics report should mention the instance and be written.
+        let report = crate::api::health::export_diagnostics(profile_path)
+            .await
+            .unwrap();
+        assert!(report.exists());
+        let contents = tokio::fs::read_to_string(&report).await.unwrap();
+        assert!(contents.contains("Fewrinth diagnostics report"));
+        assert!(contents.contains(profile_path));
+
         // A missing instance folder should be reported, not thrown.
         tokio::fs::remove_dir_all(&instance).await.unwrap();
         let missing = crate::api::health::check(profile_path).await.unwrap();
