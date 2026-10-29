@@ -395,6 +395,18 @@
   "instance.settings.tabs.installation.repair.in-progress": {
     "message": "Repair in progress"
   },
+  "instance.settings.tabs.installation.repair.snapshot": {
+    "message": "Create a snapshot before repairing"
+  },
+  "instance.settings.tabs.installation.repair.snapshot.created": {
+    "message": "Safety snapshot created"
+  },
+  "instance.settings.tabs.installation.repair.snapshot.created.description": {
+    "message": "You can restore it from the Backups & health tab."
+  },
+  "instance.settings.tabs.installation.repair.snapshot.failed": {
+    "message": "Could not create a safety snapshot"
+  },
   "instance.settings.tabs.installation.reset-selections": {
     "message": "Reset to current"
   },

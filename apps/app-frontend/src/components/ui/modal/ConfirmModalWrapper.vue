@@ -87,5 +87,7 @@ function proceed() {
 		:danger="danger"
 		:markdown="markdown"
 		@proceed="proceed"
-	/>
+	>
+		<slot />
+	</ConfirmModal>
 </template>

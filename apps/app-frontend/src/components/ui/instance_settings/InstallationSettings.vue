@@ -36,6 +36,7 @@ import { trackEvent } from '@/helpers/analytics'
 import { get_project, get_version_many } from '@/helpers/cache'
 import { get_loader_versions } from '@/helpers/metadata'
 import { edit, install, update_repair_modrinth } from '@/helpers/profile'
+import { create_snapshot } from '@/helpers/snapshots'
 import { get_game_versions, get_loaders } from '@/helpers/tags'
 
 import type {
@@ -44,7 +45,7 @@ import type {
 	ManifestLoaderVersion,
 } from '../../../helpers/types'
 
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
 
 const repairConfirmModal = ref()
@@ -250,11 +251,30 @@ const installing = computed(() => props.instance.install_stage !== 'installed')
 const repairing = ref(false)
 const reinstalling = ref(false)
 const changingVersion = ref(false)
+const repairSnapshot = ref(true)
 
 async function repairProfile(force: boolean) {
 	if (force) {
 		repairing.value = true
 	}
+
+	if (force && repairSnapshot.value) {
+		try {
+			await create_snapshot(props.instance.path, 'Before repair')
+			addNotification({
+				type: 'success',
+				title: formatMessage(messages.repairSnapshotCreated),
+				text: formatMessage(messages.repairSnapshotCreatedDescription),
+			})
+		} catch (error) {
+			addNotification({
+				type: 'warning',
+				title: formatMessage(messages.repairSnapshotFailed),
+				text: error instanceof Error ? error.message : String(error),
+			})
+		}
+	}
+
 	await install(props.instance.path, force).catch(handleError)
 	if (force) {
 		repairing.value = false
@@ -344,6 +364,22 @@ const messages = defineMessages({
 	repairButton: {
 		id: 'instance.settings.tabs.installation.repair.button',
 		defaultMessage: 'Repair',
+	},
+	repairSnapshot: {
+		id: 'instance.settings.tabs.installation.repair.snapshot',
+		defaultMessage: 'Create a snapshot before repairing',
+	},
+	repairSnapshotCreated: {
+		id: 'instance.settings.tabs.installation.repair.snapshot.created',
+		defaultMessage: 'Safety snapshot created',
+	},
+	repairSnapshotCreatedDescription: {
+		id: 'instance.settings.tabs.installation.repair.snapshot.created.description',
+		defaultMessage: 'You can restore it from the Backups & health tab.',
+	},
+	repairSnapshotFailed: {
+		id: 'instance.settings.tabs.installation.repair.snapshot.failed',
+		defaultMessage: 'Could not create a safety snapshot',
 	},
 	repairingButton: {
 		id: 'instance.settings.tabs.installation.repair.button.repairing',
@@ -484,7 +520,9 @@ const messages = defineMessages({
 		:danger="false"
 		:show-ad-on-close="false"
 		@proceed="() => repairProfile(true)"
-	/>
+	>
+		<Checkbox v-model="repairSnapshot" :label="formatMessage(messages.repairSnapshot)" />
+	</ConfirmModalWrapper>
 	<ModpackVersionModal
 		v-if="instance.linked_data && modpackVersions"
 		ref="modpackVersionModal"
