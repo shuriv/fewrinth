@@ -56,12 +56,30 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
     let profile = profile::get(profile_path).await?.ok_or_else(|| {
         ErrorKind::UnmanagedProfileError(profile_path.to_string())
     })?;
-    let instance = profile::get_full_path(profile_path).await?;
 
     let mut issues = Vec::new();
     let mut mod_count = 0usize;
     let mut disabled_mod_count = 0usize;
     let mut mod_names: HashMap<String, usize> = HashMap::new();
+
+    // The instance folder may be missing (moved, deleted, or on a drive that is
+    // not plugged in). Report that as an issue instead of failing the check.
+    let instance = match profile::get_full_path(profile_path).await {
+        Ok(path) => Some(path),
+        Err(error) => {
+            tracing::warn!(
+                "Health check could not resolve the instance path for {profile_path}: {error}"
+            );
+            issues.push(issue(
+                HealthIssueLevel::Error,
+                "missing-instance",
+                "Instance folder is missing",
+                "The instance folder could not be found on disk. It may have been moved or deleted. Restore it, or repair or reinstall it from the Installation tab.",
+                Some("installation"),
+            ));
+            None
+        }
+    };
 
     if profile.install_stage != ProfileInstallStage::Installed {
         issues.push(issue(
@@ -97,8 +115,9 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    let mods_dir = instance.join("mods");
-    if mods_dir.exists() {
+    if let Some(mods_dir) = instance.map(|path| path.join("mods"))
+        && mods_dir.exists()
+    {
         let mut entries = io::read_dir(&mods_dir).await?;
 
         while let Some(entry) = entries.next_entry().await? {

@@ -699,9 +699,9 @@ impl Process {
         // Now fully complete- update playtime one last time
         update_playtime(&mut last_updated_playtime, &profile_path, true).await;
 
-        // Publish play time update
-        // Allow failure, it will be stored locally and sent next time
-        // Sent in another thread as first call may take a couple seconds and hold up process ending
+        // Roll the session's playtime into the local total. Fewrinth does not
+        // report playtime anywhere, so this is a purely local database update.
+        // It runs on another task so a slow disk cannot hold up process exit.
         let profile = profile_path.clone();
         tokio::spawn(async move {
             if let Err(e) = profile::try_update_playtime(&profile).await {

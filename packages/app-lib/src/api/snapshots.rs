@@ -684,5 +684,17 @@ mod tests {
 
         delete(profile_path, &snapshot.id).await.unwrap();
         assert_eq!(list(profile_path).await.unwrap().len(), 1);
+
+        // A missing instance folder should be reported, not thrown.
+        tokio::fs::remove_dir_all(&instance).await.unwrap();
+        let missing = crate::api::health::check(profile_path).await.unwrap();
+        assert!(
+            missing
+                .issues
+                .iter()
+                .any(|issue| issue.code == "missing-instance"),
+            "expected a missing-instance issue, got: {:?}",
+            missing.issues
+        );
     }
 }
