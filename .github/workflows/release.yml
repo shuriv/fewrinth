@@ -94,6 +94,8 @@ jobs:
             artifacts/**/*.msi.sig
             artifacts/**/*.exe
             artifacts/**/*.exe.sig
+            artifacts/**/*.nsis.zip
+            artifacts/**/*.nsis.zip.sig
           draft: false
           prerelease: false
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -131,8 +133,10 @@ jobs:
           # Find actual artifact files - they should be organized by platform
           LINUX_APPIMAGE=$(find artifacts -name "*.AppImage" | head -1)
           MACOS_TAR=$(find artifacts -name "*.app.tar.gz" | head -1)
-          WINDOWS_NSIS=$(find artifacts -name "*setup.exe" -o -name "*-setup.exe" | head -1)
-          WINDOWS_MSI=$(find artifacts -name "*.msi" | head -1)
+          WINDOWS_NSIS=$(find artifacts -name "*.nsis.zip" | head -1)
+          if [[ -z "$WINDOWS_NSIS" || ! -f "${WINDOWS_NSIS}.sig" ]]; then
+            WINDOWS_NSIS=$(find artifacts -name "*setup.exe" | head -1)
+          fi
 
           cat > $UPDATES_JSON << EOF
           {

@@ -132,7 +132,7 @@ jobs:
             target/release/bundle/appimage/Fewrinth_*.AppImage*
             target/release/bundle/deb/Fewrinth_*.deb*
             target/release/bundle/rpm/Fewrinth_-*.rpm*
-            target/universal-apple-darwin/release/bundle/macos/Fewrinth_.app.tar.gz*
+            target/universal-apple-darwin/release/bundle/macos/Fewrinth*.app.tar.gz*
             target/universal-apple-darwin/release/bundle/dmg/Fewrinth_*.dmg*
             target/release/bundle/nsis/Fewrinth_*-setup.exe*
             target/release/bundle/nsis/Fewrinth_*-setup.nsis.zip*
