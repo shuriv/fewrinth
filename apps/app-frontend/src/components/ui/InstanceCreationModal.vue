@@ -244,6 +244,7 @@ defineExpose({
 		display_icon.value = null
 		isShowing.value = true
 		modal.value.show()
+		void loadMetadata()
 
 		unlistener.value = await getCurrentWebview().onDragDropEvent(async (event) => {
 			// Only if modal is showing
@@ -280,33 +281,48 @@ onUnmounted(() => {
 	}
 })
 
-const [
-	fabric_versions,
-	forge_versions,
-	quilt_versions,
-	neoforge_versions,
-	all_game_versions,
-	loaders,
-] = await Promise.all([
-	get_loader_versions('fabric').then(shallowRef).catch(handleError),
-	get_loader_versions('forge').then(shallowRef).catch(handleError),
-	get_loader_versions('quilt').then(shallowRef).catch(handleError),
-	get_loader_versions('neo').then(shallowRef).catch(handleError),
-	get_game_versions().then(shallowRef).catch(handleError),
-	get_loaders()
-		.then((value) =>
-			ref(
-				value
-					.filter((item) => item.supported_project_types.includes('modpack'))
-					.map((item) => item.name.toLowerCase()),
-			),
-		)
-		.catch((err) => {
-			handleError(err)
-			return ref([])
-		}),
-])
-loaders.value.unshift('vanilla')
+const fabric_versions = shallowRef({ gameVersions: [] })
+const forge_versions = shallowRef({ gameVersions: [] })
+const quilt_versions = shallowRef({ gameVersions: [] })
+const neoforge_versions = shallowRef({ gameVersions: [] })
+const all_game_versions = shallowRef({ versions: [] })
+const loaders = ref([])
+const loadingMetadata = ref(false)
+let metadataLoaded = false
+
+// Loader and game version metadata is only needed once this modal is opened,
+// so it loads on demand instead of blocking app startup.
+async function loadMetadata() {
+	if (metadataLoaded || loadingMetadata.value) return
+	loadingMetadata.value = true
+	try {
+		const [fabric, forge, quilt, neoforge, games, loaderTags] = await Promise.all([
+			get_loader_versions('fabric'),
+			get_loader_versions('forge'),
+			get_loader_versions('quilt'),
+			get_loader_versions('neo'),
+			get_game_versions(),
+			get_loaders(),
+		])
+
+		fabric_versions.value = fabric
+		forge_versions.value = forge
+		quilt_versions.value = quilt
+		neoforge_versions.value = neoforge
+		all_game_versions.value = games
+		loaders.value = [
+			'vanilla',
+			...loaderTags
+				.filter((item) => item.supported_project_types.includes('modpack'))
+				.map((item) => item.name.toLowerCase()),
+		]
+		metadataLoaded = true
+	} catch (error) {
+		handleError(error)
+	} finally {
+		loadingMetadata.value = false
+	}
+}
 
 const game_versions = computed(() => {
 	return all_game_versions.value.versions
