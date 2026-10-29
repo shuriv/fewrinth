@@ -76,3 +76,7 @@ storybook-static
 
 # frontend robots.txt
 apps/frontend/src/public/robots.txt
+
+# Tauri updater signing keys
+*.key
+*.key.pub
