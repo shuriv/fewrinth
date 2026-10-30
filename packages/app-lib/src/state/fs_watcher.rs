@@ -212,6 +212,25 @@ pub(crate) async fn watch_profile(
     }
 }
 
+/// Stops watching a profile's directories, for example before the instance
+/// directory is replaced during a snapshot restore.
+pub(crate) async fn unwatch_profile(
+    profile_path: &str,
+    watcher: &FileWatcher,
+    dirs: &DirectoryInfo,
+) {
+    let profile_path = dirs.profiles_dir().join(profile_path);
+    let mut watcher = watcher.write().await;
+
+    let _ = watcher.watcher().unwatch(&profile_path);
+    for sub_path in ProjectType::iterator()
+        .map(|x| x.get_folder())
+        .chain(["crash-reports", "saves"])
+    {
+        let _ = watcher.watcher().unwatch(&profile_path.join(sub_path));
+    }
+}
+
 fn crash_task(path: String) {
     tokio::task::spawn(async move {
         let res = async {

@@ -516,11 +516,36 @@ pub async fn restore(
     }
 
     let old_path = parent.join(format!(".fewrinth-old-{}", Uuid::new_v4()));
-    io::rename_or_move(&instance, &old_path).await?;
+
+    // The watcher holds handles to the instance directories. Stop watching
+    // before the swap (which can block the rename on Windows) and register the
+    // new directory afterwards.
+    crate::state::fs_watcher::unwatch_profile(
+        profile_path,
+        &state.file_watcher,
+        &state.directories,
+    )
+    .await;
+
+    if let Err(error) = io::rename_or_move(&instance, &old_path).await {
+        crate::state::fs_watcher::watch_profile(
+            profile_path,
+            &state.file_watcher,
+            &state.directories,
+        )
+        .await;
+        return Err(error.into());
+    }
 
     if let Err(error) = io::rename_or_move(&temp_path, &instance).await {
         let _ = io::rename_or_move(&old_path, &instance).await;
         let _ = io::remove_dir_all(&temp_path).await;
+        crate::state::fs_watcher::watch_profile(
+            profile_path,
+            &state.file_watcher,
+            &state.directories,
+        )
+        .await;
         return Err(error.into());
     }
 
@@ -530,6 +555,13 @@ pub async fn restore(
             old_path.display()
         );
     }
+
+    crate::state::fs_watcher::watch_profile(
+        profile_path,
+        &state.file_watcher,
+        &state.directories,
+    )
+    .await;
 
     Ok(SnapshotRestore {
         restored: snapshot,
@@ -745,6 +777,15 @@ mod tests {
         tokio::fs::write(instance.join("options.txt"), b"changed")
             .await
             .unwrap();
+
+        // Register the watcher so the restore exercises unwatch/rewatch.
+        crate::state::fs_watcher::watch_profile(
+            profile_path,
+            &state.file_watcher,
+            &state.directories,
+        )
+        .await;
+
         let result = restore(profile_path, &snapshot.id, true).await.unwrap();
         assert!(result.safety_backup.is_some());
         assert_eq!(list(profile_path).await.unwrap().len(), 2);
