@@ -34,6 +34,7 @@
 - **Built-in health checks.** Detect duplicate mods, missing Java, incomplete installs, and other common problems, with shortcuts to the relevant settings.
 - **Shareable diagnostics.** Export a report with instance details, health results, snapshots, and recent logs when you need help.
 - **Offline accounts.** Play Minecraft with an offline account alongside Microsoft accounts.
+- **Ely.by accounts.** Sign in with an [Ely.by](https://ely.by) account to play with your Ely.by skin and cape, no Microsoft account required.
 - **Portable mode.** Keep the launcher, instances, and settings on a USB drive or in any folder.
 - **The full Modrinth catalog.** Browse and install mods, modpacks, resource packs, shaders, and datapacks from
   Modrinth.

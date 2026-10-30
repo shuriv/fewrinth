@@ -55,7 +55,18 @@ const skins = ref<Skin[]>([])
 const capes = ref<Cape[]>([])
 
 const accountsCard = inject('accountsCard') as Ref<typeof AccountsCard>
-const currentUser = ref<any>(undefined)
+type SkinsPageUser = {
+	access_token?: string
+	refresh_token?: string
+	profile?: {
+		id?: string
+		name?: string
+		skins?: unknown[]
+		capes?: unknown[]
+	}
+}
+
+const currentUser = ref<SkinsPageUser | undefined>(undefined)
 const currentUserId = ref<string | undefined>(undefined)
 
 const username = computed(() => currentUser.value?.profile?.name ?? undefined)
@@ -109,6 +120,8 @@ const isOnlineUser = computed(() => {
 	return !hasOfflineToken
 })
 
+const isElyByUser = computed(() => Boolean(currentUser.value?.refresh_token?.startsWith('elyby:')))
+
 let userCheckInterval: number | null = null
 
 const deleteSkinModal = ref()
@@ -135,6 +148,15 @@ async function loadCapes() {
 			originalDefaultCape.value = undefined
 			return
 		}
+
+		// Ely.by capes are managed on ely.by, not through Mojang.
+		if (isElyByUser.value) {
+			capes.value = []
+			defaultCape.value = undefined
+			originalDefaultCape.value = undefined
+			return
+		}
+
 		capes.value = (await get_available_capes()) ?? []
 		defaultCape.value = capes.value.find((c) => c.is_equipped)
 		originalDefaultCape.value = defaultCape.value
@@ -148,6 +170,14 @@ async function loadCapes() {
 async function loadSkins() {
 	try {
 		if (!isOnlineUser.value) {
+			skins.value = []
+			selectedSkin.value = null
+			originalSelectedSkin.value = null
+			return
+		}
+
+		// Ely.by skins are managed on ely.by, not through Mojang.
+		if (isElyByUser.value) {
 			skins.value = []
 			selectedSkin.value = null
 			originalSelectedSkin.value = null
@@ -393,7 +423,16 @@ if (isOnlineUser.value) {
 		</div>
 
 		<div class="skins-container">
-			<section class="flex flex-col gap-2 mt-1">
+			<div v-if="isElyByUser" class="flex flex-col gap-1 rounded-xl bg-bg-raised p-4 text-sm">
+				<span class="font-semibold text-contrast">Ely.by skin</span>
+				<span class="text-secondary">
+					Your skin and cape come from Ely.by and are applied in-game automatically. Manage them on
+					<a href="https://ely.by/skins" target="_blank" class="text-brand hover:underline">
+						ely.by </a
+					>.
+				</span>
+			</div>
+			<section v-if="!isElyByUser" class="flex flex-col gap-2 mt-1">
 				<h2 class="text-lg font-bold m-0 text-primary">Saved skins</h2>
 				<div class="skin-card-grid">
 					<SkinLikeTextButton class="skin-card" @click="openUploadSkinModal">
@@ -437,7 +476,7 @@ if (isOnlineUser.value) {
 				</div>
 			</section>
 
-			<section class="flex flex-col gap-2 mt-6">
+			<section v-if="!isElyByUser" class="flex flex-col gap-2 mt-6">
 				<h2 class="text-lg font-bold m-0 text-primary">Default skins</h2>
 				<div class="skin-card-grid">
 					<SkinButton
