@@ -176,20 +176,22 @@ const loaderVersionLabel = computed(() => {
 })
 
 const selectableLoaderVersions: ComputedRef<ManifestLoaderVersion[] | undefined> = computed(() => {
-	if (gameVersion.value) {
-		if (loader.value === 'fabric') {
-			return fabric_versions?.value.gameVersions[0].loaders
-		} else if (loader.value === 'forge') {
-			return forge_versions?.value?.gameVersions?.find((item) => item.id === gameVersion.value)
-				?.loaders
-		} else if (loader.value === 'quilt') {
-			return quilt_versions?.value.gameVersions[0].loaders
-		} else if (loader.value === 'neoforge') {
-			return neoforge_versions?.value?.gameVersions?.find((item) => item.id === gameVersion.value)
-				?.loaders
-		}
-	}
-	return []
+	if (!gameVersion.value) return []
+
+	const loaderVersions = {
+		fabric: fabric_versions?.value.gameVersions,
+		forge: forge_versions?.value?.gameVersions,
+		quilt: quilt_versions?.value.gameVersions,
+		neoforge: neoforge_versions?.value?.gameVersions,
+	}[loader.value]
+
+	if (!loaderVersions) return []
+
+	// Fabric publishes a single template entry; the others list concrete game
+	// versions. Prefer the matching entry, falling back to the first one.
+	const entry = loaderVersions.find((item) => item.id === gameVersion.value) ?? loaderVersions[0]
+
+	return entry?.loaders ?? []
 })
 const loaderVersionIndex: Ref<number> = ref(-1)
 
