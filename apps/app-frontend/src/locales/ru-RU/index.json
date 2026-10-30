@@ -1,4 +1,13 @@
 {
+  "accounts.add": {
+    "message": "Добавить аккаунт"
+  },
+  "accounts.log-in": {
+    "message": "Войти"
+  },
+  "accounts.log-out": {
+    "message": "Выйти"
+  },
   "accounts.login.cancel": {
     "message": "Отмена"
   },
@@ -13,6 +22,9 @@
   },
   "accounts.login.elyby.description": {
     "message": "Войдите с аккаунтом Ely.by для скинов, плащей и аутентификации"
+  },
+  "accounts.login.elyby.error": {
+    "message": "Не удалось войти через Ely.by. Проверьте имя пользователя и пароль."
   },
   "accounts.login.elyby.feature.elyby-servers": {
     "message": "Работает на серверах с поддержкой ely.by"
@@ -49,6 +61,9 @@
   },
   "accounts.login.elyby.username-placeholder": {
     "message": "Имя пользователя или эл. почта Ely.by"
+  },
+  "accounts.login.header": {
+    "message": "Вход"
   },
   "accounts.login.microsoft.description": {
     "message": "Войдите с аккаунтом Microsoft, чтобы получить доступ к премиум-возможностям"
@@ -125,11 +140,71 @@
   "accounts.login.username.too-short": {
     "message": "Имя пользователя должно содержать не менее 3 символов"
   },
+  "accounts.not-signed-in": {
+    "message": "Вы не вошли"
+  },
+  "accounts.select": {
+    "message": "Выбрать аккаунт"
+  },
+  "accounts.selected": {
+    "message": "Выбран"
+  },
+  "accounts.type.elyby": {
+    "message": "Аккаунт Ely.by"
+  },
+  "accounts.type.microsoft": {
+    "message": "Аккаунт Microsoft"
+  },
+  "accounts.type.not-logged-in": {
+    "message": "Вы не вошли"
+  },
+  "accounts.type.offline": {
+    "message": "Офлайн-режим"
+  },
+  "app.accounts.playing-as": {
+    "message": "Играете как"
+  },
   "app.auth-servers.unreachable.body": {
     "message": "Серверы аутентификации Minecraft сейчас могут быть недоступны. Проверьте подключение к интернету и повторите попытку позже."
   },
   "app.auth-servers.unreachable.header": {
     "message": "Нет связи с серверами аутентификации"
+  },
+  "app.modrinth-account.sign-out": {
+    "message": "Выйти"
+  },
+  "app.modrinth-account.signed-in-as": {
+    "message": "Вы вошли как"
+  },
+  "app.modrinth-account.tooltip": {
+    "message": "Аккаунт Modrinth — только для показа друзей"
+  },
+  "app.modrinth-sign-in.tooltip": {
+    "message": "Войдите с аккаунтом Modrinth — только для показа друзей из оригинального клиента"
+  },
+  "app.nav.create-instance": {
+    "message": "Создать сборку"
+  },
+  "app.nav.discover": {
+    "message": "Обзор контента"
+  },
+  "app.nav.home": {
+    "message": "Главная"
+  },
+  "app.nav.library": {
+    "message": "Библиотека"
+  },
+  "app.nav.servers": {
+    "message": "Серверы"
+  },
+  "app.nav.skins": {
+    "message": "Скины (Бета)"
+  },
+  "app.nav.worlds": {
+    "message": "Миры"
+  },
+  "app.restarting": {
+    "message": "Перезапуск..."
   },
   "app.settings.developer-mode-enabled": {
     "message": "Режим разработчика включён."
@@ -157,6 +232,12 @@
   },
   "app.settings.tabs.resource-management": {
     "message": "Управление ресурсами"
+  },
+  "app.sidebar.news": {
+    "message": "Новости"
+  },
+  "app.sidebar.view-all-news": {
+    "message": "Все новости"
   },
   "app.update-toast.body": {
     "message": "Версия Fewrinth App {version} готова к установке! Перезапустите приложение, чтобы обновить его, или оно обновится автоматически после закрытия."
@@ -218,6 +299,9 @@
   "app.update.reload-to-update": {
     "message": "Перезапустить и обновить"
   },
+  "app.warning.title": {
+    "message": "Предупреждение"
+  },
   "friends.action.add-friend": {
     "message": "Добавить в друзья"
   },
@@ -272,6 +356,27 @@
   "friends.no-friends-match": {
     "message": "Нет друзей по запросу «{query}»"
   },
+  "friends.requests.accept": {
+    "message": "Принять"
+  },
+  "friends.requests.cancel": {
+    "message": "Отменить"
+  },
+  "friends.requests.empty": {
+    "message": "У вас нет входящих запросов в друзья :C"
+  },
+  "friends.requests.ignore": {
+    "message": "Игнорировать"
+  },
+  "friends.requests.received": {
+    "message": "{username} отправил(а) вам запрос в друзья"
+  },
+  "friends.requests.sent": {
+    "message": "Вы отправили запрос в друзья: {username}"
+  },
+  "friends.requests.title": {
+    "message": "Запросы в друзья"
+  },
   "friends.search-friends-placeholder": {
     "message": "Поиск по друзьям..."
   },
@@ -279,7 +384,7 @@
     "message": "{title} — {count}"
   },
   "friends.sign-in-to-add-friends": {
-    "message": "<link>Войдите в Fewrinth</link>, чтобы добавлять друзей и видеть, во что они играют!"
+    "message": "<link>Войдите</link>, чтобы видеть друзей в сети. Fewrinth использует ваш аккаунт Modrinth только для показа друзей из оригинального клиента."
   },
   "instance.add-server.add-and-play": {
     "message": "Добавить и играть"
@@ -847,5 +952,80 @@
   },
   "search.filter.locked.instance.sync": {
     "message": "Использовать из сборки"
+  },
+  "skins.add-skin": {
+    "message": "Добавить скин"
+  },
+  "skins.beta": {
+    "message": "Бета"
+  },
+  "skins.change-cape": {
+    "message": "Сменить плащ"
+  },
+  "skins.change-cape.tooltip": {
+    "message": "Надетый скин заменяет плащ по умолчанию."
+  },
+  "skins.default-skins": {
+    "message": "Скины по умолчанию"
+  },
+  "skins.delete-skin": {
+    "message": "Удалить скин"
+  },
+  "skins.delete.button": {
+    "message": "Удалить"
+  },
+  "skins.delete.description": {
+    "message": "Выбранный скин будет удалён безвозвратно. Это действие нельзя отменить."
+  },
+  "skins.delete.title": {
+    "message": "Удалить этот скин?"
+  },
+  "skins.edit": {
+    "message": "Изменить"
+  },
+  "skins.edit-skin": {
+    "message": "Редактировать скин"
+  },
+  "skins.elyby.description": {
+    "message": "Ваш скин и плащ Ely.by применяются в игре автоматически. Ely.by управляет скинами на своём сайте, поэтому меняйте их там."
+  },
+  "skins.elyby.manage": {
+    "message": "Управлять на Ely.by"
+  },
+  "skins.elyby.title": {
+    "message": "Скины и плащи Ely.by"
+  },
+  "skins.offline.button": {
+    "message": "Добавить аккаунт"
+  },
+  "skins.offline.description": {
+    "message": "Скины загружаются с Mojang, поэтому нужен аккаунт Microsoft или Ely.by. Офлайн-аккаунт подходит для игры."
+  },
+  "skins.offline.title": {
+    "message": "Офлайн-аккаунт"
+  },
+  "skins.saved-skins": {
+    "message": "Сохранённые скины"
+  },
+  "skins.sign-in.button": {
+    "message": "Войти"
+  },
+  "skins.sign-in.description": {
+    "message": "Войдите, чтобы управлять скинами Minecraft. Доступны аккаунты Microsoft, Ely.by и офлайн-аккаунт."
+  },
+  "skins.sign-in.title": {
+    "message": "Войдите"
+  },
+  "skins.slow-down.cape": {
+    "message": "Вы меняете плащ слишком часто. Серверы Mojang временно заблокировали дальнейшие запросы. Подождите немного и попробуйте снова."
+  },
+  "skins.slow-down.skin": {
+    "message": "Вы меняете скин слишком часто. Серверы Mojang временно заблокировали дальнейшие запросы. Подождите немного и попробуйте снова."
+  },
+  "skins.slow-down.title": {
+    "message": "Не так быстро!"
+  },
+  "skins.title": {
+    "message": "Скины"
   }
 }

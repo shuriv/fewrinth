@@ -1,4 +1,13 @@
 {
+  "accounts.add": {
+    "message": "Add account"
+  },
+  "accounts.log-in": {
+    "message": "Log in"
+  },
+  "accounts.log-out": {
+    "message": "Log out"
+  },
   "accounts.login.cancel": {
     "message": "Cancel"
   },
@@ -13,6 +22,9 @@
   },
   "accounts.login.elyby.description": {
     "message": "Sign in with an Ely.by account for skins, capes, and authentication"
+  },
+  "accounts.login.elyby.error": {
+    "message": "Could not sign in with Ely.by. Check your username and password."
   },
   "accounts.login.elyby.feature.elyby-servers": {
     "message": "Works on ely.by-enabled servers"
@@ -49,6 +61,9 @@
   },
   "accounts.login.elyby.username-placeholder": {
     "message": "Ely.by username or email"
+  },
+  "accounts.login.header": {
+    "message": "Sign in"
   },
   "accounts.login.microsoft.description": {
     "message": "Sign in with your Microsoft account to access premium features"
@@ -125,11 +140,71 @@
   "accounts.login.username.too-short": {
     "message": "Username must be at least 3 characters long"
   },
+  "accounts.not-signed-in": {
+    "message": "Not signed in"
+  },
+  "accounts.select": {
+    "message": "Select account"
+  },
+  "accounts.selected": {
+    "message": "Selected"
+  },
+  "accounts.type.elyby": {
+    "message": "Ely.by Account"
+  },
+  "accounts.type.microsoft": {
+    "message": "Microsoft Account"
+  },
+  "accounts.type.not-logged-in": {
+    "message": "Not logged in"
+  },
+  "accounts.type.offline": {
+    "message": "Offline Mode"
+  },
+  "app.accounts.playing-as": {
+    "message": "Playing as"
+  },
   "app.auth-servers.unreachable.body": {
     "message": "Minecraft authentication servers may be down right now. Check your internet connection and try again later."
   },
   "app.auth-servers.unreachable.header": {
     "message": "Cannot reach authentication servers"
+  },
+  "app.modrinth-account.sign-out": {
+    "message": "Sign out"
+  },
+  "app.modrinth-account.signed-in-as": {
+    "message": "Signed in as"
+  },
+  "app.modrinth-account.tooltip": {
+    "message": "Modrinth account — used only to show your friends"
+  },
+  "app.modrinth-sign-in.tooltip": {
+    "message": "Sign in with your Modrinth account — used only to show your friends from the original client"
+  },
+  "app.nav.create-instance": {
+    "message": "Create new instance"
+  },
+  "app.nav.discover": {
+    "message": "Discover content"
+  },
+  "app.nav.home": {
+    "message": "Home"
+  },
+  "app.nav.library": {
+    "message": "Library"
+  },
+  "app.nav.servers": {
+    "message": "Servers"
+  },
+  "app.nav.skins": {
+    "message": "Skins (Beta)"
+  },
+  "app.nav.worlds": {
+    "message": "Worlds"
+  },
+  "app.restarting": {
+    "message": "Restarting..."
   },
   "app.settings.developer-mode-enabled": {
     "message": "Developer mode enabled."
@@ -157,6 +232,12 @@
   },
   "app.settings.tabs.resource-management": {
     "message": "Resource management"
+  },
+  "app.sidebar.news": {
+    "message": "News"
+  },
+  "app.sidebar.view-all-news": {
+    "message": "View all news"
   },
   "app.update-toast.body": {
     "message": "Fewrinth v{version} is ready to install! Reload to update now, or automatically when you close Fewrinth."
@@ -218,6 +299,9 @@
   "app.update.reload-to-update": {
     "message": "Reload to install update"
   },
+  "app.warning.title": {
+    "message": "Warning"
+  },
   "friends.action.add-friend": {
     "message": "Add a friend"
   },
@@ -272,6 +356,27 @@
   "friends.no-friends-match": {
     "message": "No friends matching ''{query}''"
   },
+  "friends.requests.accept": {
+    "message": "Accept"
+  },
+  "friends.requests.cancel": {
+    "message": "Cancel"
+  },
+  "friends.requests.empty": {
+    "message": "You have no pending friend requests :C"
+  },
+  "friends.requests.ignore": {
+    "message": "Ignore"
+  },
+  "friends.requests.received": {
+    "message": "{username} sent you a friend request"
+  },
+  "friends.requests.sent": {
+    "message": "You sent {username} a friend request"
+  },
+  "friends.requests.title": {
+    "message": "View friend requests"
+  },
   "friends.search-friends-placeholder": {
     "message": "Search friends..."
   },
@@ -279,7 +384,7 @@
     "message": "{title} - {count}"
   },
   "friends.sign-in-to-add-friends": {
-    "message": "<link>Sign in to Fewrinth</link> to add friends and see what they're playing!"
+    "message": "<link>Sign in</link> to see your friends online. Fewrinth uses your Modrinth account only to show your friends from the original client."
   },
   "instance.add-server.add-and-play": {
     "message": "Add and play"
@@ -847,5 +952,80 @@
   },
   "search.filter.locked.instance.sync": {
     "message": "Sync with instance"
+  },
+  "skins.add-skin": {
+    "message": "Add a skin"
+  },
+  "skins.beta": {
+    "message": "Beta"
+  },
+  "skins.change-cape": {
+    "message": "Change cape"
+  },
+  "skins.change-cape.tooltip": {
+    "message": "The equipped skin is overriding the default cape."
+  },
+  "skins.default-skins": {
+    "message": "Default skins"
+  },
+  "skins.delete-skin": {
+    "message": "Delete skin"
+  },
+  "skins.delete.button": {
+    "message": "Delete"
+  },
+  "skins.delete.description": {
+    "message": "This will permanently delete the selected skin. This action cannot be undone."
+  },
+  "skins.delete.title": {
+    "message": "Are you sure you want to delete this skin?"
+  },
+  "skins.edit": {
+    "message": "Edit"
+  },
+  "skins.edit-skin": {
+    "message": "Edit skin"
+  },
+  "skins.elyby.description": {
+    "message": "Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its own website, so change them there."
+  },
+  "skins.elyby.manage": {
+    "message": "Manage on Ely.by"
+  },
+  "skins.elyby.title": {
+    "message": "Ely.by skins and capes"
+  },
+  "skins.offline.button": {
+    "message": "Add an account"
+  },
+  "skins.offline.description": {
+    "message": "Skins are loaded from Mojang, so they need a Microsoft or Ely.by account. Offline accounts can still play."
+  },
+  "skins.offline.title": {
+    "message": "Offline account"
+  },
+  "skins.saved-skins": {
+    "message": "Saved skins"
+  },
+  "skins.sign-in.button": {
+    "message": "Sign in"
+  },
+  "skins.sign-in.description": {
+    "message": "Sign in to manage your Minecraft skins. Use a Microsoft, offline, or Ely.by account."
+  },
+  "skins.sign-in.title": {
+    "message": "Please sign in"
+  },
+  "skins.slow-down.cape": {
+    "message": "You're changing your cape too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again."
+  },
+  "skins.slow-down.skin": {
+    "message": "You're changing your skin too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again."
+  },
+  "skins.slow-down.title": {
+    "message": "Slow down!"
+  },
+  "skins.title": {
+    "message": "Skins"
   }
 }

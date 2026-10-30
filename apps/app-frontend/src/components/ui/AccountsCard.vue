@@ -9,7 +9,9 @@
 		>
 			<Avatar size="36px" :src="selectedAccount ? avatarUrl : defaultAvatar" />
 			<div class="flex flex-col w-full">
-				<span>{{ selectedAccount ? selectedAccount.profile.name : 'Select account' }}</span>
+				<span>{{
+					selectedAccount ? selectedAccount.profile.name : formatMessage(messages.selectAccount)
+				}}</span>
 				<span class="text-secondary text-xs">{{ accountTypeText }}</span>
 			</div>
 			<DropdownIcon class="w-5 h-5 shrink-0" />
@@ -25,10 +27,10 @@
 					<Avatar size="xs" :src="avatarUrl" />
 					<div>
 						<h4>{{ selectedAccount.profile.name }}</h4>
-						<p>Selected</p>
+						<p>{{ formatMessage(messages.selected) }}</p>
 					</div>
 					<Button
-						v-tooltip="'Log out'"
+						v-tooltip="formatMessage(messages.logOut)"
 						icon-only
 						color="raised"
 						@click="logout(selectedAccount.profile.id)"
@@ -37,9 +39,9 @@
 					</Button>
 				</div>
 				<div v-else class="logged-out account">
-					<h4>Not signed in</h4>
+					<h4>{{ formatMessage(messages.notSignedIn) }}</h4>
 					<Button
-						v-tooltip="'Log in'"
+						v-tooltip="formatMessage(messages.logIn)"
 						:disabled="loginDisabled"
 						icon-only
 						color="primary"
@@ -55,14 +57,18 @@
 							<Avatar :src="getAccountAvatarUrl(account)" class="icon" />
 							<p>{{ account.profile.name }}</p>
 						</Button>
-						<Button v-tooltip="'Log out'" icon-only @click="logout(account.profile.id)">
+						<Button
+							v-tooltip="formatMessage(messages.logOut)"
+							icon-only
+							@click="logout(account.profile.id)"
+						>
 							<TrashIcon />
 						</Button>
 					</div>
 				</div>
 				<Button v-if="accounts.length > 0" @click="login">
 					<PlusIcon />
-					Add account
+					{{ formatMessage(messages.addAccount) }}
 				</Button>
 			</Card>
 		</transition>
@@ -77,7 +83,14 @@
 
 <script setup>
 import { DropdownIcon, LogInIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
-import { Avatar, Button, Card, injectNotificationManager } from '@modrinth/ui'
+import {
+	Avatar,
+	Button,
+	Card,
+	defineMessages,
+	injectNotificationManager,
+	useVIntl,
+} from '@modrinth/ui'
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 
 import defaultAvatar from '@/assets/default-avatar.svg?url'
@@ -98,6 +111,51 @@ defineProps({
 const emit = defineEmits(['change'])
 
 const { handleError } = injectNotificationManager()
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	selectAccount: {
+		id: 'accounts.select',
+		defaultMessage: 'Select account',
+	},
+	notSignedIn: {
+		id: 'accounts.not-signed-in',
+		defaultMessage: 'Not signed in',
+	},
+	logIn: {
+		id: 'accounts.log-in',
+		defaultMessage: 'Log in',
+	},
+	selected: {
+		id: 'accounts.selected',
+		defaultMessage: 'Selected',
+	},
+	logOut: {
+		id: 'accounts.log-out',
+		defaultMessage: 'Log out',
+	},
+	addAccount: {
+		id: 'accounts.add',
+		defaultMessage: 'Add account',
+	},
+	typeNotLoggedIn: {
+		id: 'accounts.type.not-logged-in',
+		defaultMessage: 'Not logged in',
+	},
+	typeElyby: {
+		id: 'accounts.type.elyby',
+		defaultMessage: 'Ely.by Account',
+	},
+	typeOffline: {
+		id: 'accounts.type.offline',
+		defaultMessage: 'Offline Mode',
+	},
+	typeMicrosoft: {
+		id: 'accounts.type.microsoft',
+		defaultMessage: 'Microsoft Account',
+	},
+})
+
 const accounts = ref([])
 const loginDisabled = ref(false)
 const defaultUser = ref()
@@ -249,7 +307,7 @@ const selectedAccount = computed(() =>
 
 const accountTypeText = computed(() => {
 	if (!selectedAccount.value) {
-		return 'Not logged in'
+		return formatMessage(messages.typeNotLoggedIn)
 	}
 
 	const isOfflineAccount =
@@ -257,10 +315,12 @@ const accountTypeText = computed(() => {
 		selectedAccount.value.refresh_token?.startsWith('offline_refresh_')
 
 	if (selectedAccount.value.refresh_token?.startsWith('elyby:')) {
-		return 'Ely.by Account'
+		return formatMessage(messages.typeElyby)
 	}
 
-	return isOfflineAccount ? 'Offline Mode' : 'Microsoft Account'
+	return isOfflineAccount
+		? formatMessage(messages.typeOffline)
+		: formatMessage(messages.typeMicrosoft)
 })
 
 async function setAccount(account) {

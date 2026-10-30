@@ -219,6 +219,71 @@ const messages = defineMessages({
 		defaultMessage:
 			'Minecraft authentication servers may be down right now. Check your internet connection and try again later.',
 	},
+	modrinthAccountTooltip: {
+		id: 'app.modrinth-account.tooltip',
+		defaultMessage: 'Modrinth account — used only to show your friends',
+	},
+	modrinthSignInTooltip: {
+		id: 'app.modrinth-sign-in.tooltip',
+		defaultMessage:
+			'Sign in with your Modrinth account — used only to show your friends from the original client',
+	},
+	signedInAs: {
+		id: 'app.modrinth-account.signed-in-as',
+		defaultMessage: 'Signed in as',
+	},
+	signOut: {
+		id: 'app.modrinth-account.sign-out',
+		defaultMessage: 'Sign out',
+	},
+	playingAs: {
+		id: 'app.accounts.playing-as',
+		defaultMessage: 'Playing as',
+	},
+	navHome: {
+		id: 'app.nav.home',
+		defaultMessage: 'Home',
+	},
+	navWorlds: {
+		id: 'app.nav.worlds',
+		defaultMessage: 'Worlds',
+	},
+	navServers: {
+		id: 'app.nav.servers',
+		defaultMessage: 'Servers',
+	},
+	navDiscover: {
+		id: 'app.nav.discover',
+		defaultMessage: 'Discover content',
+	},
+	navSkins: {
+		id: 'app.nav.skins',
+		defaultMessage: 'Skins (Beta)',
+	},
+	navLibrary: {
+		id: 'app.nav.library',
+		defaultMessage: 'Library',
+	},
+	navCreateInstance: {
+		id: 'app.nav.create-instance',
+		defaultMessage: 'Create new instance',
+	},
+	warningTitle: {
+		id: 'app.warning.title',
+		defaultMessage: 'Warning',
+	},
+	restarting: {
+		id: 'app.restarting',
+		defaultMessage: 'Restarting...',
+	},
+	news: {
+		id: 'app.sidebar.news',
+		defaultMessage: 'News',
+	},
+	viewAllNews: {
+		id: 'app.sidebar.view-all-news',
+		defaultMessage: 'View all news',
+	},
 })
 
 async function setupApp() {
@@ -287,7 +352,7 @@ async function setupApp() {
 
 	await warning_listener((e) =>
 		addNotification({
-			title: 'Warning',
+			title: formatMessage(messages.warningTitle),
 			text: e.message,
 			type: 'warning',
 		}),
@@ -669,7 +734,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 					class="flex items-center gap-4 text-contrast font-semibold text-xl select-none cursor-default"
 				>
 					<RefreshCwIcon data-tauri-drag-region class="animate-spin w-6 h-6" />
-					Restarting...
+					{{ formatMessage(messages.restarting) }}
 				</span>
 			</div>
 		</Transition>
@@ -685,32 +750,36 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		<div
 			class="app-grid-navbar bg-bg-raised flex flex-col p-[0.5rem] pt-0 gap-[0.5rem] w-[--left-bar-width]"
 		>
-			<NavButton v-tooltip.right="'Home'" to="/">
+			<NavButton v-tooltip.right="formatMessage(messages.navHome)" to="/">
 				<HomeIcon />
 			</NavButton>
-			<NavButton v-if="themeStore.featureFlags.worlds_tab" v-tooltip.right="'Worlds'" to="/worlds">
+			<NavButton
+				v-if="themeStore.featureFlags.worlds_tab"
+				v-tooltip.right="formatMessage(messages.navWorlds)"
+				to="/worlds"
+			>
 				<WorldIcon />
 			</NavButton>
 			<NavButton
 				v-if="themeStore.featureFlags.servers_in_app"
-				v-tooltip.right="'Servers'"
+				v-tooltip.right="formatMessage(messages.navServers)"
 				to="/hosting/manage"
 			>
 				<ServerIcon />
 			</NavButton>
 			<NavButton
-				v-tooltip.right="'Discover content'"
+				v-tooltip.right="formatMessage(messages.navDiscover)"
 				to="/browse/modpack"
 				:is-primary="() => route.path.startsWith('/browse') && !route.query.i"
 				:is-subpage="(route) => route.path.startsWith('/project') && !route.query.i"
 			>
 				<CompassIcon />
 			</NavButton>
-			<NavButton v-tooltip.right="'Skins (Beta)'" to="/skins">
+			<NavButton v-tooltip.right="formatMessage(messages.navSkins)" to="/skins">
 				<ChangeSkinIcon />
 			</NavButton>
 			<NavButton
-				v-tooltip.right="'Library'"
+				v-tooltip.right="formatMessage(messages.navLibrary)"
 				to="/library"
 				:is-subpage="
 					() =>
@@ -726,7 +795,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<QuickInstanceSwitcher />
 			</suspense>
 			<NavButton
-				v-tooltip.right="'Create new instance'"
+				v-tooltip.right="formatMessage(messages.navCreateInstance)"
 				:to="() => $refs.installationModal.show()"
 				:disabled="offline"
 			>
@@ -781,7 +850,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			</NavButton>
 			<OverflowMenu
 				v-if="credentials"
-				v-tooltip.right="`Modrinth account`"
+				v-tooltip.right="formatMessage(messages.modrinthAccountTooltip)"
 				class="w-12 h-12 text-primary rounded-full flex items-center justify-center text-2xl transition-all bg-transparent hover:bg-button-bg hover:text-contrast border-0 cursor-pointer"
 				:options="[
 					{
@@ -800,7 +869,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<template #view-profile>
 					<UserIcon />
 					<span class="inline-flex items-center gap-1">
-						Signed in as
+						{{ formatMessage(messages.signedInAs) }}
 						<span class="inline-flex items-center gap-1 text-contrast font-semibold">
 							<Avatar :src="credentials.user.avatar_url" alt="" size="20px" circle />
 							{{ credentials.user.username }}
@@ -808,9 +877,16 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 					</span>
 					<ExternalIcon />
 				</template>
-				<template #sign-out> <LogOutIcon /> Sign out </template>
+				<template #sign-out>
+					<LogOutIcon />
+					{{ formatMessage(messages.signOut) }}
+				</template>
 			</OverflowMenu>
-			<NavButton v-else v-tooltip.right="'Sign in to Fewrinth'" :to="() => signIn()">
+			<NavButton
+				v-else
+				v-tooltip.right="formatMessage(messages.modrinthSignInTooltip)"
+				:to="() => signIn()"
+			>
 				<LogInIcon class="text-brand" />
 			</NavButton>
 		</div>
@@ -942,7 +1018,9 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 					<div
 						class="p-4 pr-1 border-0 border-b-[1px] border-[--brand-gradient-border] border-solid"
 					>
-						<h3 class="text-base text-primary font-medium m-0">Playing as</h3>
+						<h3 class="text-base text-primary font-medium m-0">
+							{{ formatMessage(messages.playingAs) }}
+						</h3>
 						<suspense>
 							<AccountsCard ref="accounts" mode="small" />
 						</suspense>
@@ -957,7 +1035,9 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 						</suspense>
 					</div>
 					<div v-if="news && news.length > 0" class="p-4 pr-1 flex flex-col items-center">
-						<h3 class="text-base mb-4 text-primary font-medium m-0 text-left w-full">News</h3>
+						<h3 class="text-base mb-4 text-primary font-medium m-0 text-left w-full">
+							{{ formatMessage(messages.news) }}
+						</h3>
 						<div class="space-y-4 flex flex-col items-center w-full">
 							<NewsArticleCard
 								v-for="(item, index) in news"
@@ -966,7 +1046,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 							/>
 							<ButtonStyled color="brand" size="large">
 								<a href="https://modrinth.com/news" target="_blank" class="my-4">
-									<NewspaperIcon /> View all news
+									<NewspaperIcon /> {{ formatMessage(messages.viewAllNews) }}
 								</a>
 							</ButtonStyled>
 						</div>

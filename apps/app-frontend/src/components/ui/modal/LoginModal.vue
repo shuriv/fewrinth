@@ -1,5 +1,10 @@
 <template>
-	<ModalWrapper ref="loginModal" header="Sign In" :closable="true" :show-ad-on-close="false">
+	<ModalWrapper
+		ref="loginModal"
+		:header="formatMessage(messages.header)"
+		:closable="true"
+		:show-ad-on-close="false"
+	>
 		<div class="login-modal-body">
 			<div class="login-header">
 				<h2>{{ formatMessage(messages.title) }}</h2>
@@ -165,6 +170,10 @@ const emit = defineEmits(['login-success', 'login-cancelled'])
 const { formatMessage } = useVIntl()
 
 const messages = defineMessages({
+	header: {
+		id: 'accounts.login.header',
+		defaultMessage: 'Sign in',
+	},
 	title: {
 		id: 'accounts.login.title',
 		defaultMessage: 'Choose your login method',
@@ -321,6 +330,10 @@ const messages = defineMessages({
 		id: 'accounts.login.elyby.token-error',
 		defaultMessage: 'Enter the code from your authenticator app.',
 	},
+	elybyError: {
+		id: 'accounts.login.elyby.error',
+		defaultMessage: 'Could not sign in with Ely.by. Check your username and password.',
+	},
 	openingMicrosoft: {
 		id: 'accounts.login.opening-microsoft',
 		defaultMessage: 'Opening Microsoft login...',
@@ -377,9 +390,11 @@ function show() {
 	elyByError.value = ''
 }
 
-function hide() {
+function hide(cancelled = true) {
 	loginModal.value?.hide()
-	emit('login-cancelled')
+	if (cancelled) {
+		emit('login-cancelled')
+	}
 }
 
 async function loginMicrosoft() {
@@ -396,13 +411,14 @@ async function loginMicrosoft() {
 		if (loggedIn) {
 			trackEvent('LoginSuccess', { method: 'microsoft' })
 			emit('login-success', loggedIn)
-			hide()
+			hide(false)
 		} else {
 			trackEvent('LoginCancelled', { method: 'microsoft' })
 		}
 	} catch (error) {
-		trackEvent('LoginError', { method: 'microsoft', error: error.message })
-		handleError(error)
+		const message = error instanceof Error ? error.message : String(error)
+		trackEvent('LoginError', { method: 'microsoft', error: message })
+		handleError(error instanceof Error ? error : new Error(message))
 	} finally {
 		isLoading.value = false
 	}
@@ -438,10 +454,11 @@ async function createOfflineAccount() {
 
 		trackEvent('LoginSuccess', { method: 'offline' })
 		emit('login-success', offlineAccount)
-		hide()
+		hide(false)
 	} catch (error) {
-		trackEvent('LoginError', { method: 'offline', error: error.message })
-		handleError(error)
+		const message = error instanceof Error ? error.message : String(error)
+		trackEvent('LoginError', { method: 'offline', error: message })
+		handleError(error instanceof Error ? error : new Error(message))
 	} finally {
 		isLoading.value = false
 	}
@@ -471,7 +488,7 @@ async function submitElyBy() {
 
 		trackEvent('LoginSuccess', { method: 'elyby' })
 		emit('login-success', account)
-		hide()
+		hide(false)
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
 
@@ -483,7 +500,8 @@ async function submitElyBy() {
 			showElyByToken.value = true
 			elyByError.value = formatMessage(messages.elybyTokenError)
 		} else {
-			elyByError.value = message
+			console.error('Ely.by login failed:', message)
+			elyByError.value = formatMessage(messages.elybyError)
 		}
 
 		trackEvent('LoginError', { method: 'elyby' })

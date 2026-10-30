@@ -4,7 +4,6 @@ import {
 	ExternalIcon,
 	LogInIcon,
 	PlusIcon,
-	SpinnerIcon,
 	TrashIcon,
 	UpdatedIcon,
 } from '@modrinth/assets'
@@ -12,10 +11,12 @@ import {
 	Button,
 	ButtonStyled,
 	ConfirmModal,
+	defineMessages,
 	injectNotificationManager,
 	SkinButton,
 	SkinLikeTextButton,
 	SkinPreviewRenderer,
+	useVIntl,
 } from '@modrinth/ui'
 import { arrayBufferToBase64 } from '@modrinth/utils'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -24,11 +25,12 @@ import type { Ref } from 'vue'
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
 import type AccountsCard from '@/components/ui/AccountsCard.vue'
+import LoginModal from '@/components/ui/modal/LoginModal.vue'
 import EditSkinModal from '@/components/ui/skin/EditSkinModal.vue'
 import SelectCapeModal from '@/components/ui/skin/SelectCapeModal.vue'
 import UploadSkinModal from '@/components/ui/skin/UploadSkinModal.vue'
 import { trackEvent } from '@/helpers/analytics'
-import { get_default_user, login as login_flow, users } from '@/helpers/auth'
+import { get_default_user, users } from '@/helpers/auth'
 import type { RenderResult } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { generateSkinPreviews, skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { get as getSettings } from '@/helpers/settings.ts'
@@ -44,7 +46,117 @@ import {
 	remove_custom_skin,
 	set_default_cape,
 } from '@/helpers/skins.ts'
-import { handleSevereError } from '@/store/error'
+
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	title: {
+		id: 'skins.title',
+		defaultMessage: 'Skins',
+	},
+	beta: {
+		id: 'skins.beta',
+		defaultMessage: 'Beta',
+	},
+	changeCape: {
+		id: 'skins.change-cape',
+		defaultMessage: 'Change cape',
+	},
+	changeCapeTooltip: {
+		id: 'skins.change-cape.tooltip',
+		defaultMessage: 'The equipped skin is overriding the default cape.',
+	},
+	savedSkins: {
+		id: 'skins.saved-skins',
+		defaultMessage: 'Saved skins',
+	},
+	addSkin: {
+		id: 'skins.add-skin',
+		defaultMessage: 'Add a skin',
+	},
+	editSkin: {
+		id: 'skins.edit-skin',
+		defaultMessage: 'Edit skin',
+	},
+	edit: {
+		id: 'skins.edit',
+		defaultMessage: 'Edit',
+	},
+	deleteSkin: {
+		id: 'skins.delete-skin',
+		defaultMessage: 'Delete skin',
+	},
+	defaultSkins: {
+		id: 'skins.default-skins',
+		defaultMessage: 'Default skins',
+	},
+	elybyTitle: {
+		id: 'skins.elyby.title',
+		defaultMessage: 'Ely.by skins and capes',
+	},
+	elybyDescription: {
+		id: 'skins.elyby.description',
+		defaultMessage:
+			'Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its own website, so change them there.',
+	},
+	elybyManage: {
+		id: 'skins.elyby.manage',
+		defaultMessage: 'Manage on Ely.by',
+	},
+	signInTitle: {
+		id: 'skins.sign-in.title',
+		defaultMessage: 'Please sign in',
+	},
+	signInDescription: {
+		id: 'skins.sign-in.description',
+		defaultMessage:
+			'Sign in to manage your Minecraft skins. Use a Microsoft, offline, or Ely.by account.',
+	},
+	signInButton: {
+		id: 'skins.sign-in.button',
+		defaultMessage: 'Sign in',
+	},
+	offlineTitle: {
+		id: 'skins.offline.title',
+		defaultMessage: 'Offline account',
+	},
+	offlineDescription: {
+		id: 'skins.offline.description',
+		defaultMessage:
+			'Skins are loaded from Mojang, so they need a Microsoft or Ely.by account. Offline accounts can still play.',
+	},
+	offlineButton: {
+		id: 'skins.offline.button',
+		defaultMessage: 'Add an account',
+	},
+	deleteTitle: {
+		id: 'skins.delete.title',
+		defaultMessage: 'Are you sure you want to delete this skin?',
+	},
+	deleteDescription: {
+		id: 'skins.delete.description',
+		defaultMessage: 'This will permanently delete the selected skin. This action cannot be undone.',
+	},
+	deleteButton: {
+		id: 'skins.delete.button',
+		defaultMessage: 'Delete',
+	},
+	slowDownTitle: {
+		id: 'skins.slow-down.title',
+		defaultMessage: 'Slow down!',
+	},
+	slowDownSkin: {
+		id: 'skins.slow-down.skin',
+		defaultMessage:
+			"You're changing your skin too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again.",
+	},
+	slowDownCape: {
+		id: 'skins.slow-down.cape',
+		defaultMessage:
+			"You're changing your cape too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again.",
+	},
+})
+
 const editSkinModal = useTemplateRef('editSkinModal')
 const selectCapeModal = useTemplateRef('selectCapeModal')
 const uploadSkinModal = useTemplateRef('uploadSkinModal')
@@ -123,6 +235,8 @@ const isOnlineUser = computed(() => {
 })
 
 const isElyByUser = computed(() => Boolean(currentUser.value?.refresh_token?.startsWith('elyby:')))
+
+const isOfflineUser = computed(() => Boolean(currentUser.value) && !isOnlineUser.value)
 
 function manageElyBySkins() {
 	void openUrl('https://ely.by/skins')
@@ -226,8 +340,8 @@ async function changeSkin(newSkin: Skin) {
 		if ((error as { message?: string })?.message?.includes('429 Too Many Requests')) {
 			notifications.addNotification({
 				type: 'error',
-				title: 'Slow down!',
-				text: "You're changing your skin too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again.",
+				title: formatMessage(messages.slowDownTitle),
+				text: formatMessage(messages.slowDownSkin),
 			})
 		} else {
 			handleError(error as Error)
@@ -255,8 +369,8 @@ async function handleCapeSelected(cape: Cape | undefined) {
 		if ((error as { message?: string })?.message?.includes('429 Too Many Requests')) {
 			notifications.addNotification({
 				type: 'error',
-				title: 'Slow down!',
-				text: "You're changing your cape too frequently. Mojang's servers have temporarily blocked further requests. Please wait a moment before trying again.",
+				title: formatMessage(messages.slowDownTitle),
+				text: formatMessage(messages.slowDownCape),
 			})
 		} else {
 			handleError(error as Error)
@@ -287,16 +401,21 @@ function getBakedSkinTextures(skin: Skin): RenderResult | undefined {
 	return skinBlobUrlMap.get(key)
 }
 
-async function login() {
-	accountsCard.value.setLoginDisabled(true)
-	const loggedIn = await login_flow().catch(handleSevereError)
+const loginModal = useTemplateRef('loginModal')
 
-	if (loggedIn && accountsCard) {
+function login() {
+	loginModal.value?.show()
+}
+
+async function onLoginSuccess() {
+	trackEvent('AccountLogIn')
+	await loadCurrentUser()
+	if (isOnlineUser.value) {
+		await Promise.all([loadCapes(), loadSkins()])
+	}
+	if (accountsCard?.value) {
 		await accountsCard.value.refreshValues()
 	}
-
-	trackEvent('AccountLogIn')
-	accountsCard.value.setLoginDisabled(false)
 }
 
 function openUploadSkinModal(e: MouseEvent) {
@@ -363,6 +482,7 @@ if (isOnlineUser.value) {
 </script>
 
 <template>
+	<LoginModal ref="loginModal" @login-success="onLoginSuccess" />
 	<EditSkinModal
 		ref="editSkinModal"
 		:capes="capes"
@@ -379,17 +499,19 @@ if (isOnlineUser.value) {
 	/>
 	<ConfirmModal
 		ref="deleteSkinModal"
-		title="Are you sure you want to delete this skin?"
-		description="This will permanently delete the selected skin. This action cannot be undone."
-		proceed-label="Delete"
+		:title="formatMessage(messages.deleteTitle)"
+		:description="formatMessage(messages.deleteDescription)"
+		:proceed-label="formatMessage(messages.deleteButton)"
 		@proceed="deleteSkin"
 	/>
 
 	<div v-if="currentUser && isOnlineUser" class="p-4 skin-layout">
 		<div class="preview-panel">
 			<h1 class="m-0 text-2xl font-bold flex items-center gap-2">
-				Skins
-				<span class="text-sm font-bold px-2 bg-brand-highlight text-brand rounded-full">Beta</span>
+				{{ formatMessage(messages.title) }}
+				<span class="text-sm font-bold px-2 bg-brand-highlight text-brand rounded-full">
+					{{ formatMessage(messages.beta) }}
+				</span>
 			</h1>
 			<div class="preview-container">
 				<SkinPreviewRenderer
@@ -403,9 +525,7 @@ if (isOnlineUser.value) {
 						<ButtonStyled :disabled="!!selectedSkin?.cape_id">
 							<button
 								v-tooltip="
-									selectedSkin?.cape_id
-										? 'The equipped skin is overriding the default cape.'
-										: undefined
+									selectedSkin?.cape_id ? formatMessage(messages.changeCapeTooltip) : undefined
 								"
 								:disabled="!!selectedSkin?.cape_id"
 								@click="
@@ -420,7 +540,7 @@ if (isOnlineUser.value) {
 								"
 							>
 								<UpdatedIcon />
-								Change cape
+								{{ formatMessage(messages.changeCape) }}
 							</button>
 						</ButtonStyled>
 					</template>
@@ -434,27 +554,26 @@ if (isOnlineUser.value) {
 				class="flex flex-col items-start gap-3 rounded-xl bg-bg-raised p-4 text-sm"
 			>
 				<div class="flex flex-col gap-1">
-					<span class="font-semibold text-contrast">Ely.by skins and capes</span>
-					<span class="text-secondary">
-						Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its
-						own website, so change them there.
-					</span>
+					<span class="font-semibold text-contrast">{{ formatMessage(messages.elybyTitle) }}</span>
+					<span class="text-secondary">{{ formatMessage(messages.elybyDescription) }}</span>
 				</div>
 				<ButtonStyled>
 					<button @click="manageElyBySkins">
 						<ExternalIcon />
-						Manage on Ely.by
+						{{ formatMessage(messages.elybyManage) }}
 					</button>
 				</ButtonStyled>
 			</div>
 			<section v-if="!isElyByUser" class="flex flex-col gap-2 mt-1">
-				<h2 class="text-lg font-bold m-0 text-primary">Saved skins</h2>
+				<h2 class="text-lg font-bold m-0 text-primary">
+					{{ formatMessage(messages.savedSkins) }}
+				</h2>
 				<div class="skin-card-grid">
 					<SkinLikeTextButton class="skin-card" @click="openUploadSkinModal">
 						<template #icon>
 							<PlusIcon class="size-8" />
 						</template>
-						<span>Add a skin</span>
+						<span>{{ formatMessage(messages.addSkin) }}</span>
 					</SkinLikeTextButton>
 
 					<SkinButton
@@ -469,16 +588,16 @@ if (isOnlineUser.value) {
 						<template #overlay-buttons>
 							<Button
 								color="green"
-								aria-label="Edit skin"
+								:aria-label="formatMessage(messages.editSkin)"
 								class="pointer-events-auto"
 								@click.stop="(e: MouseEvent) => editSkinModal?.show(e, skin)"
 							>
-								<EditIcon /> Edit
+								<EditIcon /> {{ formatMessage(messages.edit) }}
 							</Button>
 							<Button
 								v-show="!skin.is_equipped"
-								v-tooltip="'Delete skin'"
-								aria-label="Delete skin"
+								v-tooltip="formatMessage(messages.deleteSkin)"
+								:aria-label="formatMessage(messages.deleteSkin)"
 								color="red"
 								class="!rounded-[100%] pointer-events-auto"
 								icon-only
@@ -492,7 +611,9 @@ if (isOnlineUser.value) {
 			</section>
 
 			<section v-if="!isElyByUser" class="flex flex-col gap-2 mt-6">
-				<h2 class="text-lg font-bold m-0 text-primary">Default skins</h2>
+				<h2 class="text-lg font-bold m-0 text-primary">
+					{{ formatMessage(messages.defaultSkins) }}
+				</h2>
 				<div class="skin-card-grid">
 					<SkinButton
 						v-for="skin in defaultSkins"
@@ -532,16 +653,28 @@ if (isOnlineUser.value) {
 			></div>
 
 			<div class="flex flex-col gap-5">
-				<h1 class="text-3xl font-extrabold m-0">Please sign-in</h1>
+				<h1 class="text-3xl font-extrabold m-0">
+					{{
+						isOfflineUser
+							? formatMessage(messages.offlineTitle)
+							: formatMessage(messages.signInTitle)
+					}}
+				</h1>
 				<p class="text-lg m-0">
-					Please sign into your Microsoft account to use the skin management features of Fewrinth.
-					You would need internet connection and have a valid minecraft license.
+					{{
+						isOfflineUser
+							? formatMessage(messages.offlineDescription)
+							: formatMessage(messages.signInDescription)
+					}}
 				</p>
-				<ButtonStyled v-show="accountsCard" color="brand" :disabled="accountsCard.loginDisabled">
-					<button :disabled="accountsCard.loginDisabled" @click="login">
-						<LogInIcon v-if="!accountsCard.loginDisabled" />
-						<SpinnerIcon v-else class="animate-spin" />
-						Sign In
+				<ButtonStyled color="brand">
+					<button @click="login">
+						<LogInIcon />
+						{{
+							isOfflineUser
+								? formatMessage(messages.offlineButton)
+								: formatMessage(messages.signInButton)
+						}}
 					</button>
 				</ButtonStyled>
 			</div>
