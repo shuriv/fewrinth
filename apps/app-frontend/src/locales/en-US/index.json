@@ -563,6 +563,18 @@
   "instance.settings.tabs.maintenance.snapshots.empty.description": {
     "message": "Create one before a big modpack update so you can roll back safely."
   },
+  "instance.settings.tabs.maintenance.snapshots.export": {
+    "message": "Export snapshot"
+  },
+  "instance.settings.tabs.maintenance.snapshots.exported": {
+    "message": "Snapshot exported"
+  },
+  "instance.settings.tabs.maintenance.snapshots.import": {
+    "message": "Import snapshot"
+  },
+  "instance.settings.tabs.maintenance.snapshots.imported": {
+    "message": "Snapshot imported"
+  },
   "instance.settings.tabs.maintenance.snapshots.instance-running": {
     "message": "Stop the instance before restoring a snapshot."
   },

@@ -1,4 +1,5 @@
 use crate::api::Result;
+use std::path::Path;
 use tauri::Runtime;
 use theseus::health::{self, InstanceHealth};
 use theseus::snapshots::{self, Snapshot, SnapshotPrune, SnapshotRestore};
@@ -12,6 +13,8 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             snapshot_delete,
             snapshot_delete_all,
             snapshot_prune,
+            snapshot_export,
+            snapshot_import,
             snapshot_health,
             export_instance_diagnostics,
         ])
@@ -55,6 +58,21 @@ pub async fn snapshot_delete_all(path: &str) -> Result<()> {
 #[tauri::command]
 pub async fn snapshot_prune(path: &str, keep: usize) -> Result<SnapshotPrune> {
     Ok(snapshots::prune(path, keep).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_export(
+    path: &str,
+    id: &str,
+    destination: &str,
+) -> Result<()> {
+    snapshots::export(path, id, Path::new(destination)).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn snapshot_import(path: &str, source: &str) -> Result<Snapshot> {
+    Ok(snapshots::import(path, Path::new(source)).await?)
 }
 
 #[tauri::command]

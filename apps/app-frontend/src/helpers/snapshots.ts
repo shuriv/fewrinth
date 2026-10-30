@@ -42,6 +42,18 @@ export async function prune_snapshots(path: string, keep: number): Promise<Snaps
 	return await invoke('plugin:snapshots|snapshot_prune', { path, keep })
 }
 
+export async function export_snapshot(
+	path: string,
+	id: string,
+	destination: string,
+): Promise<void> {
+	return await invoke('plugin:snapshots|snapshot_export', { path, id, destination })
+}
+
+export async function import_snapshot(path: string, source: string): Promise<InstanceSnapshot> {
+	return await invoke('plugin:snapshots|snapshot_import', { path, source })
+}
+
 export async function check_instance_health(path: string): Promise<InstanceHealth> {
 	return await invoke('plugin:snapshots|snapshot_health', { path })
 }

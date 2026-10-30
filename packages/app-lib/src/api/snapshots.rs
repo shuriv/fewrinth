@@ -367,6 +367,83 @@ pub async fn prune(profile_path: &str, keep: usize) -> Result<SnapshotPrune> {
     })
 }
 
+/// Copies a snapshot archive to a user-chosen location.
+pub async fn export(
+    profile_path: &str,
+    id: &str,
+    destination: &Path,
+) -> Result<()> {
+    validate_id(id)?;
+
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    let archive_path = dir.join(format!("{id}.zip"));
+
+    if !archive_path.exists() {
+        return Err(
+            ErrorKind::InputError("Snapshot not found".to_string()).into()
+        );
+    }
+
+    io::copy(&archive_path, destination).await?;
+    Ok(())
+}
+
+/// Imports a snapshot archive from a user-chosen location.
+pub async fn import(profile_path: &str, source: &Path) -> Result<Snapshot> {
+    if !source.is_file() {
+        return Err(ErrorKind::InputError(
+            "Snapshot file not found".to_string(),
+        )
+        .into());
+    }
+
+    // Reject anything that is not a readable zip before storing it.
+    async_zip::tokio::read::fs::ZipFileReader::new(source.to_path_buf())
+        .await
+        .map_err(|error| {
+            ErrorKind::InputError(format!(
+                "Not a valid snapshot archive: {error}"
+            ))
+        })?;
+
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    io::create_dir_all(&dir).await?;
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    let id =
+        format!("{}-{}", Local::now().format("%Y%m%d-%H%M%S"), &suffix[..8]);
+    let archive_path = dir.join(format!("{id}.zip"));
+
+    if let Err(error) = io::copy(source, &archive_path).await {
+        let _ = io::remove_file(&archive_path).await;
+        return Err(error.into());
+    }
+
+    let name = source
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Imported snapshot".to_string());
+
+    let snapshot = Snapshot {
+        id,
+        name: name.chars().take(80).collect(),
+        path: archive_path,
+        created: Utc::now(),
+        size: 0,
+    };
+
+    let snapshot = Snapshot {
+        size: io::metadata(&snapshot.path).await?.len(),
+        ..snapshot
+    };
+
+    write_metadata(&dir, &snapshot).await?;
+    Ok(snapshot)
+}
+
 fn safe_zip_path(filename: &str) -> Result<PathBuf> {
     let normalized = filename.replace('\\', "/");
     let path = Path::new(&normalized);

@@ -11,6 +11,7 @@ import {
 	SpinnerIcon,
 	TrashIcon,
 	TriangleAlertIcon,
+	UploadIcon,
 } from '@modrinth/assets'
 import {
 	ButtonStyled,
@@ -20,6 +21,7 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { formatBytes } from '@modrinth/utils'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import dayjs from 'dayjs'
 import { computed, onUnmounted, ref } from 'vue'
 
@@ -32,6 +34,8 @@ import {
 	delete_all_snapshots,
 	delete_snapshot,
 	export_instance_diagnostics,
+	export_snapshot,
+	import_snapshot,
 	list_snapshots,
 	prune_snapshots,
 	restore_snapshot,
@@ -66,6 +70,7 @@ const restoring = ref(false)
 const deleting = ref(false)
 const deletingAll = ref(false)
 const pruning = ref(false)
+const importingSnapshot = ref(false)
 const instanceRunning = ref(false)
 const SNAPSHOT_RETENTION = 10
 const newSnapshotName = ref('')
@@ -240,6 +245,22 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.snapshots.pruned',
 		defaultMessage: 'Deleted {count} old snapshot(s)',
 	},
+	importSnapshot: {
+		id: 'instance.settings.tabs.maintenance.snapshots.import',
+		defaultMessage: 'Import snapshot',
+	},
+	exportSnapshot: {
+		id: 'instance.settings.tabs.maintenance.snapshots.export',
+		defaultMessage: 'Export snapshot',
+	},
+	snapshotImported: {
+		id: 'instance.settings.tabs.maintenance.snapshots.imported',
+		defaultMessage: 'Snapshot imported',
+	},
+	snapshotExported: {
+		id: 'instance.settings.tabs.maintenance.snapshots.exported',
+		defaultMessage: 'Snapshot exported',
+	},
 	revealInFolder: {
 		id: 'instance.settings.tabs.maintenance.snapshots.reveal',
 		defaultMessage: 'Show in folder',
@@ -387,6 +408,51 @@ async function createSnapshot() {
 		handleError(error)
 	} finally {
 		creating.value = false
+	}
+}
+
+async function importSnapshot() {
+	const source = await open({
+		multiple: false,
+		directory: false,
+		filters: [{ name: 'Fewrinth snapshot', extensions: ['zip'] }],
+	}).catch(handleError)
+
+	if (!source || Array.isArray(source)) return
+
+	importingSnapshot.value = true
+	try {
+		const snapshot = await import_snapshot(props.instance.path, source)
+		await refreshSnapshots()
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotImported),
+			text: snapshot.name,
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		importingSnapshot.value = false
+	}
+}
+
+async function exportSnapshot(snapshot: InstanceSnapshot) {
+	const destination = await save({
+		defaultPath: `${snapshot.name}.zip`,
+		filters: [{ name: 'Fewrinth snapshot', extensions: ['zip'] }],
+	}).catch(handleError)
+
+	if (!destination) return
+
+	try {
+		await export_snapshot(props.instance.path, snapshot.id, destination)
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotExported),
+			text: destination,
+		})
+	} catch (error) {
+		handleError(error)
 	}
 }
 
@@ -693,6 +759,13 @@ onUnmounted(() => unlistenProcesses())
 					}}
 				</button>
 			</ButtonStyled>
+			<ButtonStyled type="outlined">
+				<button :disabled="importingSnapshot" @click="importSnapshot">
+					<SpinnerIcon v-if="importingSnapshot" class="animate-spin" />
+					<UploadIcon v-else />
+					{{ formatMessage(messages.importSnapshot) }}
+				</button>
+			</ButtonStyled>
 		</div>
 
 		<Checkbox v-model="safetyBackup" :label="formatMessage(messages.safetyBackup)" class="mt-3" />
@@ -732,6 +805,15 @@ onUnmounted(() => unlistenProcesses())
 					</div>
 				</div>
 				<div class="flex shrink-0 gap-1">
+					<ButtonStyled type="transparent">
+						<button
+							:aria-label="formatMessage(messages.exportSnapshot)"
+							:disabled="restoring || deleting"
+							@click="exportSnapshot(snapshot)"
+						>
+							<DownloadIcon />
+						</button>
+					</ButtonStyled>
 					<ButtonStyled type="transparent">
 						<button
 							:aria-label="formatMessage(messages.revealInFolder)"
