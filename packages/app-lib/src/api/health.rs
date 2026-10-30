@@ -315,18 +315,43 @@ pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
 }
 
 const MAX_LOG_TAIL_LINES: usize = 100;
+const MAX_LOG_TAIL_BYTES: u64 = 256 * 1024;
 
 async fn append_log_tail(report: &mut String, path: &Path, title: &str) {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
     let _ = writeln!(report, "{title}");
     let _ = writeln!(report, "{}", "-".repeat(title.len()));
 
-    match io::read(path).await {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let lines = text.lines().collect::<Vec<_>>();
-            let start = lines.len().saturating_sub(MAX_LOG_TAIL_LINES);
-            for line in &lines[start..] {
-                let _ = writeln!(report, "{line}");
+    match tokio::fs::File::open(path).await {
+        Ok(mut file) => {
+            let length =
+                file.metadata().await.map(|meta| meta.len()).unwrap_or(0);
+            let offset = length.saturating_sub(MAX_LOG_TAIL_BYTES);
+            if offset > 0 {
+                let _ = file.seek(std::io::SeekFrom::Start(offset)).await;
+            }
+
+            let mut bytes = Vec::new();
+            match file.read_to_end(&mut bytes).await {
+                Ok(_) => {
+                    let text = String::from_utf8_lossy(&bytes);
+                    let mut lines = text.lines().collect::<Vec<_>>();
+
+                    // The first line may be cut off when we seeked into the
+                    // middle of the file.
+                    if offset > 0 && lines.len() > 1 {
+                        lines.remove(0);
+                    }
+
+                    let start = lines.len().saturating_sub(MAX_LOG_TAIL_LINES);
+                    for line in &lines[start..] {
+                        let _ = writeln!(report, "{line}");
+                    }
+                }
+                Err(_) => {
+                    let _ = writeln!(report, "(could not read)");
+                }
             }
         }
         Err(_) => {
