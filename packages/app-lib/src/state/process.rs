@@ -643,6 +643,44 @@ impl Process {
         Ok(())
     }
 
+    /// Returns true if the instance wrote a crash report since `since`.
+    ///
+    /// Minecraft writing a crash report already triggers the file-watcher crash
+    /// notification, so the process-exit notification is suppressed in that
+    /// case to avoid two messages for the same crash.
+    async fn has_crash_report_since(
+        profile_path: &str,
+        since: DateTime<Utc>,
+    ) -> bool {
+        let Ok(instance) =
+            crate::api::profile::get_full_path(profile_path).await
+        else {
+            return false;
+        };
+
+        let Ok(mut entries) =
+            crate::util::io::read_dir(instance.join("crash-reports")).await
+        else {
+            return false;
+        };
+
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("txt") {
+                continue;
+            }
+
+            if let Ok(metadata) = crate::util::io::metadata(&path).await
+                && let Ok(modified) = metadata.modified()
+                && DateTime::<Utc>::from(modified) >= since
+            {
+                return true;
+            }
+        }
+
+        false
+    }
+
     // Spawns a new child process and inserts it into the hashmap
     // Also, as the process ends, it spawns the follow-up process if it exists
     // By convention, ExitStatus is last command's exit status, and we exit on the first non-zero exit status
@@ -700,10 +738,25 @@ impl Process {
                 .await;
         }
 
-        // A launcher-initiated stop (Stop button, app exit) is not a crash, so
-        // suppress the exit code in that case.
+        // A launcher-initiated stop (Stop button, app exit) is not a crash, and
+        // a Minecraft crash report already triggers its own notification. Only
+        // surface an exit code when neither applies.
         let was_killed = state.process_manager.was_killed(uuid);
-        let exit_code = if was_killed {
+        let crashed_with_report = match state
+            .process_manager
+            .get(uuid)
+            .map(|metadata| metadata.start_time)
+        {
+            Some(start) => {
+                Self::has_crash_report_since(
+                    &profile_path,
+                    start - chrono::Duration::seconds(5),
+                )
+                .await
+            }
+            None => false,
+        };
+        let exit_code = if was_killed || crashed_with_report {
             None
         } else {
             mc_exit_status.code()
