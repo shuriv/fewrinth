@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
-import type { InstanceHealth, InstanceSnapshot, SnapshotRestoreResult } from './types'
+import type {
+	InstanceHealth,
+	InstanceSnapshot,
+	SnapshotPruneResult,
+	SnapshotRestoreResult,
+} from './types'
 
 export async function list_snapshots(path: string): Promise<InstanceSnapshot[]> {
 	return await invoke('plugin:snapshots|snapshot_list', { path })
@@ -31,6 +36,10 @@ export async function delete_snapshot(path: string, id: string): Promise<void> {
 
 export async function delete_all_snapshots(path: string): Promise<void> {
 	return await invoke('plugin:snapshots|snapshot_delete_all', { path })
+}
+
+export async function prune_snapshots(path: string, keep: number): Promise<SnapshotPruneResult> {
+	return await invoke('plugin:snapshots|snapshot_prune', { path, keep })
 }
 
 export async function check_instance_health(path: string): Promise<InstanceHealth> {

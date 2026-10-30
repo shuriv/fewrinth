@@ -172,3 +172,8 @@ export type SnapshotRestoreResult = {
 	restored: InstanceSnapshot
 	safety_backup?: InstanceSnapshot
 }
+
+export type SnapshotPruneResult = {
+	deleted: number
+	freed_bytes: number
+}

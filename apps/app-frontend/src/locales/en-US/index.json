@@ -542,6 +542,9 @@
   "instance.settings.tabs.maintenance.snapshots.delete-all.title": {
     "message": "Delete all snapshots?"
   },
+  "instance.settings.tabs.maintenance.snapshots.delete-older": {
+    "message": "Delete older"
+  },
   "instance.settings.tabs.maintenance.snapshots.delete.description": {
     "message": "This permanently deletes “{name}”. The instance itself will not be changed."
   },
@@ -563,11 +566,23 @@
   "instance.settings.tabs.maintenance.snapshots.instance-running": {
     "message": "Stop the instance before restoring a snapshot."
   },
+  "instance.settings.tabs.maintenance.snapshots.keep-latest": {
+    "message": "Keep latest {count}"
+  },
   "instance.settings.tabs.maintenance.snapshots.loading": {
     "message": "Loading snapshots..."
   },
   "instance.settings.tabs.maintenance.snapshots.name-placeholder": {
     "message": "Snapshot name (optional)"
+  },
+  "instance.settings.tabs.maintenance.snapshots.prune.description": {
+    "message": "This keeps the {keep} most recent snapshots and permanently deletes the other {count} ({size})."
+  },
+  "instance.settings.tabs.maintenance.snapshots.prune.title": {
+    "message": "Delete older snapshots?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.pruned": {
+    "message": "Deleted {count} old snapshot(s)"
   },
   "instance.settings.tabs.maintenance.snapshots.restore": {
     "message": "Restore"

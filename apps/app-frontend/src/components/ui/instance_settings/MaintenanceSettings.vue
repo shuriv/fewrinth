@@ -3,6 +3,7 @@ import {
 	CheckIcon,
 	DownloadIcon,
 	FolderOpenIcon,
+	HistoryIcon,
 	InfoIcon,
 	IssuesIcon,
 	PlusIcon,
@@ -32,6 +33,7 @@ import {
 	delete_snapshot,
 	export_instance_diagnostics,
 	list_snapshots,
+	prune_snapshots,
 	restore_snapshot,
 } from '@/helpers/snapshots'
 import { highlightInFolder } from '@/helpers/utils'
@@ -50,6 +52,7 @@ const { addNotification, handleError } = injectNotificationManager()
 const restoreModal = ref()
 const deleteModal = ref()
 const deleteAllModal = ref()
+const pruneModal = ref()
 
 const health = ref<InstanceHealth | null>(null)
 const healthError = ref<string | null>(null)
@@ -62,7 +65,9 @@ const creating = ref(false)
 const restoring = ref(false)
 const deleting = ref(false)
 const deletingAll = ref(false)
+const pruning = ref(false)
 const instanceRunning = ref(false)
+const SNAPSHOT_RETENTION = 10
 const newSnapshotName = ref('')
 const safetyBackup = ref(true)
 const selectedSnapshot = ref<InstanceSnapshot | null>(null)
@@ -214,6 +219,27 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.snapshots.delete-all.done',
 		defaultMessage: 'All snapshots deleted',
 	},
+	keepLatest: {
+		id: 'instance.settings.tabs.maintenance.snapshots.keep-latest',
+		defaultMessage: 'Keep latest {count}',
+	},
+	deleteOlder: {
+		id: 'instance.settings.tabs.maintenance.snapshots.delete-older',
+		defaultMessage: 'Delete older',
+	},
+	pruneConfirmTitle: {
+		id: 'instance.settings.tabs.maintenance.snapshots.prune.title',
+		defaultMessage: 'Delete older snapshots?',
+	},
+	pruneConfirmDescription: {
+		id: 'instance.settings.tabs.maintenance.snapshots.prune.description',
+		defaultMessage:
+			'This keeps the {keep} most recent snapshots and permanently deletes the other {count} ({size}).',
+	},
+	snapshotsPruned: {
+		id: 'instance.settings.tabs.maintenance.snapshots.pruned',
+		defaultMessage: 'Deleted {count} old snapshot(s)',
+	},
 	revealInFolder: {
 		id: 'instance.settings.tabs.maintenance.snapshots.reveal',
 		defaultMessage: 'Show in folder',
@@ -269,6 +295,19 @@ const deleteAllConfirmDescription = computed(() =>
 
 const snapshotsSize = computed(() =>
 	snapshots.value.reduce((total, snapshot) => total + snapshot.size, 0),
+)
+
+const pruneCandidates = computed(() => snapshots.value.slice(SNAPSHOT_RETENTION))
+const pruneCount = computed(() => pruneCandidates.value.length)
+const pruneSize = computed(() =>
+	pruneCandidates.value.reduce((total, snapshot) => total + snapshot.size, 0),
+)
+const pruneConfirmDescription = computed(() =>
+	formatMessage(messages.pruneConfirmDescription, {
+		keep: SNAPSHOT_RETENTION,
+		count: pruneCount.value,
+		size: formatBytes(pruneSize.value),
+	}),
 )
 
 const snapshotsSummary = computed(() =>
@@ -436,6 +475,27 @@ function revealSnapshot(snapshot: InstanceSnapshot) {
 	highlightInFolder(snapshot.path).catch(handleError)
 }
 
+function confirmPrune() {
+	pruneModal.value?.show()
+}
+
+async function pruneSelected() {
+	pruning.value = true
+	try {
+		const result = await prune_snapshots(props.instance.path, SNAPSHOT_RETENTION)
+		await refreshSnapshots()
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.snapshotsPruned, { count: result.deleted }),
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		pruning.value = false
+		pruneModal.value?.hide()
+	}
+}
+
 function issueColor(level: HealthIssueLevel) {
 	if (level === 'error') return 'text-brand-red'
 	if (level === 'warning') return 'text-orange'
@@ -499,6 +559,15 @@ onUnmounted(() => unlistenProcesses())
 		:proceed-label="formatMessage(messages.deleteAll)"
 		:show-ad-on-close="false"
 		@proceed="deleteAllSelected"
+	/>
+	<ConfirmModalWrapper
+		ref="pruneModal"
+		:title="formatMessage(messages.pruneConfirmTitle)"
+		:description="pruneConfirmDescription"
+		:proceed-icon="TrashIcon"
+		:proceed-label="formatMessage(messages.deleteOlder)"
+		:show-ad-on-close="false"
+		@proceed="pruneSelected"
 	/>
 
 	<div>
@@ -587,6 +656,13 @@ onUnmounted(() => unlistenProcesses())
 			</div>
 			<div v-if="snapshots.length > 0" class="flex items-center gap-2">
 				<span class="text-sm text-secondary">{{ snapshotsSummary }}</span>
+				<ButtonStyled v-if="pruneCount > 0" type="outlined">
+					<button :disabled="pruning || deletingAll || restoring || deleting" @click="confirmPrune">
+						<SpinnerIcon v-if="pruning" class="animate-spin" />
+						<HistoryIcon v-else />
+						{{ formatMessage(messages.keepLatest, { count: SNAPSHOT_RETENTION }) }}
+					</button>
+				</ButtonStyled>
 				<ButtonStyled color="red" type="outlined">
 					<button :disabled="deletingAll || restoring || deleting" @click="confirmDeleteAll">
 						<SpinnerIcon v-if="deletingAll" class="animate-spin" />

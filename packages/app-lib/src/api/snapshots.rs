@@ -33,6 +33,12 @@ pub struct SnapshotRestore {
     pub safety_backup: Option<Snapshot>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct SnapshotPrune {
+    pub deleted: usize,
+    pub freed_bytes: u64,
+}
+
 /// Returns the directory where snapshots for a profile are stored.
 ///
 /// Snapshots are kept outside the instance directory so restoring an instance
@@ -333,6 +339,32 @@ pub async fn delete_all(profile_path: &str) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Deletes all but the `keep` most recent snapshots for an instance.
+pub async fn prune(profile_path: &str, keep: usize) -> Result<SnapshotPrune> {
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, profile_path);
+    let snapshots = list(profile_path).await?;
+
+    let mut deleted = 0usize;
+    let mut freed_bytes = 0u64;
+
+    for snapshot in snapshots.into_iter().skip(keep) {
+        let archive_path = dir.join(format!("{}.zip", snapshot.id));
+        if archive_path.exists() {
+            io::remove_file(&archive_path).await?;
+            freed_bytes += snapshot.size;
+            deleted += 1;
+        }
+        let _ =
+            io::remove_file(dir.join(format!("{}.json", snapshot.id))).await;
+    }
+
+    Ok(SnapshotPrune {
+        deleted,
+        freed_bytes,
+    })
 }
 
 fn safe_zip_path(filename: &str) -> Result<PathBuf> {
@@ -724,6 +756,18 @@ mod tests {
 
         delete(profile_path, &snapshot.id).await.unwrap();
         assert_eq!(list(profile_path).await.unwrap().len(), 1);
+
+        for index in 0..3 {
+            create(profile_path, Some(format!("Prune test {index}")))
+                .await
+                .unwrap();
+        }
+        assert_eq!(list(profile_path).await.unwrap().len(), 4);
+
+        let pruned = prune(profile_path, 2).await.unwrap();
+        assert_eq!(pruned.deleted, 2);
+        assert!(pruned.freed_bytes > 0);
+        assert_eq!(list(profile_path).await.unwrap().len(), 2);
 
         delete_all(profile_path).await.unwrap();
         assert!(list(profile_path).await.unwrap().is_empty());
