@@ -41,12 +41,14 @@
 						:options="game_versions"
 						:multiple="false"
 						:searchable="true"
+						:disabled="loadingMetadata"
 						placeholder="Select game version"
 						open-direction="top"
 						:show-labels="false"
 					/>
 					<Checkbox v-model="showSnapshots" class="shrink-0" label="Show all versions" />
 				</div>
+				<p v-if="loadingMetadata" class="m-0 mt-2 text-sm text-secondary">Loading versions...</p>
 			</div>
 			<div v-if="loader !== 'vanilla'" class="input-row">
 				<p class="input-label">Loader version</p>
@@ -286,7 +288,7 @@ const forge_versions = shallowRef({ gameVersions: [] })
 const quilt_versions = shallowRef({ gameVersions: [] })
 const neoforge_versions = shallowRef({ gameVersions: [] })
 const all_game_versions = shallowRef({ versions: [] })
-const loaders = ref([])
+const loaders = ref(['vanilla'])
 const loadingMetadata = ref(false)
 let metadataLoaded = false
 
