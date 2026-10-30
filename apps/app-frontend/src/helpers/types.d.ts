@@ -139,6 +139,7 @@ type AppSettings = {
 export type InstanceSettingsTabProps = {
 	instance: GameInstance
 	offline?: boolean
+	switchTab?: (tabId: string) => void
 }
 
 export type InstanceSnapshot = {

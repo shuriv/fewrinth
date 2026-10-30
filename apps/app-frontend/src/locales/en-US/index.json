@@ -503,6 +503,15 @@
   "instance.settings.tabs.maintenance.health.ok.description": {
     "message": "This instance looks healthy. Snapshots are still a good idea before big changes."
   },
+  "instance.settings.tabs.maintenance.health.open-installation": {
+    "message": "Open Installation"
+  },
+  "instance.settings.tabs.maintenance.health.open-java": {
+    "message": "Open Java settings"
+  },
+  "instance.settings.tabs.maintenance.health.open-settings": {
+    "message": "Open settings"
+  },
   "instance.settings.tabs.maintenance.health.run-check": {
     "message": "Run check"
   },

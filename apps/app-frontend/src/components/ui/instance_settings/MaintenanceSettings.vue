@@ -234,6 +234,18 @@ const messages = defineMessages({
 		id: 'instance.settings.tabs.maintenance.snapshots.instance-running',
 		defaultMessage: 'Stop the instance before restoring a snapshot.',
 	},
+	openInstallation: {
+		id: 'instance.settings.tabs.maintenance.health.open-installation',
+		defaultMessage: 'Open Installation',
+	},
+	openJava: {
+		id: 'instance.settings.tabs.maintenance.health.open-java',
+		defaultMessage: 'Open Java settings',
+	},
+	openSettings: {
+		id: 'instance.settings.tabs.maintenance.health.open-settings',
+		defaultMessage: 'Open settings',
+	},
 })
 
 const deleteConfirmDescription = computed(() =>
@@ -436,6 +448,22 @@ function issueIcon(level: HealthIssueLevel) {
 	return InfoIcon
 }
 
+const HEALTH_ACTION_TABS: Record<string, string> = {
+	installation: 'instance.settings.tabs.installation',
+	java: 'instance.settings.tabs.java',
+}
+
+function issueActionLabel(action?: string) {
+	if (action === 'installation') return formatMessage(messages.openInstallation)
+	if (action === 'java') return formatMessage(messages.openJava)
+	return formatMessage(messages.openSettings)
+}
+
+function goToIssueAction(action?: string) {
+	if (!action) return
+	props.switchTab?.(HEALTH_ACTION_TABS[action] ?? action)
+}
+
 await Promise.all([refreshSnapshots(), runHealthCheck(), refreshRunning()])
 
 const unlistenProcesses = await process_listener(() => {
@@ -535,6 +563,11 @@ onUnmounted(() => unlistenProcesses())
 						{{ issue.title }}
 					</div>
 					<p class="m-0 mt-1 text-sm text-secondary">{{ issue.description }}</p>
+					<ButtonStyled v-if="issue.action && props.switchTab" type="outlined" class="mt-2">
+						<button @click="goToIssueAction(issue.action)">
+							{{ issueActionLabel(issue.action) }}
+						</button>
+					</ButtonStyled>
 				</div>
 			</div>
 

@@ -78,12 +78,20 @@ const tabs: TabbedModalTab<InstanceSettingsTabProps>[] = [
 ]
 
 const modal = ref()
+const tabbedModal = ref()
+
+function switchTab(tabId: string) {
+	const index = tabs.findIndex((tab) => tab.name.id === tabId)
+	if (index >= 0) {
+		tabbedModal.value?.setTab(index)
+	}
+}
 
 function show() {
 	modal.value.show()
 }
 
-defineExpose({ show })
+defineExpose({ show, switchTab })
 
 const titleMessage = defineMessage({
 	id: 'instance.settings.title',
@@ -104,6 +112,9 @@ const titleMessage = defineMessage({
 			</span>
 		</template>
 
-		<TabbedModal :tabs="tabs.map((tab) => ({ ...tab, props }))" />
+		<TabbedModal
+			ref="tabbedModal"
+			:tabs="tabs.map((tab) => ({ ...tab, props: { ...props, switchTab } }))"
+		/>
 	</ModalWrapper>
 </template>
