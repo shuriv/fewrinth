@@ -1,4 +1,130 @@
 {
+  "accounts.login.cancel": {
+    "message": "Отмена"
+  },
+  "accounts.login.create-offline": {
+    "message": "Создать офлайн-аккаунт"
+  },
+  "accounts.login.creating-offline": {
+    "message": "Создание офлайн-аккаунта..."
+  },
+  "accounts.login.elyby-form.title": {
+    "message": "Вход через Ely.by"
+  },
+  "accounts.login.elyby.description": {
+    "message": "Войдите с аккаунтом Ely.by для скинов, плащей и аутентификации"
+  },
+  "accounts.login.elyby.feature.elyby-servers": {
+    "message": "Работает на серверах с поддержкой ely.by"
+  },
+  "accounts.login.elyby.feature.no-microsoft": {
+    "message": "Играйте в Minecraft без аккаунта Microsoft"
+  },
+  "accounts.login.elyby.feature.skins": {
+    "message": "Скины и плащи Ely.by — в игре и в лаунчере"
+  },
+  "accounts.login.elyby.feature.some-premium": {
+    "message": "Некоторые премиум-серверы недоступны"
+  },
+  "accounts.login.elyby.password-label": {
+    "message": "Пароль"
+  },
+  "accounts.login.elyby.password-placeholder": {
+    "message": "Пароль"
+  },
+  "accounts.login.elyby.title": {
+    "message": "Аккаунт Ely.by"
+  },
+  "accounts.login.elyby.token-error": {
+    "message": "Введите код из приложения-аутентификатора."
+  },
+  "accounts.login.elyby.token-label": {
+    "message": "Код двухфакторной аутентификации"
+  },
+  "accounts.login.elyby.token-placeholder": {
+    "message": "Код из приложения-аутентификатора"
+  },
+  "accounts.login.elyby.username-label": {
+    "message": "Имя пользователя или эл. почта"
+  },
+  "accounts.login.elyby.username-placeholder": {
+    "message": "Имя пользователя или эл. почта Ely.by"
+  },
+  "accounts.login.microsoft.description": {
+    "message": "Войдите с аккаунтом Microsoft, чтобы получить доступ к премиум-возможностям"
+  },
+  "accounts.login.microsoft.feature.cross-platform": {
+    "message": "Кроссплатформенная игра"
+  },
+  "accounts.login.microsoft.feature.premium-servers": {
+    "message": "Премиум-серверы (официальная аутентификация)"
+  },
+  "accounts.login.microsoft.feature.realms": {
+    "message": "Minecraft Realms"
+  },
+  "accounts.login.microsoft.feature.skins": {
+    "message": "Официальные скины и плащи"
+  },
+  "accounts.login.microsoft.title": {
+    "message": "Аккаунт Microsoft"
+  },
+  "accounts.login.offline-form.title": {
+    "message": "Создать офлайн-профиль"
+  },
+  "accounts.login.offline.description": {
+    "message": "Играйте без аккаунта Microsoft с помощью офлайн-аутентификации"
+  },
+  "accounts.login.offline.feature.cracked-servers": {
+    "message": "Офлайн- и «пиратские» серверы"
+  },
+  "accounts.login.offline.feature.lan": {
+    "message": "Игра по локальной сети"
+  },
+  "accounts.login.offline.feature.mods": {
+    "message": "Поддержка модов"
+  },
+  "accounts.login.offline.feature.no-premium": {
+    "message": "Нет доступа к премиум-серверам"
+  },
+  "accounts.login.offline.feature.singleplayer": {
+    "message": "Одиночные миры"
+  },
+  "accounts.login.offline.title": {
+    "message": "Офлайн-режим"
+  },
+  "accounts.login.opening-microsoft": {
+    "message": "Открытие входа через Microsoft..."
+  },
+  "accounts.login.or": {
+    "message": "ИЛИ"
+  },
+  "accounts.login.sign-in": {
+    "message": "Войти"
+  },
+  "accounts.login.signing-in-elyby": {
+    "message": "Вход через Ely.by..."
+  },
+  "accounts.login.subtitle": {
+    "message": "Выберите, как вы хотите войти в Minecraft"
+  },
+  "accounts.login.title": {
+    "message": "Выберите способ входа"
+  },
+  "accounts.login.username-label": {
+    "message": "Имя пользователя"
+  },
+  "accounts.login.username-placeholder": {
+    "message": "Введите имя пользователя"
+  },
+  "accounts.login.username.invalid": {
+    "message": "Имя пользователя может содержать только буквы, цифры и подчёркивания"
+  },
+  "accounts.login.username.too-long": {
+    "message": "Имя пользователя должно содержать не более 16 символов"
+  },
+  "accounts.login.username.too-short": {
+    "message": "Имя пользователя должно содержать не менее 3 символов"
+  },
   "app.auth-servers.unreachable.body": {
     "message": "Серверы аутентификации Minecraft сейчас могут быть недоступны. Проверьте подключение к интернету и повторите попытку позже."
   },
@@ -38,8 +164,14 @@
   "app.update-toast.body.download-complete": {
     "message": "Скачивание версии Fewrinth App {version} завершено. Перезапустите приложение, чтобы обновить его, или оно обновится автоматически после закрытия."
   },
+  "app.update-toast.body.linux": {
+    "message": "Доступна версия Fewrinth v{version}. Обновитесь через менеджер пакетов, чтобы получить новые функции и исправления!"
+  },
   "app.update-toast.body.metered": {
     "message": "Версия Fewrinth App {version} доступна для скачивания! Используется сеть с лимитным тарифным планом, поэтому скачивание не началось автоматически."
+  },
+  "app.update-toast.body.portable": {
+    "message": "Доступна новая версия Fewrinth! Перейдите на страницу релизов, чтобы скачать последнюю версию."
   },
   "app.update-toast.changelog": {
     "message": "Список изменений"
@@ -47,8 +179,14 @@
   "app.update-toast.download": {
     "message": "Скачать ({size})"
   },
+  "app.update-toast.download-page": {
+    "message": "Скачать"
+  },
   "app.update-toast.downloading": {
     "message": "Скачивание..."
+  },
+  "app.update-toast.portable-download": {
+    "message": "Скачать"
   },
   "app.update-toast.reload": {
     "message": "Перезапустить"
@@ -70,6 +208,12 @@
   },
   "app.update.downloading-update": {
     "message": "Скачивание обновления ({percent}%)"
+  },
+  "app.update.portable.available-text": {
+    "message": "Доступна версия {version}, но автообновление не поддерживается в портативных установках. Скачайте обновление вручную с нашего сайта."
+  },
+  "app.update.portable.available-title": {
+    "message": "Доступно обновление"
   },
   "app.update.reload-to-update": {
     "message": "Перезапустить и обновить"
@@ -135,7 +279,7 @@
     "message": "{title} — {count}"
   },
   "friends.sign-in-to-add-friends": {
-    "message": "<link>Войдите в Modrinth</link>, чтобы добавлять друзей и знать, во что они играют!"
+    "message": "<link>Войдите в Fewrinth</link>, чтобы добавлять друзей и видеть, во что они играют!"
   },
   "instance.add-server.add-and-play": {
     "message": "Добавить и играть"
@@ -377,6 +521,18 @@
   "instance.settings.tabs.installation.repair.in-progress": {
     "message": "Выполняется исправление"
   },
+  "instance.settings.tabs.installation.repair.snapshot": {
+    "message": "Создать снимок перед восстановлением"
+  },
+  "instance.settings.tabs.installation.repair.snapshot.created": {
+    "message": "Создан страховочный снимок"
+  },
+  "instance.settings.tabs.installation.repair.snapshot.created.description": {
+    "message": "Его можно восстановить на вкладке «Резервные копии и состояние»."
+  },
+  "instance.settings.tabs.installation.repair.snapshot.failed": {
+    "message": "Не удалось создать страховочный снимок"
+  },
   "instance.settings.tabs.installation.reset-selections": {
     "message": "Сбросить выбор"
   },
@@ -439,6 +595,165 @@
   },
   "instance.settings.tabs.java.java-memory": {
     "message": "Выделенная память"
+  },
+  "instance.settings.tabs.maintenance": {
+    "message": "Резервные копии и состояние"
+  },
+  "instance.settings.tabs.maintenance.diagnostics.export": {
+    "message": "Экспорт диагностики"
+  },
+  "instance.settings.tabs.maintenance.diagnostics.exported": {
+    "message": "Отчёт диагностики сохранён"
+  },
+  "instance.settings.tabs.maintenance.health.checking": {
+    "message": "Проверка..."
+  },
+  "instance.settings.tabs.maintenance.health.description": {
+    "message": "Проверка типичных проблем: дублирующиеся моды, несуществующий путь к Java, незавершённая установка."
+  },
+  "instance.settings.tabs.maintenance.health.disabled-mods": {
+    "message": "{count} отключено"
+  },
+  "instance.settings.tabs.maintenance.health.enabled-mods": {
+    "message": "{count} включённых модов"
+  },
+  "instance.settings.tabs.maintenance.health.failed": {
+    "message": "Проверка не удалась:"
+  },
+  "instance.settings.tabs.maintenance.health.issues": {
+    "message": "Найдено проблем: {count}"
+  },
+  "instance.settings.tabs.maintenance.health.ok": {
+    "message": "Проблем не найдено"
+  },
+  "instance.settings.tabs.maintenance.health.ok.description": {
+    "message": "С этим экземпляром всё в порядке. Но перед крупными изменениями всё равно стоит делать снимки."
+  },
+  "instance.settings.tabs.maintenance.health.open-installation": {
+    "message": "Открыть установку"
+  },
+  "instance.settings.tabs.maintenance.health.open-java": {
+    "message": "Открыть настройки Java"
+  },
+  "instance.settings.tabs.maintenance.health.open-settings": {
+    "message": "Открыть настройки"
+  },
+  "instance.settings.tabs.maintenance.health.run-check": {
+    "message": "Запустить проверку"
+  },
+  "instance.settings.tabs.maintenance.health.title": {
+    "message": "Состояние экземпляра"
+  },
+  "instance.settings.tabs.maintenance.snapshots.create": {
+    "message": "Создать снимок"
+  },
+  "instance.settings.tabs.maintenance.snapshots.created": {
+    "message": "Снимок создан"
+  },
+  "instance.settings.tabs.maintenance.snapshots.creating": {
+    "message": "Создание..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete": {
+    "message": "Удалить"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all": {
+    "message": "Удалить все"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.description": {
+    "message": "Это безвозвратно удалит все снимки ({count}) для этого экземпляра. Сам экземпляр не изменится."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.done": {
+    "message": "Все снимки удалены"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-all.title": {
+    "message": "Удалить все снимки?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete-older": {
+    "message": "Удалить старые"
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete.description": {
+    "message": "Это безвозвратно удалит «{name}». Сам экземпляр не изменится."
+  },
+  "instance.settings.tabs.maintenance.snapshots.delete.title": {
+    "message": "Удалить этот снимок?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.deleted": {
+    "message": "Снимок удалён"
+  },
+  "instance.settings.tabs.maintenance.snapshots.description": {
+    "message": "Сохраните полную копию этого экземпляра перед обновлением модов или изменением настроек."
+  },
+  "instance.settings.tabs.maintenance.snapshots.empty": {
+    "message": "Пока нет снимков"
+  },
+  "instance.settings.tabs.maintenance.snapshots.empty.description": {
+    "message": "Создайте снимок перед крупным обновлением сборки, чтобы можно было безопасно откатиться."
+  },
+  "instance.settings.tabs.maintenance.snapshots.export": {
+    "message": "Экспортировать снимок"
+  },
+  "instance.settings.tabs.maintenance.snapshots.exported": {
+    "message": "Снимок экспортирован"
+  },
+  "instance.settings.tabs.maintenance.snapshots.import": {
+    "message": "Импортировать снимок"
+  },
+  "instance.settings.tabs.maintenance.snapshots.imported": {
+    "message": "Снимок импортирован"
+  },
+  "instance.settings.tabs.maintenance.snapshots.instance-running": {
+    "message": "Остановите экземпляр перед восстановлением снимка."
+  },
+  "instance.settings.tabs.maintenance.snapshots.keep-latest": {
+    "message": "Оставить последние {count}"
+  },
+  "instance.settings.tabs.maintenance.snapshots.loading": {
+    "message": "Загрузка снимков..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.name-placeholder": {
+    "message": "Название снимка (необязательно)"
+  },
+  "instance.settings.tabs.maintenance.snapshots.prune.description": {
+    "message": "Будут оставлены {keep} последних снимков, а остальные {count} ({size}) удалены безвозвратно."
+  },
+  "instance.settings.tabs.maintenance.snapshots.prune.title": {
+    "message": "Удалить старые снимки?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.pruned": {
+    "message": "Удалено старых снимков: {count}"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore": {
+    "message": "Восстановить"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore.description": {
+    "message": "Файлы текущего экземпляра будут заменены данными снимка. Перед этим будет создан страховочный снимок текущего состояния."
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore.description-named": {
+    "message": "Файлы текущего экземпляра будут заменены снимком «{name}» (создан {date}). Перед этим будет создан страховочный снимок текущего состояния."
+  },
+  "instance.settings.tabs.maintenance.snapshots.restore.title": {
+    "message": "Восстановить этот снимок?"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restored": {
+    "message": "Снимок восстановлен"
+  },
+  "instance.settings.tabs.maintenance.snapshots.restoring": {
+    "message": "Восстановление снимка..."
+  },
+  "instance.settings.tabs.maintenance.snapshots.reveal": {
+    "message": "Показать в папке"
+  },
+  "instance.settings.tabs.maintenance.snapshots.safety-backup": {
+    "message": "Создать страховочный снимок перед восстановлением"
+  },
+  "instance.settings.tabs.maintenance.snapshots.safety-backup-created": {
+    "message": "Создан страховочный снимок предыдущего состояния."
+  },
+  "instance.settings.tabs.maintenance.snapshots.summary": {
+    "message": "Снимков: {count} · {size}"
+  },
+  "instance.settings.tabs.maintenance.snapshots.title": {
+    "message": "Снимки"
   },
   "instance.settings.tabs.window": {
     "message": "Окно"

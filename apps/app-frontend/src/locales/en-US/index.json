@@ -1,4 +1,130 @@
 {
+  "accounts.login.cancel": {
+    "message": "Cancel"
+  },
+  "accounts.login.create-offline": {
+    "message": "Create Offline Account"
+  },
+  "accounts.login.creating-offline": {
+    "message": "Creating offline account..."
+  },
+  "accounts.login.elyby-form.title": {
+    "message": "Sign in with Ely.by"
+  },
+  "accounts.login.elyby.description": {
+    "message": "Sign in with an Ely.by account for skins, capes, and authentication"
+  },
+  "accounts.login.elyby.feature.elyby-servers": {
+    "message": "Works on ely.by-enabled servers"
+  },
+  "accounts.login.elyby.feature.no-microsoft": {
+    "message": "Play Minecraft without a Microsoft account"
+  },
+  "accounts.login.elyby.feature.skins": {
+    "message": "Ely.by skins and capes, in-game and in the launcher"
+  },
+  "accounts.login.elyby.feature.some-premium": {
+    "message": "Some premium servers are unavailable"
+  },
+  "accounts.login.elyby.password-label": {
+    "message": "Password"
+  },
+  "accounts.login.elyby.password-placeholder": {
+    "message": "Password"
+  },
+  "accounts.login.elyby.title": {
+    "message": "Ely.by Account"
+  },
+  "accounts.login.elyby.token-error": {
+    "message": "Enter the code from your authenticator app."
+  },
+  "accounts.login.elyby.token-label": {
+    "message": "Two-factor code"
+  },
+  "accounts.login.elyby.token-placeholder": {
+    "message": "Code from your authenticator app"
+  },
+  "accounts.login.elyby.username-label": {
+    "message": "Username or email"
+  },
+  "accounts.login.elyby.username-placeholder": {
+    "message": "Ely.by username or email"
+  },
+  "accounts.login.microsoft.description": {
+    "message": "Sign in with your Microsoft account to access premium features"
+  },
+  "accounts.login.microsoft.feature.cross-platform": {
+    "message": "Cross-platform play"
+  },
+  "accounts.login.microsoft.feature.premium-servers": {
+    "message": "Premium servers (official authentication)"
+  },
+  "accounts.login.microsoft.feature.realms": {
+    "message": "Minecraft Realms"
+  },
+  "accounts.login.microsoft.feature.skins": {
+    "message": "Official skins and capes"
+  },
+  "accounts.login.microsoft.title": {
+    "message": "Microsoft Account"
+  },
+  "accounts.login.offline-form.title": {
+    "message": "Create Offline Profile"
+  },
+  "accounts.login.offline.description": {
+    "message": "Play without a Microsoft account using offline authentication"
+  },
+  "accounts.login.offline.feature.cracked-servers": {
+    "message": "Offline/cracked servers"
+  },
+  "accounts.login.offline.feature.lan": {
+    "message": "LAN multiplayer"
+  },
+  "accounts.login.offline.feature.mods": {
+    "message": "Mod support"
+  },
+  "accounts.login.offline.feature.no-premium": {
+    "message": "Cannot access premium servers"
+  },
+  "accounts.login.offline.feature.singleplayer": {
+    "message": "Single-player worlds"
+  },
+  "accounts.login.offline.title": {
+    "message": "Offline Mode"
+  },
+  "accounts.login.opening-microsoft": {
+    "message": "Opening Microsoft login..."
+  },
+  "accounts.login.or": {
+    "message": "OR"
+  },
+  "accounts.login.sign-in": {
+    "message": "Sign in"
+  },
+  "accounts.login.signing-in-elyby": {
+    "message": "Signing in to Ely.by..."
+  },
+  "accounts.login.subtitle": {
+    "message": "Select how you'd like to authenticate with Minecraft"
+  },
+  "accounts.login.title": {
+    "message": "Choose your login method"
+  },
+  "accounts.login.username-label": {
+    "message": "Username"
+  },
+  "accounts.login.username-placeholder": {
+    "message": "Enter your username"
+  },
+  "accounts.login.username.invalid": {
+    "message": "Username can only contain letters, numbers, and underscores"
+  },
+  "accounts.login.username.too-long": {
+    "message": "Username must be 16 characters or less"
+  },
+  "accounts.login.username.too-short": {
+    "message": "Username must be at least 3 characters long"
+  },
   "app.auth-servers.unreachable.body": {
     "message": "Minecraft authentication servers may be down right now. Check your internet connection and try again later."
   },
@@ -153,7 +279,7 @@
     "message": "{title} - {count}"
   },
   "friends.sign-in-to-add-friends": {
-    "message": "<link>Sign in to a Modrinth account</link> to add friends and see what they're playing!"
+    "message": "<link>Sign in to Fewrinth</link> to add friends and see what they're playing!"
   },
   "instance.add-server.add-and-play": {
     "message": "Add and play"

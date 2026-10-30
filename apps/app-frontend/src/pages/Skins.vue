@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	EditIcon,
+	ExternalIcon,
 	LogInIcon,
 	PlusIcon,
 	SpinnerIcon,
@@ -17,6 +18,7 @@ import {
 	SkinPreviewRenderer,
 } from '@modrinth/ui'
 import { arrayBufferToBase64 } from '@modrinth/utils'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { computedAsync } from '@vueuse/core'
 import type { Ref } from 'vue'
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
@@ -121,6 +123,10 @@ const isOnlineUser = computed(() => {
 })
 
 const isElyByUser = computed(() => Boolean(currentUser.value?.refresh_token?.startsWith('elyby:')))
+
+function manageElyBySkins() {
+	void openUrl('https://ely.by/skins')
+}
 
 let userCheckInterval: number | null = null
 
@@ -423,14 +429,23 @@ if (isOnlineUser.value) {
 		</div>
 
 		<div class="skins-container">
-			<div v-if="isElyByUser" class="flex flex-col gap-1 rounded-xl bg-bg-raised p-4 text-sm">
-				<span class="font-semibold text-contrast">Ely.by skin</span>
-				<span class="text-secondary">
-					Your skin and cape come from Ely.by and are applied in-game automatically. Manage them on
-					<a href="https://ely.by/skins" target="_blank" class="text-brand hover:underline">
-						ely.by </a
-					>.
-				</span>
+			<div
+				v-if="isElyByUser"
+				class="flex flex-col items-start gap-3 rounded-xl bg-bg-raised p-4 text-sm"
+			>
+				<div class="flex flex-col gap-1">
+					<span class="font-semibold text-contrast">Ely.by skins and capes</span>
+					<span class="text-secondary">
+						Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its
+						own website, so change them there.
+					</span>
+				</div>
+				<ButtonStyled>
+					<button @click="manageElyBySkins">
+						<ExternalIcon />
+						Manage on Ely.by
+					</button>
+				</ButtonStyled>
 			</div>
 			<section v-if="!isElyByUser" class="flex flex-col gap-2 mt-1">
 				<h2 class="text-lg font-bold m-0 text-primary">Saved skins</h2>
