@@ -1589,6 +1589,44 @@ mod tests {
         assert_eq!(loader_format_version("unknown"), 0);
     }
 
+    #[test]
+    fn normalizes_quilt_v1_manifests() {
+        let raw = serde_json::json!({
+            "gameVersions": [
+                { "id": "1.20.1", "stable": true, "versionGroup": "v1" },
+                { "id": "1.21.1", "stable": true, "versionGroup": "v2" }
+            ],
+            "versionGroups": [
+                { "id": "v1", "loaders": [
+                    { "id": "0.20.0", "url": "https://example.invalid/v1/0.20.0", "stable": true }
+                ]},
+                { "id": "v2", "loaders": [
+                    { "id": "0.21.0", "url": "https://example.invalid/v2/0.21.0", "stable": false }
+                ]}
+            ]
+        });
+
+        let manifest = normalize_loader_manifest("quilt", raw).unwrap();
+        assert_eq!(manifest.game_versions.len(), 2);
+        assert_eq!(manifest.game_versions[0].id, "1.20.1");
+        assert_eq!(manifest.game_versions[0].loaders[0].id, "0.20.0");
+        assert_eq!(manifest.game_versions[1].loaders[0].id, "0.21.0");
+    }
+
+    #[test]
+    fn leaves_legacy_loader_manifests_unchanged() {
+        let raw = serde_json::json!({
+            "gameVersions": [
+                { "id": "1.20.1", "stable": true, "loaders": [
+                    { "id": "0.15.0", "url": "https://example.invalid/0.15.0", "stable": true }
+                ]}
+            ]
+        });
+
+        let manifest = normalize_loader_manifest("fabric", raw).unwrap();
+        assert_eq!(manifest.game_versions[0].loaders[0].id, "0.15.0");
+    }
+
     #[tokio::test]
     #[ignore = "requires network access"]
     async fn loader_manifests_are_reachable_and_parse() {
