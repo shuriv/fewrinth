@@ -118,9 +118,16 @@ async function refreshValues() {
 	const isOfflineAccount =
 		currentAccount?.access_token?.startsWith('offline_token_') ||
 		currentAccount?.refresh_token?.startsWith('offline_refresh_')
+	const isElyByAccount = currentAccount?.refresh_token?.startsWith('elyby:')
 
-	// Only try to fetch skins for online accounts
-	if (!isOfflineAccount) {
+	if (isElyByAccount) {
+		// Ely.by skins come from the account's hydrated profile, not Mojang.
+		equippedSkin.value = currentAccount?.profile?.skins?.[0] ?? null
+		if (equippedSkin.value) {
+			void scheduleHeadRender(equippedSkin.value)
+		}
+	} else if (!isOfflineAccount) {
+		// Only try to fetch skins for online accounts
 		try {
 			const skins = await get_available_skins()
 			equippedSkin.value = skins.find((skin) => skin.is_equipped)
@@ -174,9 +181,21 @@ const avatarUrl = computed(() => {
 	const isOfflineAccount =
 		selectedAccount.value?.access_token?.startsWith('offline_token_') ||
 		selectedAccount.value?.refresh_token?.startsWith('offline_refresh_')
+	const isElyByAccount = selectedAccount.value?.refresh_token?.startsWith('elyby:')
 
 	if (isOfflineAccount) {
 		// For offline accounts, always use Steve avatar
+		return defaultAvatar
+	}
+
+	// Ely.by avatars are rendered locally from the account's skin.
+	if (isElyByAccount) {
+		if (equippedSkin.value?.texture_key) {
+			const cachedUrl = headUrlCache.value.get(equippedSkin.value.texture_key)
+			if (cachedUrl) {
+				return cachedUrl
+			}
+		}
 		return defaultAvatar
 	}
 
@@ -198,10 +217,18 @@ function getAccountAvatarUrl(account) {
 	const isOfflineAccount =
 		account.access_token?.startsWith('offline_token_') ||
 		account.refresh_token?.startsWith('offline_refresh_')
+	const isElyByAccount = account.refresh_token?.startsWith('elyby:')
 
 	if (isOfflineAccount) {
 		// For offline accounts, always use Steve avatar
 		return defaultAvatar
+	}
+
+	// Ely.by avatars are rendered locally from the account's skin.
+	if (isElyByAccount) {
+		const skin = account.profile?.skins?.[0]
+		const cachedUrl = skin?.texture_key ? headUrlCache.value.get(skin.texture_key) : null
+		return cachedUrl ?? defaultAvatar
 	}
 
 	if (
@@ -228,6 +255,10 @@ const accountTypeText = computed(() => {
 	const isOfflineAccount =
 		selectedAccount.value.access_token?.startsWith('offline_token_') ||
 		selectedAccount.value.refresh_token?.startsWith('offline_refresh_')
+
+	if (selectedAccount.value.refresh_token?.startsWith('elyby:')) {
+		return 'Ely.by Account'
+	}
 
 	return isOfflineAccount ? 'Offline Mode' : 'Microsoft Account'
 })

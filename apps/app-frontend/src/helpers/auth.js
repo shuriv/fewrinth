@@ -39,7 +39,17 @@ export async function login() {
  * @returns {Promise<Credentials>} The created offline credentials
  */
 export async function login_offline(username) {
-  return await invoke('plugin:auth|login_offline', { username })
+	return await invoke('plugin:auth|login_offline', { username })
+}
+
+/**
+ * Log in to an Ely.by account.
+ * @param {string} username - Ely.by username or email
+ * @param {string} password - Password, or `password:totp` when 2FA is enabled
+ * @returns {Promise<Credentials>} The logged-in credentials
+ */
+export async function login_ely_by(username, password) {
+	return await invoke('plugin:auth|login_ely_by', { username, password })
 }
 
 /**

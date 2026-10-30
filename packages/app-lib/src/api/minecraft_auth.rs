@@ -36,6 +36,20 @@ pub async fn finish_login(
     crate::state::login_finish(code, flow, &state.pool).await
 }
 
+/// Logs in to an Ely.by account with a username/email and password.
+///
+/// When the account has two-factor authentication enabled, `password` may be
+/// passed as `password:totp`.
+#[tracing::instrument(skip(password))]
+pub async fn ely_by_login(
+    username: &str,
+    password: &str,
+) -> crate::Result<Credentials> {
+    let state = State::get().await?;
+
+    crate::state::ely_by_login(username, password, &state.pool).await
+}
+
 #[tracing::instrument]
 pub async fn get_default_user() -> crate::Result<Option<uuid::Uuid>> {
     let state = State::get().await?;

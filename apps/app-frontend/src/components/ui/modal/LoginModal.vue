@@ -43,6 +43,26 @@
 						</ul>
 					</div>
 				</div>
+
+				<div class="divider">
+					<span>OR</span>
+				</div>
+
+				<div class="login-option elyby" @click="loginElyBy">
+					<div class="option-icon">
+						<GlobeIcon />
+					</div>
+					<div class="option-content">
+						<h3>Ely.by Account</h3>
+						<p>Sign in with an Ely.by account for skins, capes, and authentication</p>
+						<ul class="features-list">
+							<li>✓ Ely.by skins and capes, in-game and in the launcher</li>
+							<li>✓ Works on ely.by-enabled servers</li>
+							<li>✓ Play Minecraft without a Microsoft account</li>
+							<li data-warning="true">⚠ Some premium servers are unavailable</li>
+						</ul>
+					</div>
+				</div>
 			</div>
 
 			<!-- Offline Login Form -->
@@ -73,6 +93,55 @@
 				</div>
 			</div>
 
+			<!-- Ely.by Login Form -->
+			<div v-if="showElyByForm" class="offline-form">
+				<h3>Sign in with Ely.by</h3>
+				<div class="input-group">
+					<label for="elyby-username">Username or email</label>
+					<input
+						id="elyby-username"
+						v-model="elyByUsername"
+						type="text"
+						placeholder="Ely.by username or email"
+						autocomplete="username"
+					/>
+				</div>
+				<div class="input-group">
+					<label for="elyby-password">Password</label>
+					<input
+						id="elyby-password"
+						v-model="elyByPassword"
+						type="password"
+						placeholder="Password"
+						autocomplete="current-password"
+						@keydown.enter="submitElyBy"
+					/>
+				</div>
+				<div v-if="showElyByToken" class="input-group">
+					<label for="elyby-token">Two-factor code</label>
+					<input
+						id="elyby-token"
+						v-model="elyByToken"
+						type="text"
+						inputmode="numeric"
+						placeholder="Code from your authenticator app"
+						maxlength="10"
+						@keydown.enter="submitElyBy"
+					/>
+				</div>
+				<span v-if="elyByError" class="error">{{ elyByError }}</span>
+				<div class="form-actions">
+					<Button color="primary" :disabled="!elyByCanSubmit" @click="submitElyBy">
+						<LogInIcon />
+						Sign in
+					</Button>
+					<Button @click="showElyByForm = false">
+						<XIcon />
+						Cancel
+					</Button>
+				</div>
+			</div>
+
 			<div v-if="isLoading" class="loading-state">
 				<SpinnerIcon class="animate-spin" />
 				<p>{{ loadingMessage }}</p>
@@ -82,13 +151,14 @@
 </template>
 
 <script setup>
-import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
-import { trackEvent } from '@/helpers/analytics'
-import { login as login_flow, login_offline } from '@/helpers/auth'
-import { handleSevereError } from '@/store/error.js'
-import { LogInIcon, SpinnerIcon, UserIcon, XIcon } from '@modrinth/assets'
+import { GlobeIcon, LogInIcon, SpinnerIcon, UserIcon, XIcon } from '@modrinth/assets'
 import { Button, injectNotificationManager } from '@modrinth/ui'
 import { computed, ref } from 'vue'
+
+import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
+import { trackEvent } from '@/helpers/analytics'
+import { login as login_flow, login_ely_by, login_offline } from '@/helpers/auth'
+import { handleSevereError } from '@/store/error.js'
 
 const emit = defineEmits(['login-success', 'login-cancelled'])
 
@@ -99,6 +169,17 @@ const offlineUsername = ref('')
 const usernameError = ref('')
 const isLoading = ref(false)
 const loadingMessage = ref('')
+
+const showElyByForm = ref(false)
+const elyByUsername = ref('')
+const elyByPassword = ref('')
+const elyByToken = ref('')
+const showElyByToken = ref(false)
+const elyByError = ref('')
+
+const elyByCanSubmit = computed(
+	() => elyByUsername.value.trim().length > 0 && elyByPassword.value.length > 0 && !isLoading.value,
+)
 
 const isUsernameValid = computed(() => {
 	return (
@@ -115,6 +196,12 @@ function show() {
 	offlineUsername.value = ''
 	usernameError.value = ''
 	isLoading.value = false
+	showElyByForm.value = false
+	elyByUsername.value = ''
+	elyByPassword.value = ''
+	elyByToken.value = ''
+	showElyByToken.value = false
+	elyByError.value = ''
 }
 
 function hide() {
@@ -149,6 +236,7 @@ async function loginMicrosoft() {
 }
 
 function loginOffline() {
+	showElyByForm.value = false
 	showOfflineForm.value = true
 }
 
@@ -181,6 +269,51 @@ async function createOfflineAccount() {
 	} catch (error) {
 		trackEvent('LoginError', { method: 'offline', error: error.message })
 		handleError(error)
+	} finally {
+		isLoading.value = false
+	}
+}
+
+function loginElyBy() {
+	showOfflineForm.value = false
+	showElyByForm.value = true
+}
+
+async function submitElyBy() {
+	if (!elyByCanSubmit.value) return
+
+	isLoading.value = true
+	loadingMessage.value = 'Signing in to Ely.by...'
+	elyByError.value = ''
+
+	try {
+		const password =
+			showElyByToken.value && elyByToken.value
+				? `${elyByPassword.value}:${elyByToken.value}`
+				: elyByPassword.value
+
+		trackEvent('LoginAttempt', { method: 'elyby' })
+
+		const account = await login_ely_by(elyByUsername.value.trim(), password)
+
+		trackEvent('LoginSuccess', { method: 'elyby' })
+		emit('login-success', account)
+		hide()
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error)
+
+		// Ely.by asks for a one-time code when two-factor auth is enabled.
+		if (
+			message.toLowerCase().includes('two factor') ||
+			message.toLowerCase().includes('two-factor')
+		) {
+			showElyByToken.value = true
+			elyByError.value = 'Enter the code from your authenticator app.'
+		} else {
+			elyByError.value = message
+		}
+
+		trackEvent('LoginError', { method: 'elyby' })
 	} finally {
 		isLoading.value = false
 	}
@@ -251,6 +384,12 @@ defineExpose({
 			border-color: var(--color-orange);
 		}
 	}
+
+	&.elyby {
+		&:hover {
+			border-color: #7e57c2;
+		}
+	}
 }
 
 .option-icon {
@@ -270,6 +409,10 @@ defineExpose({
 
 	.offline & {
 		background: var(--color-orange);
+	}
+
+	.elyby & {
+		background: #7e57c2;
 	}
 }
 

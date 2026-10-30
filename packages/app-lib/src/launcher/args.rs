@@ -116,6 +116,7 @@ pub fn get_jvm_arguments(
     log_configs_path: &Path,
     class_paths: &str,
     agent_path: &Path,
+    authlib_injector: Option<&Path>,
     version_name: &str,
     memory: MemorySettings,
     custom_args: Vec<String>,
@@ -180,6 +181,23 @@ pub fn get_jvm_arguments(
             })?
             .to_string_lossy()
     ));
+
+    // For Ely.by accounts, inject authlib-injector so that authentication,
+    // skins, and capes are served by Ely.by instead of Mojang's session server.
+    if let Some(authlib_injector) = authlib_injector {
+        parsed_arguments.push(format!(
+            "-javaagent:{}=ely.by",
+            canonicalize(authlib_injector)
+                .map_err(|_| {
+                    crate::ErrorKind::LauncherError(format!(
+                        "Specified authlib-injector path {} does not exist",
+                        authlib_injector.to_string_lossy()
+                    ))
+                    .as_error()
+                })?
+                .to_string_lossy()
+        ));
+    }
 
     parsed_arguments
         .push(format!("-Dmodrinth.internal.ipc.host={}", ipc_addr.ip()));
@@ -257,6 +275,7 @@ pub async fn get_minecraft_arguments(
     arguments: Option<&[Argument]>,
     legacy_arguments: Option<&str>,
     credentials: &Credentials,
+    user_type: &str,
     version: &str,
     asset_index_name: &str,
     game_directory: &Path,
@@ -281,6 +300,7 @@ pub async fn get_minecraft_arguments(
                     &access_token,
                     &profile.name,
                     profile.id,
+                    user_type,
                     version,
                     asset_index_name,
                     game_directory,
@@ -300,6 +320,7 @@ pub async fn get_minecraft_arguments(
                 &access_token,
                 &profile.name,
                 profile.id,
+                user_type,
                 version,
                 asset_index_name,
                 game_directory,
@@ -332,6 +353,7 @@ fn parse_minecraft_argument(
     access_token: &str,
     username: &str,
     uuid: Uuid,
+    user_type: &str,
     version: &str,
     asset_index_name: &str,
     game_directory: &Path,
@@ -351,7 +373,7 @@ fn parse_minecraft_argument(
         .replace("${uuid}", &uuid.simple().to_string())
         .replace("${clientid}", "c4502edb-87c6-40cb-b595-64a280cf8906")
         .replace("${user_properties}", "{}")
-        .replace("${user_type}", "msa")
+        .replace("${user_type}", user_type)
         .replace("${version_name}", version)
         .replace("${assets_index_name}", asset_index_name)
         .replace(

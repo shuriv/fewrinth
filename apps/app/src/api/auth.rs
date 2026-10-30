@@ -10,6 +10,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             check_reachable,
             login,
             login_offline,
+            login_ely_by,
             remove_user,
             get_default_user,
             set_default_user,
@@ -82,6 +83,15 @@ pub async fn login<R: Runtime>(
 
     window.close()?;
     Ok(None)
+}
+
+/// Log in to an Ely.by account with a username/email and password.
+#[tauri::command]
+pub async fn login_ely_by(
+    username: String,
+    password: String,
+) -> Result<Credentials> {
+    Ok(minecraft_auth::ely_by_login(&username, &password).await?)
 }
 
 /// Create an offline account with the given username

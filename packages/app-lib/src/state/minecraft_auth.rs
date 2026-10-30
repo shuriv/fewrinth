@@ -224,6 +224,19 @@ impl Credentials {
             && self.refresh_token.starts_with("offline_refresh_")
     }
 
+    /// Returns true if these credentials belong to an Ely.by account.
+    ///
+    /// Ely.by credentials are stored in the same table as Microsoft ones, with
+    /// the client token tucked into the refresh token field behind an `elyby:`
+    /// prefix so that no schema migration is needed.
+    pub fn is_ely_by(&self) -> bool {
+        self.refresh_token.starts_with("elyby:")
+    }
+
+    fn ely_by_client_token(&self) -> Option<&str> {
+        self.refresh_token.strip_prefix("elyby:")
+    }
+
     /// Refreshes the authentication tokens for this user if they are expired, or
     /// very close to expiration.
     async fn refresh(
@@ -232,6 +245,28 @@ impl Credentials {
     ) -> crate::Result<()> {
         // Skip refresh for offline users as their tokens don't expire
         if self.is_offline() {
+            return Ok(());
+        }
+
+        if self.is_ely_by() {
+            if self.expires > Utc::now() + Duration::minutes(5) {
+                return Ok(());
+            }
+
+            let Some(client_token) =
+                self.ely_by_client_token().map(str::to_string)
+            else {
+                return Err(ErrorKind::OtherError(
+                    "Missing Ely.by client token".to_string(),
+                )
+                .into());
+            };
+
+            self.access_token =
+                ely_by_refresh(&self.access_token, &client_token).await?;
+            self.expires = Utc::now() + Duration::hours(12);
+            self.upsert(exec).await?;
+
             return Ok(());
         }
 
@@ -285,6 +320,10 @@ impl Credentials {
         if self.is_offline() {
             // return ok
             return None;
+        }
+
+        if self.is_ely_by() {
+            return self.ely_by_online_profile().await;
         }
 
         let mut profile_cache = PROFILE_CACHE.lock().await;
@@ -372,6 +411,39 @@ impl Credentials {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Fetches this Ely.by account's skin and cape from the skins system,
+    /// caching the result briefly like the Mojang profile path does.
+    async fn ely_by_online_profile(&self) -> Option<Arc<MinecraftProfile>> {
+        let key = self.offline_profile.id;
+
+        {
+            let cache = PROFILE_CACHE.lock().await;
+            if let Some(ProfileCacheEntry::Hit(profile)) = cache.get(&key)
+                && profile.is_fresh()
+            {
+                return Some(Arc::clone(profile));
+            }
+        }
+
+        match ely_by_profile(&self.offline_profile.name, key).await {
+            Ok(profile) => {
+                let profile = Arc::new(profile);
+                PROFILE_CACHE
+                    .lock()
+                    .await
+                    .insert(key, ProfileCacheEntry::Hit(Arc::clone(&profile)));
+                Some(profile)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    "Failed to fetch Ely.by profile for {}: {error}",
+                    self.offline_profile.name
+                );
+                None
             }
         }
     }
@@ -1286,6 +1358,246 @@ impl Deref for MaybeOnlineMinecraftProfile<'_> {
             Self::Offline(profile) => profile,
         }
     }
+}
+
+/// Base URL of the Ely.by Yggdrasil-compatible authentication server.
+pub const ELY_BY_AUTH_URL: &str = "https://authserver.ely.by";
+/// Base URL of the Ely.by skins system.
+pub const ELY_BY_SKINSYSTEM_URL: &str = "https://skinsystem.ely.by";
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ElyByProfile {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ElyByAuthResponse {
+    pub access_token: String,
+    #[serde(default)]
+    pub selected_profile: Option<ElyByProfile>,
+    #[serde(default)]
+    pub available_profiles: Vec<ElyByProfile>,
+}
+
+#[derive(Deserialize)]
+struct ElyByErrorBody {
+    #[serde(default)]
+    error: String,
+    #[serde(default, rename = "errorMessage")]
+    error_message: String,
+}
+
+#[derive(Deserialize)]
+struct ElyByTextures {
+    #[serde(rename = "SKIN", default)]
+    skin: Option<ElyByTexture>,
+    #[serde(rename = "CAPE", default)]
+    cape: Option<ElyByTexture>,
+}
+
+#[derive(Deserialize)]
+struct ElyByTexture {
+    url: String,
+    #[serde(default)]
+    metadata: Option<ElyByTextureMetadata>,
+}
+
+#[derive(Deserialize)]
+struct ElyByTextureMetadata {
+    #[serde(default)]
+    model: Option<String>,
+}
+
+async fn ely_by_request(
+    path: &str,
+    body: serde_json::Value,
+) -> crate::Result<serde_json::Value> {
+    let response = REQWEST_CLIENT
+        .post(format!("{ELY_BY_AUTH_URL}{path}"))
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(20))
+        .send()
+        .await?;
+
+    let status = response.status();
+    let text = response.text().await?;
+
+    if !status.is_success() {
+        let message = serde_json::from_str::<ElyByErrorBody>(&text)
+            .ok()
+            .map(|error| {
+                if error.error_message.is_empty() {
+                    error.error
+                } else {
+                    error.error_message
+                }
+            })
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| {
+                format!("Ely.by request failed with status {status}")
+            });
+
+        return Err(ErrorKind::OtherError(message).into());
+    }
+
+    Ok(serde_json::from_str(&text)?)
+}
+
+/// Authenticates with Ely.by using a username or email and password.
+///
+/// When the account has two-factor authentication enabled, the password may be
+/// passed as `password:totp`.
+pub async fn ely_by_authenticate(
+    username: &str,
+    password: &str,
+    client_token: &str,
+) -> crate::Result<ElyByAuthResponse> {
+    let value = ely_by_request(
+        "/auth/authenticate",
+        json!({
+            "username": username,
+            "password": password,
+            "clientToken": client_token,
+            "requestUser": true,
+        }),
+    )
+    .await?;
+
+    Ok(serde_json::from_value(value)?)
+}
+
+async fn ely_by_refresh(
+    access_token: &str,
+    client_token: &str,
+) -> crate::Result<String> {
+    let value = ely_by_request(
+        "/auth/refresh",
+        json!({
+            "accessToken": access_token,
+            "clientToken": client_token,
+            "requestUser": true,
+        }),
+    )
+    .await?;
+
+    let parsed: ElyByAuthResponse = serde_json::from_value(value)?;
+    Ok(parsed.access_token)
+}
+
+/// Fetches a player's skin and cape from the Ely.by skins system.
+async fn ely_by_profile(
+    name: &str,
+    uuid: Uuid,
+) -> crate::Result<MinecraftProfile> {
+    let mut profile = MinecraftProfile {
+        id: uuid,
+        name: name.to_string(),
+        ..MinecraftProfile::default()
+    };
+
+    let response = REQWEST_CLIENT
+        .get(format!("{ELY_BY_SKINSYSTEM_URL}/textures/{name}"))
+        .header("Accept", "application/json")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await?;
+
+    if !response.status().is_success()
+        || response.status() == StatusCode::NO_CONTENT
+    {
+        profile.fetch_time = Some(Instant::now());
+        return Ok(profile);
+    }
+
+    let textures: ElyByTextures = response.json().await?;
+
+    if let Some(skin) = textures.skin
+        && let Ok(url) = Url::parse(&skin.url)
+    {
+        let variant = match skin
+            .metadata
+            .and_then(|metadata| metadata.model)
+            .as_deref()
+        {
+            Some("slim") => MinecraftSkinVariant::Slim,
+            _ => MinecraftSkinVariant::Classic,
+        };
+
+        let texture_key: Arc<str> = url
+            .path_segments()
+            .and_then(|mut segments| segments.next_back().map(String::from))
+            .unwrap_or_else(|| uuid.as_simple().to_string())
+            .into();
+
+        profile.skins.push(MinecraftSkin {
+            id: uuid,
+            state: MinecraftCharacterExpressionState::Active,
+            url: Arc::new(url),
+            texture_key: Some(texture_key),
+            variant,
+            name: None,
+        });
+    }
+
+    if let Some(cape) = textures.cape
+        && let Ok(url) = Url::parse(&cape.url)
+    {
+        profile.capes.push(MinecraftCape {
+            id: uuid,
+            state: MinecraftCharacterExpressionState::Active,
+            url: Arc::new(url),
+            name: "Ely.by cape".into(),
+        });
+    }
+
+    profile.fetch_time = Some(Instant::now());
+    Ok(profile)
+}
+
+/// Authenticates an Ely.by account and stores it as the active credential.
+pub async fn ely_by_login(
+    username: &str,
+    password: &str,
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
+) -> crate::Result<Credentials> {
+    let client_token = Uuid::new_v4().to_string();
+    let auth = ely_by_authenticate(username, password, &client_token).await?;
+
+    let selected = auth
+        .selected_profile
+        .or_else(|| auth.available_profiles.into_iter().next())
+        .ok_or_else(|| {
+            ErrorKind::OtherError(
+                "This Ely.by account has no Minecraft profile".to_string(),
+            )
+        })?;
+
+    let uuid = Uuid::parse_str(&selected.id).unwrap_or_default();
+
+    let mut credentials = Credentials {
+        offline_profile: MinecraftProfile {
+            id: uuid,
+            name: selected.name.clone(),
+            ..MinecraftProfile::default()
+        },
+        access_token: auth.access_token,
+        refresh_token: format!("elyby:{client_token}"),
+        expires: Utc::now() + Duration::hours(12),
+        active: true,
+    };
+
+    // Populate skins and capes up front so they render without a second request.
+    if let Some(profile) = credentials.ely_by_online_profile().await {
+        credentials.offline_profile.skins = profile.skins.clone();
+        credentials.offline_profile.capes = profile.capes.clone();
+    }
+
+    credentials.upsert(exec).await?;
+
+    Ok(credentials)
 }
 
 #[tracing::instrument(skip(token))]

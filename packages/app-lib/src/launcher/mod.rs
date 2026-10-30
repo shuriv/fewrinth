@@ -449,6 +449,50 @@ pub async fn read_protocol_version_from_jar(
     Ok(data.protocol_version)
 }
 
+const AUTHLIB_INJECTOR_VERSION: &str = "1.2.8";
+const AUTHLIB_INJECTOR_URL: &str = "https://github.com/yushijinhun/authlib-injector/releases/download/v1.2.8/authlib-injector-1.2.8.jar";
+const AUTHLIB_INJECTOR_SHA256: &str =
+    "9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10";
+
+/// Downloads and caches authlib-injector for Ely.by launches, verifying the
+/// pinned release's checksum.
+async fn ensure_authlib_injector(state: &State) -> crate::Result<PathBuf> {
+    let dir = state.directories.caches_dir().join("authlib-injector");
+    let path =
+        dir.join(format!("authlib-injector-{AUTHLIB_INJECTOR_VERSION}.jar"));
+
+    if path.exists() {
+        return Ok(path);
+    }
+
+    io::create_dir_all(&dir).await?;
+
+    let bytes = crate::util::fetch::REQWEST_CLIENT
+        .get(AUTHLIB_INJECTOR_URL)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+
+    if digest != AUTHLIB_INJECTOR_SHA256 {
+        return Err(crate::ErrorKind::OtherError(
+            "authlib-injector download failed its integrity check".to_string(),
+        )
+        .into());
+    }
+
+    io::write(&path, bytes.to_vec()).await?;
+
+    Ok(path)
+}
+
 #[tracing::instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 pub async fn launch_minecraft(
@@ -622,6 +666,27 @@ pub async fn launch_minecraft(
 
     let rpc_server = RpcServerBuilder::new().launch().await?;
 
+    // Ely.by accounts use authlib-injector so that authentication, skins, and
+    // capes are served by Ely.by rather than Mojang's session server.
+    let user_type = if credentials.is_ely_by() {
+        "mojang"
+    } else {
+        "msa"
+    };
+    let authlib_injector = if credentials.is_ely_by() {
+        match ensure_authlib_injector(&state).await {
+            Ok(path) => Some(path),
+            Err(error) => {
+                tracing::warn!(
+                    "Failed to prepare authlib-injector for an Ely.by launch, skins and capes may not load: {error}"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     command.args(
         args::get_jvm_arguments(
             args.get(&d::minecraft::ArgumentType::Jvm)
@@ -637,6 +702,7 @@ pub async fn launch_minecraft(
                 minecraft_updated,
             )?,
             &main_class_path,
+            authlib_injector.as_deref(),
             &version_jar,
             *memory,
             Vec::from(java_args),
@@ -672,6 +738,7 @@ pub async fn launch_minecraft(
                     .map(|x| x.as_slice()),
                 version_info.minecraft_arguments.as_deref(),
                 credentials,
+                user_type,
                 &version.id,
                 &version_info.asset_index.id,
                 &instance_path,
