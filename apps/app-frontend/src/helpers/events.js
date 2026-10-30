@@ -47,10 +47,12 @@ export async function loading_listener(callback) {
 /// Payload for the 'process' event
 /*
     ProcessPayload {
-        uuid: unique identification of the process in the state (currently identified by PID, but that will change)
-        pid: process ID
-        event: event type ("Launched", "Finished")
+        profile_path_id: relative path identifying the profile
+        uuid: unique identification of the process in the state
+        event: event type ("launched", "finished")
         message: message to display to the user
+        exit_code: exit code when finished; null if the launcher stopped the
+                   process itself, or if no code is available
     }
 */
 export async function process_listener(callback) {

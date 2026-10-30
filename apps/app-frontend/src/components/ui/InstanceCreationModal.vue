@@ -405,22 +405,23 @@ const reset_icon = () => {
 }
 
 const selectable_versions = computed(() => {
-	if (game_version.value) {
-		if (loader.value === 'fabric') {
-			return fabric_versions.value.gameVersions[0].loaders.map((item) => item.id)
-		} else if (loader.value === 'forge') {
-			return forge_versions.value.gameVersions
-				.find((item) => item.id === game_version.value)
-				.loaders.map((item) => item.id)
-		} else if (loader.value === 'quilt') {
-			return quilt_versions.value.gameVersions[0].loaders.map((item) => item.id)
-		} else if (loader.value === 'neoforge') {
-			return neoforge_versions.value.gameVersions
-				.find((item) => item.id === game_version.value)
-				.loaders.map((item) => item.id)
-		}
-	}
-	return []
+	if (!game_version.value) return []
+
+	const loaderVersions = {
+		fabric: fabric_versions.value.gameVersions,
+		forge: forge_versions.value.gameVersions,
+		quilt: quilt_versions.value.gameVersions,
+		neoforge: neoforge_versions.value.gameVersions,
+	}[loader.value]
+
+	if (!loaderVersions) return []
+
+	// Fabric publishes a single template entry; Quilt and the others list
+	// concrete game versions. Prefer the matching entry, falling back to the
+	// first one for compatibility.
+	const entry = loaderVersions.find((item) => item.id === game_version.value) ?? loaderVersions[0]
+
+	return entry?.loaders.map((item) => item.id) ?? []
 })
 
 const openFile = async () => {

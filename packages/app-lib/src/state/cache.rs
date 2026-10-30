@@ -30,6 +30,61 @@ fn loader_format_version(loader: &str) -> usize {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuiltManifestV1 {
+    game_versions: Vec<QuiltGameVersionV1>,
+    version_groups: Vec<QuiltVersionGroupV1>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuiltGameVersionV1 {
+    id: String,
+    stable: bool,
+    version_group: String,
+}
+
+#[derive(Deserialize)]
+struct QuiltVersionGroupV1 {
+    id: String,
+    loaders: Vec<daedalus::modded::LoaderVersion>,
+}
+
+/// Quilt's v1 manifest keeps loader versions in top-level `versionGroups`,
+/// referenced by each game version's `versionGroup`, instead of inline
+/// `loaders`. Normalize it to the shape daedalus and the UI expect.
+fn normalize_loader_manifest(
+    loader: &str,
+    raw: serde_json::Value,
+) -> crate::Result<daedalus::modded::Manifest> {
+    if loader == "quilt"
+        && let Ok(v1) = serde_json::from_value::<QuiltManifestV1>(raw.clone())
+    {
+        let mut groups = HashMap::new();
+        for group in v1.version_groups {
+            groups.insert(group.id, group.loaders);
+        }
+
+        let game_versions = v1
+            .game_versions
+            .into_iter()
+            .map(|game| daedalus::modded::Version {
+                id: game.id,
+                stable: game.stable,
+                loaders: groups
+                    .get(&game.version_group)
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect();
+
+        return Ok(daedalus::modded::Manifest { game_versions });
+    }
+
+    Ok(serde_json::from_value::<daedalus::modded::Manifest>(raw)?)
+}
+
 #[derive(Serialize, Deserialize, Copy, Clone, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheValueType {
@@ -1149,9 +1204,9 @@ impl CachedEntry {
                     })
                     .collect::<Vec<_>>();
 
-                futures::future::try_join_all(fetch_urls.iter().map(
-                    |(_, url)| {
-                        fetch_json(
+                let manifests = futures::future::try_join_all(
+                    fetch_urls.iter().map(|(loader, url)| async move {
+                        let raw = fetch_json::<serde_json::Value>(
                             Method::GET,
                             url,
                             None,
@@ -1159,22 +1214,27 @@ impl CachedEntry {
                             fetch_semaphore,
                             pool,
                         )
-                    },
-                ))
-                .await?
-                .into_iter()
-                .enumerate()
-                .map(|(index, metadata)| {
-                    (
-                        CacheValue::LoaderManifest(CachedLoaderManifest {
-                            loader: fetch_urls[index].0.to_string(),
-                            manifest: metadata,
-                        })
-                        .get_entry(),
-                        true,
-                    )
-                })
-                .collect()
+                        .await?;
+
+                        normalize_loader_manifest(loader, raw)
+                    }),
+                )
+                .await?;
+
+                fetch_urls
+                    .into_iter()
+                    .zip(manifests)
+                    .map(|((loader, _), manifest)| {
+                        (
+                            CacheValue::LoaderManifest(CachedLoaderManifest {
+                                loader,
+                                manifest,
+                            })
+                            .get_entry(),
+                            true,
+                        )
+                    })
+                    .collect()
             }
             CacheValueType::MinecraftManifest => {
                 fetch_original_value!(
@@ -1547,11 +1607,19 @@ mod tests {
                 response.status()
             );
 
-            let manifest: daedalus::modded::Manifest =
-                response.json().await.unwrap();
+            let raw: serde_json::Value = response.json().await.unwrap();
+            let manifest = normalize_loader_manifest(loader, raw).unwrap();
+
             assert!(
                 !manifest.game_versions.is_empty(),
                 "{loader} manifest had no game versions"
+            );
+            assert!(
+                manifest
+                    .game_versions
+                    .iter()
+                    .any(|game| !game.loaders.is_empty()),
+                "{loader} manifest had no loader versions"
             );
         }
     }
