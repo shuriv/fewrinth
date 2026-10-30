@@ -833,5 +833,16 @@ mod tests {
             "expected a missing-instance issue, got: {:?}",
             missing.issues
         );
+
+        // Deleting a profile should remove its snapshots too.
+        tokio::fs::create_dir_all(&instance).await.unwrap();
+        create(profile_path, Some("Delete cleanup".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(list(profile_path).await.unwrap().len(), 1);
+
+        crate::api::profile::remove(profile_path).await.unwrap();
+        assert!(list(profile_path).await.unwrap().is_empty());
+        assert!(!instance.exists());
     }
 }

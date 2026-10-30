@@ -595,6 +595,17 @@ impl Profile {
 
         if let Ok(path) = crate::api::profile::get_full_path(profile_path).await
         {
+            // Stop watching before deleting: the watcher holds handles to the
+            // instance directories, which can block the removal on Windows.
+            if let Ok(state) = crate::State::get().await {
+                crate::state::fs_watcher::unwatch_profile(
+                    profile_path,
+                    &state.file_watcher,
+                    &state.directories,
+                )
+                .await;
+            }
+
             io::remove_dir_all(&path).await?;
         }
 

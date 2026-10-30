@@ -49,6 +49,14 @@ pub async fn remove(path: &str) -> crate::Result<()> {
     let state = State::get().await?;
     Profile::remove(path, &state.pool).await?;
 
+    // Snapshots are keyed by profile path and cannot be reached once the
+    // profile is gone, so clean them up with the instance.
+    if let Err(error) = crate::api::snapshots::delete_all(path).await {
+        tracing::warn!(
+            "Failed to remove snapshots for profile {path}: {error}"
+        );
+    }
+
     emit_profile(path, ProfilePayloadType::Removed).await?;
 
     Ok(())
