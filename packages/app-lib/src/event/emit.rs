@@ -246,6 +246,7 @@ pub async fn emit_process(
     uuid: Uuid,
     event: ProcessPayloadType,
     message: &str,
+    exit_code: Option<i32>,
 ) -> crate::Result<()> {
     #[cfg(feature = "tauri")]
     {
@@ -259,6 +260,7 @@ pub async fn emit_process(
                     uuid,
                     event,
                     message: message.to_string(),
+                    exit_code,
                 },
             )
             .map_err(EventError::from)?;

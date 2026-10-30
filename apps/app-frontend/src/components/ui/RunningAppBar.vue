@@ -113,7 +113,7 @@ import { get_all as getRunningProcesses, kill as killProcess } from '@/helpers/p
 import { get_many } from '@/helpers/profile.js'
 import { progress_bars_list } from '@/helpers/state.js'
 
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 
 const router = useRouter()
 const card = ref(null)
@@ -150,7 +150,21 @@ window.addEventListener('online', () => {
 	offline.value = false
 })
 
-const unlistenProcess = await process_listener(async () => {
+const unlistenProcess = await process_listener(async (e) => {
+	if (e.event === 'finished' && typeof e.exit_code === 'number' && e.exit_code !== 0) {
+		const running = currentProcesses.value.find(
+			(process) => process.profile_path === e.profile_path_id,
+		)
+
+		addNotification({
+			type: 'error',
+			title: 'Instance crashed',
+			text: `${
+				running?.profile?.name ?? e.profile_path_id
+			} exited unexpectedly (code ${e.exit_code}). Open its logs for details.`,
+		})
+	}
+
 	await refresh()
 })
 

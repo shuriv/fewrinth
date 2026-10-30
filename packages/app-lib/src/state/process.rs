@@ -69,6 +69,7 @@ impl ProcessManager {
                 profile_path: profile_path.to_string(),
             },
             child: mc_proc,
+            killed: false,
             rpc_server,
             _main_class_keep_alive: main_class_keep_alive,
         };
@@ -155,6 +156,7 @@ impl ProcessManager {
             metadata.uuid,
             ProcessPayloadType::Launched,
             "Launched Minecraft",
+            None,
         )
         .await?;
 
@@ -196,10 +198,20 @@ impl ProcessManager {
 
     pub async fn kill(&self, id: Uuid) -> crate::Result<()> {
         if let Some(mut process) = self.processes.get_mut(&id) {
+            process.killed = true;
             process.child.kill().await?;
         }
 
         Ok(())
+    }
+
+    /// Whether the process was terminated by the launcher (for example the
+    /// Stop button) rather than exiting on its own.
+    pub fn was_killed(&self, id: Uuid) -> bool {
+        self.processes
+            .get(&id)
+            .map(|proc| proc.killed)
+            .unwrap_or(false)
     }
 
     fn remove(&self, id: Uuid) {
@@ -218,6 +230,7 @@ pub struct ProcessMetadata {
 struct Process {
     metadata: ProcessMetadata,
     child: Child,
+    killed: bool,
     _main_class_keep_alive: TempDir,
     rpc_server: RpcServer,
 }
@@ -687,12 +700,22 @@ impl Process {
                 .await;
         }
 
+        // A launcher-initiated stop (Stop button, app exit) is not a crash, so
+        // suppress the exit code in that case.
+        let was_killed = state.process_manager.was_killed(uuid);
+        let exit_code = if was_killed {
+            None
+        } else {
+            mc_exit_status.code()
+        };
+
         state.process_manager.remove(uuid);
         emit_process(
             &profile_path,
             uuid,
             ProcessPayloadType::Finished,
             "Exited process",
+            exit_code,
         )
         .await?;
 

@@ -222,6 +222,9 @@ pub struct ProcessPayload {
     pub uuid: Uuid,
     pub event: ProcessPayloadType,
     pub message: String,
+    /// Exit code for finished processes. `None` when the launcher stopped the
+    /// process itself, so the UI does not report a crash for a manual stop.
+    pub exit_code: Option<i32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
