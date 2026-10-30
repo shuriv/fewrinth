@@ -88,6 +88,10 @@
 										action: () => showProfileInFolder(instance.path),
 									},
 									{
+										id: 'backup-now',
+										action: () => backUpNow(),
+									},
+									{
 										id: 'export-mrpack',
 										action: () => $refs.exportModal.show(),
 									},
@@ -97,6 +101,9 @@
 								<template #share-instance> <UserPlusIcon /> Share instance </template>
 								<template #host-a-server> <ServerIcon /> Create a server </template>
 								<template #open-folder> <FolderOpenIcon /> Open folder </template>
+								<template #backup-now>
+									<HistoryIcon /> {{ backingUp ? 'Backing up…' : 'Back up now' }}
+								</template>
 								<template #export-mrpack> <PackageIcon /> Export modpack </template>
 							</OverflowMenu>
 						</ButtonStyled>
@@ -149,9 +156,7 @@
 			<template #disable><XIcon />Disable selected</template>
 			<template #enable><CheckCircleIcon />Enable selected</template>
 			<template #hide_show><EyeIcon />Show/Hide unselected</template>
-			<template #update_all
-				><UpdatedIcon />Update {{ selected.length > 0 ? 'selected' : 'all' }}</template
-			>
+			<template #update_all><UpdatedIcon />Update all</template>
 			<template #filter_update><UpdatedIcon />Select Updatable</template>
 		</ContextMenu>
 	</div>
@@ -168,6 +173,7 @@ import {
 	GameIcon,
 	GlobeIcon,
 	HashIcon,
+	HistoryIcon,
 	MoreVerticalIcon,
 	PackageIcon,
 	PlayIcon,
@@ -204,6 +210,7 @@ import { get_project, get_version_many } from '@/helpers/cache.js'
 import { process_listener, profile_listener } from '@/helpers/events'
 import { get_by_profile_path } from '@/helpers/process'
 import { finish_install, get, get_full_path, kill, run } from '@/helpers/profile'
+import { create_snapshot } from '@/helpers/snapshots'
 import { showProfileInFolder } from '@/helpers/utils.js'
 import { handleSevereError } from '@/store/error.js'
 import { useBreadcrumbs, useLoading } from '@/store/state'
@@ -211,7 +218,7 @@ import { useBreadcrumbs, useLoading } from '@/store/state'
 dayjs.extend(duration)
 dayjs.extend(relativeTime)
 
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 const route = useRoute()
 
 const router = useRouter()
@@ -229,6 +236,31 @@ const instance = ref()
 const modrinthVersions = ref([])
 const playing = ref(false)
 const loading = ref(false)
+const backingUp = ref(false)
+
+async function backUpNow() {
+	if (backingUp.value || !instance.value) return
+
+	backingUp.value = true
+	addNotification({
+		type: 'info',
+		title: 'Creating a backup…',
+		text: 'This can take a moment for large instances.',
+	})
+
+	try {
+		const snapshot = await create_snapshot(instance.value.path)
+		addNotification({
+			type: 'success',
+			title: 'Backup created',
+			text: snapshot.name,
+		})
+	} catch (error) {
+		handleError(error)
+	} finally {
+		backingUp.value = false
+	}
+}
 
 async function fetchInstance() {
 	instance.value = await get(route.params.id).catch(handleError)
