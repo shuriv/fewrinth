@@ -80,6 +80,15 @@ pub enum ErrorKind {
     #[error("Incorrect Sha1 hash for download: {0} != {1}")]
     HashError(String, String),
 
+    #[error("CAS error: {0}")]
+    CasError(String),
+
+    #[error("SHA-512 mismatch: expected {0}, got {1}")]
+    Sha512Error(String, String),
+
+    #[error("SHA-1 mismatch: expected {0}, got {1}")]
+    Sha1Error(String, String),
+
     #[error("Regex error: {0}")]
     RegexError(#[from] regex::Error),
 

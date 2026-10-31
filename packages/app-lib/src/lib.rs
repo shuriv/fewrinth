@@ -11,6 +11,7 @@ and launching Modrinth mod packs
 mod util;
 
 mod api;
+pub mod cas;
 mod error;
 mod event;
 mod launcher;
