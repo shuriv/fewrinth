@@ -8,7 +8,8 @@ use typed_path::{
 };
 
 #[derive(
-    Eq, PartialEq, Hash, Debug, Clone, derive_more::Display, derive_more::Deref,
+    Eq, PartialEq, PartialOrd, Ord, Hash, Debug, Clone, derive_more::Display,
+    derive_more::Deref,
 )]
 #[repr(transparent)]
 pub struct SafeRelativeUtf8UnixPathBuf(Utf8UnixPathBuf);

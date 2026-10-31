@@ -7,6 +7,7 @@
 //! instead. Mutable state such as worlds, configs and options is never routed
 //! through the CAS.
 mod hash;
+pub mod sources;
 
 pub use hash::{
     CasHash, HASH_CHUNK_SIZE, SHA1_HEX_LEN, SHA512_HEX_LEN, Sha1Hash,
@@ -92,15 +93,28 @@ impl<'a> ExpectedDigests<'a> {
     }
 }
 
-/// Removes a partial temporary file when dropped.
-///
-/// Every early return (including a cancelled future) therefore cleans up after
-/// itself, so `cas/.tmp` never accumulates orphaned downloads.
-struct TmpGuard(PathBuf);
+/// Removes a partial temporary file when dropped, unless disarmed.
+struct TmpGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl TmpGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    /// Stops the guard from deleting the file (the caller keeps ownership).
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
 
 impl Drop for TmpGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if self.armed {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -198,13 +212,10 @@ impl CasStore {
     ) -> crate::Result<InsertResult> {
         self.ensure_dirs().await?;
 
-        let tmp_path = self
-            .tmp_dir()
-            .join(format!("{}.part", uuid::Uuid::new_v4().simple()));
-        let _guard = TmpGuard(tmp_path.clone());
-
-        let (hash, size) =
-            self.stream_into_tmp(reader, &tmp_path, expected).await?;
+        let (hash, size, tmp_path) = self
+            .write_temp_verified(&self.tmp_dir(), reader, expected)
+            .await?;
+        let _guard = TmpGuard::new(tmp_path.clone());
 
         let final_path = self.entry_path(&hash);
 
@@ -256,6 +267,39 @@ impl CasStore {
                     error,
                 ))
             }
+        }
+    }
+
+    /// Streams a reader into a fresh temporary file in `temp_dir`, verifying the
+    /// expected digests and size.
+    ///
+    /// Returns the temporary path (still on disk) plus the computed hash and
+    /// size. The caller owns the temporary file; it is removed if verification
+    /// fails. Used both to stage CAS objects and to stage files that are written
+    /// directly into an instance (configs, options, and the like).
+    pub async fn write_temp_verified<R: AsyncRead + Unpin>(
+        &self,
+        temp_dir: &Path,
+        reader: &mut R,
+        expected: ExpectedDigests<'_>,
+    ) -> crate::Result<(CasHash, u64, PathBuf)> {
+        fs::create_dir_all(temp_dir).await.map_err(|error| {
+            fs_error("Failed to create temporary directory", temp_dir, error)
+        })?;
+
+        let tmp_path =
+            temp_dir.join(format!("{}.part", uuid::Uuid::new_v4().simple()));
+
+        // Armed for the duration of the stream: a cancelled future (or any
+        // error) removes the partial file. Disarmed once the caller takes it.
+        let mut guard = TmpGuard::new(tmp_path.clone());
+
+        match self.stream_into_tmp(reader, &tmp_path, expected).await {
+            Ok((hash, size)) => {
+                guard.disarm();
+                Ok((hash, size, tmp_path))
+            }
+            Err(error) => Err(error),
         }
     }
 
@@ -457,7 +501,7 @@ impl CasStore {
             .join(format!(".cas-staged-{}", uuid::Uuid::new_v4().simple()));
         // Mirrors the .tmp guard: a cancelled materialize must not leave a
         // staged file behind in the instance directory.
-        let _staged_guard = TmpGuard(staged.clone());
+        let _staged_guard = TmpGuard::new(staged.clone());
 
         let method = match std::fs::hard_link(&source, &staged) {
             Ok(()) => MaterializeMethod::HardLink,
