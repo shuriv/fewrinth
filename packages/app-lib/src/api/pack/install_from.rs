@@ -53,7 +53,18 @@ impl From<String> for PackFileHash {
     }
 }
 
-#[derive(Serialize, Deserialize, Eq, PartialEq, Hash)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Eq,
+    PartialEq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Clone,
+    Copy,
+    Debug,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvType {
     Client,

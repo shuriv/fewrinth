@@ -26,6 +26,10 @@ pub const CAS_TMP_DIR_NAME: &str = ".tmp";
 /// Number of leading hex characters used to shard the CAS.
 pub const CAS_PREFIX_LEN: usize = 2;
 
+/// Age after which a leftover `.tmp` file is treated as orphaned.
+pub const CAS_TMP_MAX_AGE: std::time::Duration =
+    std::time::Duration::from_secs(60 * 60);
+
 /// Buffered read/write size while streaming an object into the CAS.
 const IO_BUFFER_SIZE: usize = 256 * 1024;
 
@@ -507,6 +511,76 @@ impl CasStore {
 
         Ok(&hash_file(&path).await? == hash)
     }
+
+    /// Removes orphaned temporary files older than `max_age` from `cas/.tmp`.
+    ///
+    /// Covers downloads abandoned by a hard process kill or power loss. Returns
+    /// the number of bytes reclaimed. Best-effort: individual failures are
+    /// logged and skipped.
+    pub async fn sweep_tmp(
+        &self,
+        max_age: std::time::Duration,
+    ) -> crate::Result<u64> {
+        let tmp = self.tmp_dir();
+
+        let mut entries = match fs::read_dir(&tmp).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(0);
+            }
+            Err(error) => {
+                return Err(fs_error(
+                    "Failed to read CAS temporary directory",
+                    &tmp,
+                    error,
+                ));
+            }
+        };
+
+        let now = std::time::SystemTime::now();
+        let mut freed = 0u64;
+
+        while let Some(entry) = entries.next_entry().await.map_err(|error| {
+            fs_error(
+                "Failed to read CAS temporary directory entry",
+                &tmp,
+                error,
+            )
+        })? {
+            let path = entry.path();
+
+            let Ok(meta) = entry.metadata().await else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+
+            // Skip files whose age cannot be determined or that are too fresh.
+            let Ok(modified) = meta.modified() else {
+                continue;
+            };
+            let Ok(age) = now.duration_since(modified) else {
+                continue;
+            };
+            if age < max_age {
+                continue;
+            }
+
+            match fs::remove_file(&path).await {
+                Ok(()) => freed += meta.len(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::debug!(
+                        "Failed to remove stale CAS temp file {}: {error}",
+                        path.display()
+                    );
+                }
+            }
+        }
+
+        Ok(freed)
+    }
 }
 
 fn fs_error(action: &str, path: &Path, error: std::io::Error) -> crate::Error {
@@ -672,5 +746,27 @@ mod tests {
 
         assert_eq!(result.size, payload.len() as u64);
         assert!(store.verify(&result.hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn sweeps_stale_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CasStore::new(dir.path());
+        store.ensure_dirs().await.unwrap();
+
+        let stale = store.tmp_dir().join("stale.part");
+        fs::write(&stale, b"partial").await.unwrap();
+
+        // A zero max age treats every file as stale.
+        let freed = store.sweep_tmp(std::time::Duration::ZERO).await.unwrap();
+        assert_eq!(freed, b"partial".len() as u64);
+        assert!(!stale.exists());
+
+        // A fresh file is kept when the max age is large.
+        let fresh = store.tmp_dir().join("fresh.part");
+        fs::write(&fresh, b"fresh").await.unwrap();
+        let freed = store.sweep_tmp(CAS_TMP_MAX_AGE).await.unwrap();
+        assert_eq!(freed, 0);
+        assert!(fresh.exists());
     }
 }

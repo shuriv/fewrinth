@@ -16,6 +16,7 @@ mod error;
 mod event;
 mod launcher;
 mod logger;
+pub mod manifest;
 pub mod state;
 
 pub use api::*;

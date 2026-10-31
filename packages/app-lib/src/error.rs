@@ -89,6 +89,9 @@ pub enum ErrorKind {
     #[error("SHA-1 mismatch: expected {0}, got {1}")]
     Sha1Error(String, String),
 
+    #[error("Manifest error: {0}")]
+    ManifestError(String),
+
     #[error("Regex error: {0}")]
     RegexError(#[from] regex::Error),
 
