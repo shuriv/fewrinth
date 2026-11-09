@@ -28,13 +28,13 @@
 Fewrinth keeps the power of the Modrinth ecosystem and removes the parts you did not ask for: tracking, ads, and
 unnecessary accounts. The result is a fast launcher that stays out of your way.
 
-| Privacy and focus                                                                                               | Power and convenience                                                                                                        |
-| :-------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| 🔒 **No telemetry**<br>No analytics, no crash reports, no third-party tracking.                                 | 🗂️ **Instance snapshots**<br>Save a full copy of an instance before updates or repairs, then restore it in one click.        |
-| 🚫 **No ads**<br>A clean launcher without promotional banners or “remove ads” upsells.                          | 🩺 **Built-in health checks**<br>Detect duplicate mods, missing Java, incomplete installs, and other common problems.        |
-| 👤 **Offline accounts**<br>Play with an offline account alongside your Microsoft accounts.                      | 🧾 **Shareable diagnostics**<br>Export instance details, health results, snapshots, and recent logs when you need help.      |
-| 🟡 **Ely.by accounts**<br>Sign in with [Ely.by](https://ely.by) to use your skin and cape, no Microsoft needed. | 🧩 **The full Modrinth catalog**<br>Browse and install mods, modpacks, resource packs, shaders, and datapacks from Modrinth. |
-| 🧳 **Portable mode**<br>Keep the launcher, instances, and settings on a USB drive or in any folder.             | ⚙️ **Every major loader**<br>Vanilla, Fabric, Forge, NeoForge, Quilt, and more, with modpack import and export support.      |
+| Privacy and focus                                                                                                                                                                                                  | Power and convenience                                                                                                                                                                                                             |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src=".github/assets/Fewrinth/icons/telemetry.svg" width="18" height="18" alt="" align="absmiddle" /> **No telemetry**<br>No analytics, no crash reports, no third-party tracking.                             | <img src=".github/assets/Fewrinth/icons/snapshots.svg" width="18" height="18" alt="" align="absmiddle" /> **Instance snapshots**<br>Save a full copy of an instance before updates or repairs, then restore it in one click.      |
+| <img src=".github/assets/Fewrinth/icons/ads.svg" width="18" height="18" alt="" align="absmiddle" /> **No ads**<br>A clean launcher without promotional banners or “remove ads” upsells.                            | <img src=".github/assets/Fewrinth/icons/health.svg" width="18" height="18" alt="" align="absmiddle" /> **Built-in health checks**<br>Detect duplicate mods, missing Java, incomplete installs, and other common problems.         |
+| <img src=".github/assets/Fewrinth/icons/accounts.svg" width="18" height="18" alt="" align="absmiddle" /> **Offline accounts**<br>Play with an offline account alongside your Microsoft accounts.                   | <img src=".github/assets/Fewrinth/icons/diagnostics.svg" width="18" height="18" alt="" align="absmiddle" /> **Shareable diagnostics**<br>Export instance details, health results, snapshots, and recent logs when you need help.  |
+| <img src=".github/assets/Fewrinth/icons/elyby.svg" width="18" height="18" alt="" align="absmiddle" /> **Ely.by accounts**<br>Sign in with [Ely.by](https://ely.by) to use your skin and cape, no Microsoft needed. | <img src=".github/assets/Fewrinth/icons/catalog.svg" width="18" height="18" alt="" align="absmiddle" /> **The full Modrinth catalog**<br>Browse and install mods, modpacks, resource packs, shaders, and datapacks from Modrinth. |
+| <img src=".github/assets/Fewrinth/icons/portable.svg" width="18" height="18" alt="" align="absmiddle" /> **Portable mode**<br>Keep the launcher, instances, and settings on a USB drive or in any folder.          | <img src=".github/assets/Fewrinth/icons/loaders.svg" width="18" height="18" alt="" align="absmiddle" /> **Every major loader**<br>Vanilla, Fabric, Forge, NeoForge, Quilt, and more, with modpack import and export support.      |
 
 ## Download
 
@@ -42,11 +42,11 @@ unnecessary accounts. The result is a fast launcher that stays out of your way.
   <a href="https://github.com/shuriv/fewrinth/releases/latest"><img src="https://img.shields.io/badge/Download%20the%20latest%20release-f5a623?style=for-the-badge&logo=github&logoColor=white" alt="Download the latest release" /></a>
 </p>
 
-| Platform       | Package               | Notes                                                     |
-| :------------- | :-------------------- | :-------------------------------------------------------- |
-| 🪟 **Windows** | `.exe` installer      | Recommended for most users.                               |
-| 🍎 **macOS**   | `.dmg` (universal)    | Works on Apple Silicon and Intel Macs.                    |
-| 🐧 **Linux**   | `.AppImage` or `.deb` | AppImage is portable; `.deb` is for Debian-based distros. |
+| Platform                                                                                                            | Package               | Notes                                                     |
+| :------------------------------------------------------------------------------------------------------------------ | :-------------------- | :-------------------------------------------------------- |
+| <img src=".github/assets/Fewrinth/icons/windows.svg" width="18" height="18" alt="" align="absmiddle" /> **Windows** | `.exe` installer      | Recommended for most users.                               |
+| <img src=".github/assets/Fewrinth/icons/macos.svg" width="18" height="18" alt="" align="absmiddle" /> **macOS**     | `.dmg` (universal)    | Works on Apple Silicon and Intel Macs.                    |
+| <img src=".github/assets/Fewrinth/icons/linux.svg" width="18" height="18" alt="" align="absmiddle" /> **Linux**     | `.AppImage` or `.deb` | AppImage is portable; `.deb` is for Debian-based distros. |
 
 ### Installing on Linux
 
@@ -184,5 +184,5 @@ details. Modrinth branding remains the property of Rinth, Inc. and is not includ
 ---
 
 <p align="center">
-  <sub>Made with ❤️ by <a href="https://github.com/shuriv">matthew</a> and the Fewrinth contributors.</sub>
+  <sub>Made with <img src=".github/assets/Fewrinth/icons/heart.svg" width="14" height="14" alt="love" align="absmiddle" /> by <a href="https://github.com/shuriv">matthew</a> and the Fewrinth contributors.</sub>
 </p>
