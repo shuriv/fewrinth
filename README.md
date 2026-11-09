@@ -1,24 +1,21 @@
-<p align="center">
-  <img src=".github/assets/Fewrinth/logo.png" alt="Fewrinth logo" width="140" />
-</p>
-
-<h1 align="center">Fewrinth</h1>
-
-<p align="center">
-  A modern, open-source Minecraft launcher with a focus on privacy, offline play, and a clean experience.
-</p>
-
-<p align="center">
-  <a href="https://github.com/shuriv/fewrinth/releases">
-    <img src="https://img.shields.io/github/v/release/shuriv/fewrinth?color=f5a623&label=latest%20release&style=for-the-badge" alt="Latest release" />
-  </a>
-  <a href="apps/app/LICENSE">
-    <img src="https://img.shields.io/badge/license-GPL--3.0-f5a623?style=for-the-badge" alt="GPL-3.0 license" />
-  </a>
-  <a href="https://github.com/shuriv/fewrinth/commits/main">
-    <img src="https://img.shields.io/github/last-commit/shuriv/fewrinth?color=f5a623&label=last%20commit&style=for-the-badge" alt="Last commit" />
-  </a>
-</p>
+<div align="center">
+  <img src=".github/assets/Fewrinth/logo.gif" alt="Fewrinth logo" width="160" />
+  <h1>Fewrinth</h1>
+  <p><strong>A modern, open-source Minecraft launcher built around privacy, offline play, and a clean experience.</strong></p>
+  <p>
+    <a href="https://github.com/shuriv/fewrinth/releases/latest"><img src="https://img.shields.io/github/v/release/shuriv/fewrinth?color=f5a623&label=latest%20release&style=for-the-badge" alt="Latest release" /></a>
+    <a href="apps/app/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-f5a623?style=for-the-badge" alt="GPL-3.0 license" /></a>
+    <a href="https://github.com/shuriv/fewrinth/commits/main"><img src="https://img.shields.io/github/last-commit/shuriv/fewrinth?color=f5a623&label=last%20commit&style=for-the-badge" alt="Last commit" /></a>
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-f5a623?style=for-the-badge" alt="Windows, macOS and Linux" />
+  </p>
+  <p>
+    <a href="#why-fewrinth">Why Fewrinth</a> &middot;
+    <a href="#download">Download</a> &middot;
+    <a href="#portable-mode">Portable mode</a> &middot;
+    <a href="#build-from-source">Build from source</a> &middot;
+    <a href="#contributing">Contributing</a>
+  </p>
+</div>
 
 > [!NOTE]
 > Fewrinth is an independent fork of [Migurinth](https://github.com/MiguVT/migurinth), which is itself a fork of the
@@ -28,29 +25,28 @@
 
 ## Why Fewrinth?
 
-- **No telemetry.** Fewrinth does not collect usage analytics or send crash reports to third parties.
-- **No ads.** A clean launcher without promotional banners or tracking.
-- **Instance snapshots.** Save a full copy of an instance before updates or repairs, then restore it in one click.
-- **Built-in health checks.** Detect duplicate mods, missing Java, incomplete installs, and other common problems, with shortcuts to the relevant settings.
-- **Shareable diagnostics.** Export a report with instance details, health results, snapshots, and recent logs when you need help.
-- **Offline accounts.** Play Minecraft with an offline account alongside Microsoft accounts.
-- **Ely.by accounts.** Sign in with an [Ely.by](https://ely.by) account to play with your Ely.by skin and cape, no Microsoft account required.
-- **Portable mode.** Keep the launcher, instances, and settings on a USB drive or in any folder.
-- **The full Modrinth catalog.** Browse and install mods, modpacks, resource packs, shaders, and datapacks from
-  Modrinth.
-- **All the essentials.** Vanilla, Fabric, Forge, NeoForge, Quilt, and many other loaders, with modpack import and
-  export support.
+Fewrinth keeps the power of the Modrinth ecosystem and removes the parts you did not ask for: tracking, ads, and
+unnecessary accounts. The result is a fast launcher that stays out of your way.
+
+| Privacy and focus                                                                                               | Power and convenience                                                                                                        |
+| :-------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| 🔒 **No telemetry**<br>No analytics, no crash reports, no third-party tracking.                                 | 🗂️ **Instance snapshots**<br>Save a full copy of an instance before updates or repairs, then restore it in one click.        |
+| 🚫 **No ads**<br>A clean launcher without promotional banners or “remove ads” upsells.                          | 🩺 **Built-in health checks**<br>Detect duplicate mods, missing Java, incomplete installs, and other common problems.        |
+| 👤 **Offline accounts**<br>Play with an offline account alongside your Microsoft accounts.                      | 🧾 **Shareable diagnostics**<br>Export instance details, health results, snapshots, and recent logs when you need help.      |
+| 🟡 **Ely.by accounts**<br>Sign in with [Ely.by](https://ely.by) to use your skin and cape, no Microsoft needed. | 🧩 **The full Modrinth catalog**<br>Browse and install mods, modpacks, resource packs, shaders, and datapacks from Modrinth. |
+| 🧳 **Portable mode**<br>Keep the launcher, instances, and settings on a USB drive or in any folder.             | ⚙️ **Every major loader**<br>Vanilla, Fabric, Forge, NeoForge, Quilt, and more, with modpack import and export support.      |
 
 ## Download
 
-Download the latest installer for your platform from the
-[releases page](https://github.com/shuriv/fewrinth/releases).
+<p align="center">
+  <a href="https://github.com/shuriv/fewrinth/releases/latest"><img src="https://img.shields.io/badge/Download%20the%20latest%20release-f5a623?style=for-the-badge&logo=github&logoColor=white" alt="Download the latest release" /></a>
+</p>
 
-| Platform | Package               |
-| -------- | --------------------- |
-| Windows  | `.exe` installer      |
-| macOS    | `.dmg` (universal)    |
-| Linux    | `.AppImage` or `.deb` |
+| Platform       | Package               | Notes                                                     |
+| :------------- | :-------------------- | :-------------------------------------------------------- |
+| 🪟 **Windows** | `.exe` installer      | Recommended for most users.                               |
+| 🍎 **macOS**   | `.dmg` (universal)    | Works on Apple Silicon and Intel Macs.                    |
+| 🐧 **Linux**   | `.AppImage` or `.deb` | AppImage is portable; `.deb` is for Debian-based distros. |
 
 ### Installing on Linux
 
@@ -61,24 +57,34 @@ chmod +x Fewrinth_*.AppImage
 ./Fewrinth_*.AppImage
 ```
 
-## Portable Mode
+For the Debian package:
 
-Fewrinth supports a fully portable installation:
+```bash
+sudo apt install ./Fewrinth_*.deb
+```
+
+## Portable mode
+
+Fewrinth can run completely from a USB drive or any writable folder:
 
 1. Place the Fewrinth executable in a writable folder.
 2. Create an empty file named `portable.txt` next to the executable.
-3. Start Fewrinth. All data is stored in a `FewrinthData` folder beside the executable.
+3. Launch Fewrinth. Instances, settings, and logs are stored in a `FewrinthData` folder beside the executable.
 
-See the [portable mode guide](apps/docs/src/content/docs/guide/portable-mode.md) for details.
+> [!TIP]
+> Keep `portable.txt` and the `FewrinthData` folder together when you move the launcher. See the
+> [portable mode guide](apps/docs/src/content/docs/guide/portable-mode.md) for details.
 
-## Building from Source
+## Build from source
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 20 or newer
-- [pnpm](https://pnpm.io/) 9
-- [Rust](https://www.rust-lang.org/tools/install) (stable)
-- The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
+| Tool                                                             | Version       |
+| :--------------------------------------------------------------- | :------------ |
+| [Node.js](https://nodejs.org/)                                   | 20 or newer   |
+| [pnpm](https://pnpm.io/)                                         | 9             |
+| [Rust](https://www.rust-lang.org/tools/install)                  | stable        |
+| [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | your platform |
 
 ### Development
 
@@ -87,7 +93,7 @@ pnpm install
 pnpm app:dev
 ```
 
-### Production Build
+### Production build
 
 ```bash
 pnpm app:build
@@ -95,18 +101,16 @@ pnpm app:build
 
 Build artifacts are written to `target/release/bundle/`.
 
-### Documentation
-
-The documentation site lives in [`apps/docs`](apps/docs). To run it locally:
+### Documentation site
 
 ```bash
 pnpm docs:dev
 ```
 
-## Project Structure
+## Project structure
 
 | Path                | Description                              |
-| ------------------- | ---------------------------------------- |
+| :------------------ | :--------------------------------------- |
 | `apps/app`          | Tauri desktop application (Rust)         |
 | `apps/app-frontend` | Desktop launcher interface (Vue)         |
 | `apps/frontend`     | Modrinth platform web app                |
@@ -118,25 +122,56 @@ pnpm docs:dev
 
 ## Contributing
 
-Contributions are welcome. Before opening a pull request:
+Contributions of all sizes are welcome, from typo fixes to new features. Before opening a pull request:
 
 1. Read the [contributing guide](apps/docs/src/content/docs/contributing/getting-started.md).
 2. Keep changes focused and consistent with the existing code style.
 3. Run the relevant checks with `pnpm lint` and `pnpm test`.
 
-For bug reports, use the [issue templates](https://github.com/shuriv/fewrinth/issues/new/choose). Please do not report
-Fewrinth bugs to the Modrinth or Migurinth projects.
+For bug reports and feature requests, use the [issue templates](https://github.com/shuriv/fewrinth/issues/new/choose).
+Please report Fewrinth bugs to this repository, not to the Modrinth or Migurinth projects.
+
+## FAQ
+
+<details>
+<summary><strong>Does Fewrinth require a Microsoft account?</strong></summary>
+
+No. Fewrinth supports offline accounts and [Ely.by](https://ely.by) accounts, so you can play without signing in to
+Microsoft. Microsoft accounts are supported too if you want them.
+
+</details>
+
+<details>
+<summary><strong>Is Fewrinth affiliated with Modrinth?</strong></summary>
+
+No. Fewrinth is an independent fork of the open-source Modrinth App. It uses the public Modrinth API and catalog, but
+it is not affiliated with or endorsed by Modrinth or Rinth, Inc.
+
+</details>
+
+<details>
+<summary><strong>Does Fewrinth collect telemetry?</strong></summary>
+
+No. Analytics, ads, and Sentry crash reporting have been removed. Fewrinth does not send usage data to third parties.
+
+</details>
+
+<details>
+<summary><strong>Where are my instances stored?</strong></summary>
+
+In the standard application data folder for your platform. In portable mode, everything stays in the `FewrinthData`
+folder next to the executable.
+
+</details>
 
 ## Credits
 
-Fewrinth exists thanks to the work of the projects and people below.
-
-- **matthew** ([@shuriv](https://github.com/shuriv)) — creator and maintainer of Fewrinth.
-- **[Modrinth App](https://github.com/modrinth/code)** by [Rinth, Inc.](https://modrinth.com) — the open-source
-  launcher Fewrinth is built on.
-- **[Migurinth](https://github.com/MiguVT/migurinth)** by [MiguVT](https://github.com/MiguVT) — the fork Fewrinth
-  was originally derived from.
-- All upstream contributors to Theseus, the Modrinth App frontend, and the wider Modrinth codebase.
+| Project or person                                                                           | Role                                                       |
+| :------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
+| **matthew** ([@shuriv](https://github.com/shuriv))                                          | Creator and maintainer of Fewrinth                         |
+| **[Modrinth App](https://github.com/modrinth/code)** by [Rinth, Inc.](https://modrinth.com) | The open-source launcher Fewrinth is built on              |
+| **[Migurinth](https://github.com/MiguVT/migurinth)** by [MiguVT](https://github.com/MiguVT) | The fork Fewrinth was originally derived from              |
+| **Upstream contributors**                                                                   | Theseus, the Modrinth App frontend, and the wider codebase |
 
 ## License
 
@@ -145,3 +180,9 @@ specific file or package states otherwise.
 
 The Fewrinth name, logo, and other branding assets are not covered by the GPL. See [COPYING.md](COPYING.md) for
 details. Modrinth branding remains the property of Rinth, Inc. and is not included in this fork.
+
+---
+
+<p align="center">
+  <sub>Made with ❤️ by <a href="https://github.com/shuriv">matthew</a> and the Fewrinth contributors.</sub>
+</p>
