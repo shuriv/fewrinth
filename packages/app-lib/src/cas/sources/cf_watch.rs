@@ -1,11 +1,11 @@
-//! Watch a user's download folder for a file that matches an expected hash.
+//! Watch a user's download folder for files that match expected hashes.
 //!
 //! Some sources (notably CurseForge with third-party downloads disabled) cannot
-//! be fetched by the launcher. In that case the user downloads the file in a
-//! browser, and this watcher promotes it into the CAS once it appears.
+//! be fetched by the launcher. In that case the user downloads the files in a
+//! browser, and this watcher promotes them into the CAS once they appear.
 //!
 //! Matching is cheap by design: the file extension is checked, then its size is
-//! compared against the expected size, and only fully stabilised, size-matching
+//! compared against the expected sizes, and only fully stabilised, size-matching
 //! files are hashed. Files that do not match are never written to the CAS.
 use crate::cas::{CasHash, CasStore, ExpectedDigests, Sha1Hash};
 use crate::manifest::ManifestFile;
@@ -31,9 +31,6 @@ pub struct WatchRequest {
 
 impl WatchRequest {
     /// Builds a request from a manifest entry.
-    ///
-    /// Returns `Ok` even when only one hash is available; [`DownloadsWatcher::wait_for`]
-    /// refuses to run with no hash at all.
     pub fn from_manifest_file(file: &ManifestFile) -> crate::Result<Self> {
         let sha512 = file
             .sha512
@@ -52,6 +49,11 @@ impl WatchRequest {
             file_size: (file.file_size > 0).then_some(file.file_size),
         })
     }
+
+    /// True if the request carries a hash to match against.
+    fn is_matchable(&self) -> bool {
+        self.sha512.is_some() || self.sha1.is_some()
+    }
 }
 
 /// A matched download that has been copied into the CAS.
@@ -63,12 +65,21 @@ pub struct FoundDownload {
     pub path: PathBuf,
 }
 
-/// Watches one or more download folders for a matching file.
+/// A match mapped back to the request that it satisfied.
+#[derive(Debug, Clone)]
+pub struct MatchedDownload {
+    /// Index into the request slice passed to [`DownloadsWatcher::wait_for_all`].
+    pub request_index: usize,
+    /// The matched download.
+    pub found: FoundDownload,
+}
+
+/// Watches one or more download folders for matching files.
 #[derive(Debug, Clone)]
 pub struct DownloadsWatcher {
     /// Folders to watch (non-recursively).
     pub dirs: Vec<PathBuf>,
-    /// Total time to wait before giving up.
+    /// Total time to wait for a single request before giving up.
     pub overall_timeout: Duration,
     /// How long a file's size and mtime must be unchanged before hashing it.
     pub stable_for: Duration,
@@ -85,21 +96,53 @@ impl Default for DownloadsWatcher {
 }
 
 impl DownloadsWatcher {
-    /// Watches `dirs` for a matching file, copies it into the CAS, and returns it.
+    /// Watches for a single matching file, copies it into the CAS, and returns it.
     ///
-    /// Subscribes to filesystem events *before* scanning so an existing or
-    /// racing file cannot be missed. Returns `Ok(None)` on timeout or cancel.
+    /// Returns `Ok(None)` on timeout or cancel.
     pub async fn wait_for(
         &self,
         store: &CasStore,
         request: &WatchRequest,
         cancel: Option<&CancellationToken>,
     ) -> crate::Result<Option<FoundDownload>> {
-        if request.sha512.is_none() && request.sha1.is_none() {
-            return Ok(None);
+        let matches = self
+            .wait_for_all(
+                store,
+                std::slice::from_ref(request),
+                self.overall_timeout,
+                cancel,
+            )
+            .await?;
+
+        Ok(matches.into_iter().next().map(|matched| matched.found))
+    }
+
+    /// Watches for any of several matching files, copying each into the CAS.
+    ///
+    /// Returns as soon as every request has been satisfied, or when the timeout
+    /// elapses (returning whatever was matched so far). The timeout restarts
+    /// every time a file is matched, so a user downloading several files is not
+    /// cut off in the middle of a batch.
+    pub async fn wait_for_all(
+        &self,
+        store: &CasStore,
+        requests: &[WatchRequest],
+        timeout: Duration,
+        cancel: Option<&CancellationToken>,
+    ) -> crate::Result<Vec<MatchedDownload>> {
+        let mut remaining: Vec<usize> = requests
+            .iter()
+            .enumerate()
+            .filter(|(_, request)| request.is_matchable())
+            .map(|(index, _)| index)
+            .collect();
+        let mut matched: Vec<MatchedDownload> = Vec::new();
+
+        if remaining.is_empty() {
+            return Ok(matched);
         }
 
-        // Subscribe first, then scan: closes the race with a file that lands
+        // Subscribe before scanning: closes the race with a file that lands
         // between the scan and the subscription.
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
         let mut watchers = Vec::new();
@@ -128,24 +171,20 @@ impl DownloadsWatcher {
             watchers.push(watcher);
         }
 
-        // Only the watchers keep a sender now.
         drop(tx);
-        // Keep the watchers alive for the whole call.
         let _watchers = watchers;
 
         // A file may already be present.
         for dir in &self.dirs {
-            if let Some(found) =
-                scan_dir(store, dir, request, self.stable_for).await
-            {
-                return Ok(Some(found));
-            }
+            self.scan_dir(store, dir, requests, &mut remaining, &mut matched)
+                .await;
         }
 
-        let deadline = tokio::time::Instant::now() + self.overall_timeout;
+        if remaining.is_empty() {
+            return Ok(matched);
+        }
 
-        // Re-scan periodically: an event may arrive while a file is still
-        // growing, and some downloaders stop emitting events afterwards.
+        let mut deadline = tokio::time::Instant::now() + timeout;
         let mut rescan = tokio::time::interval(
             self.stable_for.max(Duration::from_millis(50)),
         );
@@ -160,38 +199,102 @@ impl DownloadsWatcher {
         loop {
             let now = tokio::time::Instant::now();
             if now >= deadline {
-                return Ok(None);
+                return Ok(matched);
             }
-            let remaining = deadline - now;
+            let remaining_time = deadline - now;
 
             let wake = tokio::select! {
                 maybe = rx.recv() => Wake::Event(maybe),
                 _ = rescan.tick() => Wake::Rescan,
-                () = tokio::time::sleep(remaining) => Wake::Stop,
+                () = tokio::time::sleep(remaining_time) => Wake::Stop,
                 () = wait_cancelled(cancel) => Wake::Stop,
             };
 
             match wake {
                 Wake::Event(Some(path)) => {
-                    if let Some(found) =
-                        try_candidate(store, &path, request, self.stable_for)
-                            .await
-                    {
-                        return Ok(Some(found));
-                    }
+                    self.try_path(
+                        store,
+                        &path,
+                        requests,
+                        &mut remaining,
+                        &mut matched,
+                    )
+                    .await;
                 }
-                Wake::Event(None) => return Ok(None),
+                Wake::Event(None) => return Ok(matched),
                 Wake::Rescan => {
                     for dir in &self.dirs {
-                        if let Some(found) =
-                            scan_dir(store, dir, request, self.stable_for).await
-                        {
-                            return Ok(Some(found));
-                        }
+                        self.scan_dir(
+                            store,
+                            dir,
+                            requests,
+                            &mut remaining,
+                            &mut matched,
+                        )
+                        .await;
                     }
                 }
-                Wake::Stop => return Ok(None),
+                Wake::Stop => return Ok(matched),
             }
+
+            if !matched.is_empty() {
+                // Reset the timeout on every catch.
+                deadline = tokio::time::Instant::now() + timeout;
+            }
+
+            if remaining.is_empty() {
+                return Ok(matched);
+            }
+        }
+    }
+
+    async fn scan_dir(
+        &self,
+        store: &CasStore,
+        dir: &Path,
+        requests: &[WatchRequest],
+        remaining: &mut Vec<usize>,
+        matched: &mut Vec<MatchedDownload>,
+    ) {
+        let Ok(mut entries) = fs::read_dir(dir).await else {
+            return;
+        };
+
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if remaining.is_empty() {
+                return;
+            }
+            self.try_path(store, &entry.path(), requests, remaining, matched)
+                .await;
+        }
+    }
+
+    async fn try_path(
+        &self,
+        store: &CasStore,
+        path: &Path,
+        requests: &[WatchRequest],
+        remaining: &mut Vec<usize>,
+        matched: &mut Vec<MatchedDownload>,
+    ) {
+        if remaining.is_empty() {
+            return;
+        }
+
+        // Try each still-pending request against this file.
+        let pending: Vec<WatchRequest> = remaining
+            .iter()
+            .map(|index| requests[*index].clone())
+            .collect();
+
+        if let Some((position, found)) =
+            match_candidate(store, path, &pending, self.stable_for).await
+        {
+            let request_index = remaining.remove(position);
+            matched.push(MatchedDownload {
+                request_index,
+                found,
+            });
         }
     }
 }
@@ -203,32 +306,13 @@ async fn wait_cancelled(cancel: Option<&CancellationToken>) {
     }
 }
 
-async fn scan_dir(
-    store: &CasStore,
-    dir: &Path,
-    request: &WatchRequest,
-    stable_for: Duration,
-) -> Option<FoundDownload> {
-    let mut entries = fs::read_dir(dir).await.ok()?;
-
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        if let Some(found) =
-            try_candidate(store, &entry.path(), request, stable_for).await
-        {
-            return Some(found);
-        }
-    }
-
-    None
-}
-
-/// Checks a single path, and ingests it into the CAS if it matches.
-async fn try_candidate(
+/// Checks a single path against the pending requests, ingesting the first match.
+async fn match_candidate(
     store: &CasStore,
     path: &Path,
-    request: &WatchRequest,
+    requests: &[WatchRequest],
     stable_for: Duration,
-) -> Option<FoundDownload> {
+) -> Option<(usize, FoundDownload)> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     if !ACCEPTED_EXTENSIONS.contains(&extension.as_str()) {
         return None;
@@ -239,10 +323,17 @@ async fn try_candidate(
         return None;
     }
 
-    // Cheap pre-filter: never hash a file whose size already rules it out.
-    if let Some(expected) = request.file_size
-        && meta.len() != expected
-    {
+    // Cheap pre-filter: keep only requests whose size matches (or is unknown).
+    let candidates: Vec<usize> = requests
+        .iter()
+        .enumerate()
+        .filter(|(_, request)| {
+            request.file_size.is_none_or(|size| size == meta.len())
+        })
+        .map(|(index, _)| index)
+        .collect();
+
+    if candidates.is_empty() {
         return None;
     }
 
@@ -251,22 +342,28 @@ async fn try_candidate(
         return None;
     }
 
-    let expected = ExpectedDigests {
-        sha512: request.sha512.as_ref(),
-        sha1: request.sha1.as_ref(),
-        file_size: request.file_size,
-    };
+    for index in candidates {
+        let request = &requests[index];
+        let expected = ExpectedDigests {
+            sha512: request.sha512.as_ref(),
+            sha1: request.sha1.as_ref(),
+            file_size: request.file_size,
+        };
 
-    // `insert_file` verifies before storing, so a non-matching file is never
-    // added to the CAS.
-    store
-        .insert_file(path, expected)
-        .await
-        .ok()
-        .map(|result| FoundDownload {
-            hash: result.hash,
-            path: path.to_path_buf(),
-        })
+        // `insert_file` verifies before storing, so a non-matching file is never
+        // added to the CAS.
+        if let Ok(result) = store.insert_file(path, expected).await {
+            return Some((
+                index,
+                FoundDownload {
+                    hash: result.hash,
+                    path: path.to_path_buf(),
+                },
+            ));
+        }
+    }
+
+    None
 }
 
 /// True if the file's size and mtime are unchanged over `stable_for`.
@@ -309,6 +406,14 @@ mod tests {
     use super::*;
     use crate::cas::hash_bytes;
 
+    fn request(payload: &[u8]) -> WatchRequest {
+        WatchRequest {
+            sha512: Some(hash_bytes(payload)),
+            sha1: None,
+            file_size: Some(payload.len() as u64),
+        }
+    }
+
     #[tokio::test]
     async fn finds_pre_existing_matching_file() {
         let downloads = tempfile::tempdir().unwrap();
@@ -325,14 +430,9 @@ mod tests {
             overall_timeout: Duration::from_secs(5),
             stable_for: Duration::from_millis(5),
         };
-        let request = WatchRequest {
-            sha512: Some(expected.clone()),
-            sha1: None,
-            file_size: Some(payload.len() as u64),
-        };
 
         let found = watcher
-            .wait_for(&store, &request, None)
+            .wait_for(&store, &request(payload), None)
             .await
             .unwrap()
             .unwrap();
@@ -352,11 +452,9 @@ mod tests {
         let payload = b"expected content";
         let expected = hash_bytes(payload);
 
-        // Wrong size, accepted extension.
         fs::write(downloads.path().join("wrong-size.jar"), b"tiny")
             .await
             .unwrap();
-        // Correct size, rejected extension.
         fs::write(downloads.path().join("partial.jar.crdownload"), payload)
             .await
             .unwrap();
@@ -366,13 +464,11 @@ mod tests {
             overall_timeout: Duration::from_millis(200),
             stable_for: Duration::from_millis(5),
         };
-        let request = WatchRequest {
-            sha512: Some(expected.clone()),
-            sha1: None,
-            file_size: Some(payload.len() as u64),
-        };
 
-        let found = watcher.wait_for(&store, &request, None).await.unwrap();
+        let found = watcher
+            .wait_for(&store, &request(payload), None)
+            .await
+            .unwrap();
         assert!(found.is_none());
         assert!(!store.contains(&expected).await);
     }
@@ -384,17 +480,11 @@ mod tests {
         let store = CasStore::new(cas_root.path());
 
         let payload = b"late arriving mod";
-        let expected = hash_bytes(payload);
 
         let watcher = DownloadsWatcher {
             dirs: vec![downloads.path().to_path_buf()],
             overall_timeout: Duration::from_secs(10),
             stable_for: Duration::from_millis(10),
-        };
-        let request = WatchRequest {
-            sha512: Some(expected.clone()),
-            sha1: None,
-            file_size: Some(payload.len() as u64),
         };
 
         let dir = downloads.path().to_path_buf();
@@ -404,12 +494,50 @@ mod tests {
         });
 
         let found = watcher
-            .wait_for(&store, &request, None)
+            .wait_for(&store, &request(payload), None)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.hash, expected);
+        assert_eq!(found.hash, hash_bytes(payload));
         writer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn wait_for_all_matches_multiple_in_any_order() {
+        let downloads = tempfile::tempdir().unwrap();
+        let cas_root = tempfile::tempdir().unwrap();
+        let store = CasStore::new(cas_root.path());
+
+        let first = b"first mod payload";
+        let second = b"second mod payload";
+
+        // Both already present, in the reverse order of the requests.
+        fs::write(downloads.path().join("b.jar"), second)
+            .await
+            .unwrap();
+        fs::write(downloads.path().join("a.jar"), first)
+            .await
+            .unwrap();
+
+        let watcher = DownloadsWatcher {
+            dirs: vec![downloads.path().to_path_buf()],
+            overall_timeout: Duration::from_secs(5),
+            stable_for: Duration::from_millis(5),
+        };
+
+        let requests = vec![request(first), request(second)];
+        let matched = watcher
+            .wait_for_all(&store, &requests, Duration::from_secs(5), None)
+            .await
+            .unwrap();
+
+        assert_eq!(matched.len(), 2);
+        let mut indices: Vec<usize> =
+            matched.iter().map(|m| m.request_index).collect();
+        indices.sort();
+        assert_eq!(indices, vec![0, 1]);
+        assert!(store.contains(&hash_bytes(first)).await);
+        assert!(store.contains(&hash_bytes(second)).await);
     }
 
     #[tokio::test]

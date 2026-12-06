@@ -18,7 +18,9 @@ pub const SHA1_HEX_LEN: usize = 40;
 pub const HASH_CHUNK_SIZE: usize = 256 * 1024;
 
 /// A validated, normalised (lowercase hex) SHA-512 digest used as a CAS key.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize,
+)]
 pub struct CasHash(String);
 
 impl CasHash {
@@ -71,7 +73,7 @@ impl AsRef<str> for CasHash {
 ///
 /// Only used to verify files whose remote source exposes a SHA-1 instead of a
 /// SHA-512 (e.g. CurseForge). Never used as a CAS key.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Sha1Hash(String);
 
 impl Sha1Hash {

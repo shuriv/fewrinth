@@ -5,16 +5,23 @@
 //! `cas: false` entries, straight into the instance), and hard-links immutable
 //! assets from the CAS. A [`FetchSemaphore`] permit is held only while a network
 //! response body is being streamed, never while waiting on the user.
+//!
+//! Files that no automatic source can deliver are collected into a single batch
+//! and handed to [`DownloadsWatcher::wait_for_all`], so the user is asked to
+//! download them once, in any order, rather than one at a time.
 pub mod cf_watch;
 
-pub use cf_watch::{DownloadsWatcher, FoundDownload, WatchRequest};
+pub use cf_watch::{
+    DownloadsWatcher, FoundDownload, MatchedDownload, WatchRequest,
+};
 
 use crate::api::pack::install_from::EnvType;
 use crate::cas::{
     CasHash, CasStore, ExpectedDigests, MaterializeMethod, Sha1Hash,
 };
 use crate::manifest::{
-    FewrinthManifest, FileSide, FileSource, ManifestFile, canonical_path_key,
+    FewrinthManifest, FileSide, FileSource, MANIFEST_FILE_NAME, ManifestFile,
+    canonical_path_key,
 };
 use crate::state::SideType;
 use crate::util::fetch::FetchSemaphore;
@@ -22,6 +29,7 @@ use futures::TryStreamExt;
 use path_util::SafeRelativeUtf8UnixPathBuf;
 use reqwest::StatusCode;
 use reqwest::redirect::Policy;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -49,7 +57,8 @@ static SOURCES_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 });
 
 /// Why a file was left alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SkipReason {
     /// The file does not apply to the requested side.
     WrongSide,
@@ -61,9 +70,24 @@ pub enum SkipReason {
     DryRun,
 }
 
+/// A file that no automatic source could deliver and that the user must download.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockedFileInfo {
+    /// Relative canonical path within the instance.
+    pub path: String,
+    /// File name (last path component).
+    pub name: String,
+    /// CurseForge file page, when the file came from CurseForge.
+    pub curseforge_url: Option<String>,
+}
+
 /// Progress emitted while applying a manifest.
 #[derive(Debug, Clone)]
 pub enum ApplyEvent {
+    /// Some files could not be fetched automatically and are waiting to be
+    /// downloaded manually; the watcher is now waiting for the whole batch.
+    WaitingForDownloads { files: Vec<BlockedFileInfo> },
     /// A file was downloaded from a network source into the CAS.
     Fetched {
         path: String,
@@ -95,6 +119,8 @@ pub struct ApplyOpts {
     pub allow_http: bool,
     /// Per-request network timeout.
     pub timeout: Duration,
+    /// How long to wait for the whole batch of manually-downloaded files.
+    pub wait_timeout: Duration,
 }
 
 impl Default for ApplyOpts {
@@ -106,12 +132,14 @@ impl Default for ApplyOpts {
             overwrite_non_cas: false,
             allow_http: false,
             timeout: Duration::from_secs(300),
+            wait_timeout: Duration::from_secs(15 * 60),
         }
     }
 }
 
 /// Summary of an [`apply_manifest`] run.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ApplyReport {
     /// Files downloaded into the CAS or written directly into the instance.
     pub fetched: usize,
@@ -147,15 +175,62 @@ pub struct FetchCtx<'a> {
 }
 
 /// Downloads a file from its sources into the CAS, trying each source in order.
-///
-/// The [`FetchSemaphore`] permit is held only while a network response body is
-/// being streamed; it is released before returning (and never held while waiting
-/// on the user).
 pub async fn resolve_and_fetch(
     file: &ManifestFile,
     ctx: &FetchCtx<'_>,
 ) -> crate::Result<FetchOutcome> {
     try_sources(file, ctx, Destination::Cas).await
+}
+
+/// Loads `fewrinth.json`, applies it to the instance, and enriches it with any
+/// SHA-512 computed during the run.
+///
+/// A manifest entry that only carried a SHA-1 (typically from CurseForge) gets
+/// its SHA-512 filled in and is saved, so the next run can skip re-downloading
+/// it.
+pub async fn sync_instance(
+    store: &CasStore,
+    instance_dir: &Path,
+    opts: &ApplyOpts,
+    semaphore: &FetchSemaphore,
+    cancel: Option<&CancellationToken>,
+    on_event: impl Fn(ApplyEvent),
+) -> crate::Result<ApplyReport> {
+    let manifest =
+        FewrinthManifest::load(instance_dir).await?.ok_or_else(|| {
+            crate::ErrorKind::ManifestError(format!(
+                "No {MANIFEST_FILE_NAME} in {}",
+                instance_dir.display()
+            ))
+        })?;
+
+    let report = apply_manifest(
+        store,
+        instance_dir,
+        &manifest,
+        opts,
+        semaphore,
+        cancel,
+        &on_event,
+    )
+    .await?;
+
+    if !opts.dry_run && !report.resolved_hashes.is_empty() {
+        let mut updated = manifest;
+        if updated.enrich_hashes(&report.resolved_hashes) > 0 {
+            updated.save(instance_dir).await?;
+        }
+    }
+
+    Ok(report)
+}
+
+enum FileOutcome {
+    Done,
+    Blocked {
+        info: BlockedFileInfo,
+        request: WatchRequest,
+    },
 }
 
 /// Applies a manifest to an instance directory.
@@ -188,6 +263,13 @@ pub async fn apply_manifest(
     };
 
     let mut report = ApplyReport::default();
+    // Files that must be downloaded manually: (manifest file, target, info, request).
+    let mut blocked: Vec<(
+        ManifestFile,
+        PathBuf,
+        BlockedFileInfo,
+        WatchRequest,
+    )> = Vec::new();
 
     for file in &manifest.files {
         let key = canonical_path_key(&file.path);
@@ -236,17 +318,96 @@ pub async fn apply_manifest(
             .await
         };
 
-        // One failing file must not abort the rest of the manifest.
-        if let Err(error) = result {
-            report.failed.push(key.clone());
-            on_event(ApplyEvent::Failed {
-                path: key,
-                error: error.to_string(),
-            });
+        match result {
+            Ok(FileOutcome::Done) => {}
+            Ok(FileOutcome::Blocked { info, request }) => {
+                blocked.push((file.clone(), target, info, request));
+            }
+            Err(error) => {
+                report.failed.push(key.clone());
+                on_event(ApplyEvent::Failed {
+                    path: key,
+                    error: error.to_string(),
+                });
+            }
         }
     }
 
+    if !blocked.is_empty() && !opts.dry_run {
+        wait_for_blocked(store, &mut report, &blocked, opts, cancel, &on_event)
+            .await;
+    }
+
     Ok(report)
+}
+
+/// Hands the whole batch of blocked files to the downloads watcher at once.
+async fn wait_for_blocked(
+    store: &CasStore,
+    report: &mut ApplyReport,
+    blocked: &[(ManifestFile, PathBuf, BlockedFileInfo, WatchRequest)],
+    opts: &ApplyOpts,
+    cancel: Option<&CancellationToken>,
+    on_event: &impl Fn(ApplyEvent),
+) {
+    on_event(ApplyEvent::WaitingForDownloads {
+        files: blocked.iter().map(|(_, _, info, _)| info.clone()).collect(),
+    });
+
+    let requests: Vec<WatchRequest> = blocked
+        .iter()
+        .map(|(_, _, _, request)| request.clone())
+        .collect();
+
+    let watcher = DownloadsWatcher::default();
+    let matched = watcher
+        .wait_for_all(store, &requests, opts.wait_timeout, cancel)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!("Downloads watcher failed: {error}");
+            Vec::new()
+        });
+
+    let mut matched_by_index: BTreeMap<usize, FoundDownload> = matched
+        .into_iter()
+        .map(|matched| (matched.request_index, matched.found))
+        .collect();
+
+    for (index, (file, target, info, _)) in blocked.iter().enumerate() {
+        let key = info.path.clone();
+
+        let Some(found) = matched_by_index.remove(&index) else {
+            report.failed.push(key.clone());
+            on_event(ApplyEvent::Failed {
+                path: key,
+                error: "file was not found in the downloads folder".to_string(),
+            });
+            continue;
+        };
+
+        report.fetched += 1;
+        report
+            .resolved_hashes
+            .insert(file.path.clone(), found.hash.clone());
+
+        match store.materialize(&found.hash, target).await {
+            Ok(MaterializeMethod::HardLink) => {
+                report.linked += 1;
+                on_event(ApplyEvent::Linked { path: key });
+            }
+            Ok(MaterializeMethod::Copy) => {
+                report.copied += 1;
+                on_event(ApplyEvent::Copied { path: key });
+            }
+            Err(error) => {
+                report.failed.push(key.clone());
+                on_event(ApplyEvent::Failed {
+                    path: key,
+                    error: error.to_string(),
+                });
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -259,7 +420,7 @@ async fn apply_cas_file(
     store: &CasStore,
     report: &mut ApplyReport,
     on_event: &impl Fn(ApplyEvent),
-) -> crate::Result<()> {
+) -> crate::Result<FileOutcome> {
     let known_hash = present_hash(&file.sha512)
         .map(CasHash::from_hex)
         .transpose()?;
@@ -274,7 +435,7 @@ async fn apply_cas_file(
                 path: key.to_string(),
                 reason: SkipReason::AlreadyMaterialized,
             });
-            return Ok(());
+            return Ok(FileOutcome::Done);
         }
 
         if opts.dry_run {
@@ -283,7 +444,7 @@ async fn apply_cas_file(
                 path: key.to_string(),
                 reason: SkipReason::DryRun,
             });
-            return Ok(());
+            return Ok(FileOutcome::Done);
         }
 
         // Already in the CAS from a previous run: just link it, no network.
@@ -293,7 +454,7 @@ async fn apply_cas_file(
                 file, key, target, &hash, store, report, on_event,
             )
             .await?;
-            return Ok(());
+            return Ok(FileOutcome::Done);
         }
     } else if opts.dry_run {
         report.skipped += 1;
@@ -301,7 +462,7 @@ async fn apply_cas_file(
             path: key.to_string(),
             reason: SkipReason::DryRun,
         });
-        return Ok(());
+        return Ok(FileOutcome::Done);
     }
 
     match resolve_and_fetch(file, ctx).await? {
@@ -316,42 +477,17 @@ async fn apply_cas_file(
                 file, key, target, &hash, store, report, on_event,
             )
             .await?;
+            Ok(FileOutcome::Done)
         }
-        FetchOutcome::Blocked => {
-            // No automatic source could deliver the file; wait for the user to
-            // download it. No semaphore permit is held here.
-            let request = WatchRequest::from_manifest_file(file)?;
-            let watcher = DownloadsWatcher::default();
-
-            match watcher.wait_for(store, &request, ctx.cancel).await? {
-                Some(found) => {
-                    report.fetched += 1;
-                    report
-                        .resolved_hashes
-                        .insert(file.path.clone(), found.hash.clone());
-                    materialize_and_record(
-                        file,
-                        key,
-                        target,
-                        &found.hash,
-                        store,
-                        report,
-                        on_event,
-                    )
-                    .await?;
-                }
-                None => {
-                    report.failed.push(key.to_string());
-                    on_event(ApplyEvent::Failed {
-                        path: key.to_string(),
-                        error: "no source could download the file, and it was not found in the downloads folder".to_string(),
-                    });
-                }
-            }
-        }
+        FetchOutcome::Blocked => Ok(FileOutcome::Blocked {
+            info: BlockedFileInfo {
+                path: key.to_string(),
+                name: key.rsplit('/').next().unwrap_or(key).to_string(),
+                curseforge_url: curseforge_url(file),
+            },
+            request: WatchRequest::from_manifest_file(file)?,
+        }),
     }
-
-    Ok(())
 }
 
 async fn materialize_and_record(
@@ -394,14 +530,14 @@ async fn apply_non_cas_file(
     opts: &ApplyOpts,
     report: &mut ApplyReport,
     on_event: &impl Fn(ApplyEvent),
-) -> crate::Result<()> {
+) -> crate::Result<FileOutcome> {
     if target.exists() && !opts.overwrite_non_cas {
         report.skipped += 1;
         on_event(ApplyEvent::Skipped {
             path: key.to_string(),
             reason: SkipReason::NonCasPresent,
         });
-        return Ok(());
+        return Ok(FileOutcome::Done);
     }
 
     if opts.dry_run {
@@ -410,7 +546,7 @@ async fn apply_non_cas_file(
             path: key.to_string(),
             reason: SkipReason::DryRun,
         });
-        return Ok(());
+        return Ok(FileOutcome::Done);
     }
 
     match try_sources(file, ctx, Destination::Path(target)).await? {
@@ -434,7 +570,7 @@ async fn apply_non_cas_file(
         }
     }
 
-    Ok(())
+    Ok(FileOutcome::Done)
 }
 
 enum Destination<'a> {
@@ -520,6 +656,19 @@ fn source_download_url(source: &FileSource) -> SourceUrl {
     }
 }
 
+fn curseforge_url(file: &ManifestFile) -> Option<String> {
+    file.sources.iter().find_map(|source| match source {
+        FileSource::Curseforge {
+            project_id,
+            file_id,
+            ..
+        } => Some(format!(
+            "https://www.curseforge.com/projects/{project_id}/files/{file_id}"
+        )),
+        _ => None,
+    })
+}
+
 enum DownloadError {
     /// The source refused to serve the file (403/404/410); try another source.
     Blocked,
@@ -527,9 +676,7 @@ enum DownloadError {
     Failed(crate::Error),
 }
 
-/// Opens a validated response, holding a fetch permit while the caller streams
-/// the body. The permit is released as soon as this function returns, so callers
-/// must consume the body immediately (they do, in the same expression).
+/// Opens a validated response, rejecting redirects to private hosts.
 async fn send_response(
     ctx: &FetchCtx<'_>,
     url: &str,
@@ -649,7 +796,6 @@ async fn download_into_path(
         )
     })?;
 
-    // The rename consumed the temporary file; the guard's removal is a no-op.
     drop(guard);
 
     Ok(hash)
@@ -839,8 +985,9 @@ fn ensure_within_instance(
 mod tests {
     use super::*;
     use crate::cas::{CasStore, hash_bytes};
-    use crate::manifest::MANIFEST_FORMAT_VERSION;
-    use crate::manifest::{FewrinthManifest, SharedFolders};
+    use crate::manifest::{
+        FewrinthManifest, MANIFEST_FORMAT_VERSION, SharedFolders,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::Semaphore;
 
@@ -903,7 +1050,6 @@ mod tests {
         assert!(validate_url("https://127.0.0.1/x", false).is_err());
         assert!(validate_url("https://localhost/x", false).is_err());
         assert!(validate_url("https://[::1]/x", false).is_err());
-        // The test escape hatch permits http and loopback.
         assert!(validate_url("http://127.0.0.1:1234/x", true).is_ok());
     }
 
@@ -921,6 +1067,23 @@ mod tests {
             BTreeMap::from([(EnvType::Client, SideType::Unsupported)]);
         assert!(!side_allows(&server_only, FileSide::Client));
         assert!(side_allows(&server_only, FileSide::Server));
+    }
+
+    #[test]
+    fn curseforge_page_url() {
+        let mut file = url_file("mods/x.jar", "https://example.com/x".into());
+        assert!(curseforge_url(&file).is_none());
+
+        file.sources = vec![FileSource::Curseforge {
+            project_id: 1234,
+            file_id: 5678,
+            url: None,
+            filename: None,
+        }];
+        assert_eq!(
+            curseforge_url(&file).as_deref(),
+            Some("https://www.curseforge.com/projects/1234/files/5678")
+        );
     }
 
     #[tokio::test]
@@ -1079,7 +1242,6 @@ mod tests {
         let target = instance.path().join("options.txt");
         assert_eq!(fs::read(&target).await.unwrap(), payload);
 
-        // A second run must leave the user's file alone.
         let report = apply_manifest(
             &store,
             instance.path(),

@@ -1,5 +1,6 @@
 //! API for interacting with Theseus
 pub mod cache;
+pub mod fewrinth;
 pub mod friends;
 pub mod handler;
 pub mod health;

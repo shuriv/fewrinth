@@ -264,6 +264,31 @@ impl FewrinthManifest {
         }
     }
 
+    /// Fills in a missing `sha512` for each file from already-resolved hashes.
+    ///
+    /// Returns how many entries were changed. Used after a run that computed a
+    /// SHA-512 for a file that only carried a SHA-1 (typically CurseForge), so
+    /// the next run does not re-download it.
+    pub fn enrich_hashes(
+        &mut self,
+        resolved: &BTreeMap<SafeRelativeUtf8UnixPathBuf, CasHash>,
+    ) -> usize {
+        let mut changed = 0;
+
+        for file in &mut self.files {
+            if option_is_present(&file.sha512) {
+                continue;
+            }
+
+            if let Some(hash) = resolved.get(&file.path) {
+                file.sha512 = Some(hash.as_str().to_string());
+                changed += 1;
+            }
+        }
+
+        changed
+    }
+
     /// Reads and validates `fewrinth.json` from an instance directory.
     ///
     /// Returns `Ok(None)` when the file does not exist.

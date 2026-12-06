@@ -6,6 +6,7 @@
 //! different volume (or the filesystem refuses hard links) the object is copied
 //! instead. Mutable state such as worlds, configs and options is never routed
 //! through the CAS.
+pub mod gc;
 mod hash;
 pub mod sources;
 
