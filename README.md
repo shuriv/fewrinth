@@ -23,10 +23,6 @@
 
 ## Why Fewrinth?
 
-Fewrinth keeps the power of the Modrinth ecosystem — including the v0.24.0 Surface System UI, instance sandboxing,
-screenshots, options syncing, and full catalog integration — while removing tracking, ads, and unnecessary accounts,
-and adding local snapshots, health checks, Ely.by & offline auth, and a content-addressed manifest store (`fewrinth.json`).
-
 | Privacy and focus                                                                                                                                                                                                  | Power and convenience                                                                                                                                                                                                                                 |
 | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <img src=".github/assets/Fewrinth/icons/telemetry.svg" width="18" height="18" alt="" align="absmiddle" /> **No telemetry**<br>No PostHog, no Sentry, no installation IDs, no Discord RPC, no Intercom scripts.       | <img src=".github/assets/Fewrinth/icons/snapshots.svg" width="18" height="18" alt="" align="absmiddle" /> **Instance snapshots**<br>Save a full atomic ZIP snapshot before updates or repairs, export/import, prune, and restore with a safety copy.  |
