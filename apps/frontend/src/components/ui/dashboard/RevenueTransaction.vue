@@ -35,7 +35,7 @@
 							>{{ formatTransactionStatus(transaction.status) }} <BulletDivider
 						/></span>
 					</template>
-					{{ dayjs(transaction.created).format('MMM DD YYYY') }}
+					{{ formatDate(transaction.created) }}
 					<template v-if="transaction.type === 'withdrawal' && transaction.fee">
 						<BulletDivider /> Fee {{ formatMoney(transaction.fee) }}
 					</template>
@@ -48,12 +48,16 @@
 					>{{ isIncome ? '' : '-' }}{{ formatMoney(transaction.amount) }}</span
 				>
 				<template v-if="transaction.type === 'withdrawal' && transaction.status === 'in-transit'">
-					<Tooltip theme="dismissable-prompt" :triggers="['hover', 'focus']" no-auto-focus>
+					<Tooltip theme="dismissable-prompt" class="inline-flex shrink-0">
 						<span class="my-auto align-middle"
-							><ButtonStyled circular type="outlined" size="small">
-								<button class="align-middle" @click="cancelPayout">
-									<XIcon />
-								</button> </ButtonStyled
+							><IconButton
+								type="outlined"
+								size="xs"
+								label="Button"
+								class="!size-6 align-middle"
+								@click="cancelPayout"
+							>
+								<XIcon /> </IconButton
 						></span>
 						<template #popper>
 							<div class="font-semibold text-contrast">Cancel transaction</div>
@@ -66,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiErrorMessage, type Labrinth } from '@modrinth/api-client'
 import {
 	ArrowDownIcon,
 	ArrowUpIcon,
@@ -76,43 +81,20 @@ import {
 } from '@modrinth/assets'
 import {
 	BulletDivider,
-	ButtonStyled,
 	getCurrencyIcon,
+	IconButton,
 	injectNotificationManager,
+	Tooltip,
+	useFormatDateTime,
+	useFormatMoney,
 	useVIntl,
 } from '@modrinth/ui'
-import { capitalizeString, formatMoney } from '@modrinth/utils'
-import dayjs from 'dayjs'
-import { Tooltip } from 'floating-vue'
+import { capitalizeString } from '@modrinth/utils'
 
-import { useGeneratedState } from '~/composables/generated'
+import { tremendousIdMap } from '~/generated/state.json'
 import { findRail } from '~/utils/muralpay-rails'
 
-type PayoutStatus = 'in-transit' | 'cancelling' | 'cancelled' | 'success' | 'failed'
-type PayoutMethodType = 'paypal' | 'venmo' | 'tremendous' | 'muralpay'
-type PayoutSource = 'creator_rewards' | 'affilites'
-
-type WithdrawalTransaction = {
-	type: 'withdrawal'
-	id: string
-	status: PayoutStatus
-	created: string
-	amount: number
-	fee?: number | null
-	method_type?: PayoutMethodType | null
-	method?: string
-	method_id?: string
-	method_address?: string | null
-}
-
-type PayoutAvailableTransaction = {
-	type: 'payout_available'
-	created: string
-	payout_source: PayoutSource
-	amount: number
-}
-
-type Transaction = WithdrawalTransaction | PayoutAvailableTransaction
+type Transaction = Labrinth.Payout.v3.TransactionItem
 
 const props = defineProps<{
 	transaction: Transaction
@@ -123,7 +105,6 @@ const emit = defineEmits<{
 }>()
 
 const { addNotification } = injectNotificationManager()
-const generatedState = useGeneratedState()
 
 const isIncome = computed(() => props.transaction.type === 'payout_available')
 
@@ -133,7 +114,7 @@ const methodIconUrl = computed(() => {
 	const methodId = props.transaction.method_id
 
 	if (method === 'tremendous' && methodId) {
-		const methodInfo = generatedState.value.tremendousIdMap?.[methodId]
+		const methodInfo = tremendousIdMap?.[methodId]
 		if (methodInfo?.name?.toLowerCase()?.includes('paypal')) return null
 		return methodInfo?.image_url ?? null
 	}
@@ -150,7 +131,7 @@ const methodIconComponent = computed(() => {
 		case 'tremendous': {
 			const methodId = props.transaction.method_id
 			if (methodId) {
-				const info = generatedState.value.tremendousIdMap?.[methodId]
+				const info = tremendousIdMap?.[methodId]
 				if (info?.name?.toLowerCase()?.includes('paypal')) {
 					return PayPalColorIcon
 				}
@@ -188,6 +169,8 @@ function formatTransactionStatus(status: string): string {
 }
 
 const { formatMessage } = useVIntl()
+const formatMoney = useFormatMoney()
+const formatDate = useFormatDateTime({ dateStyle: 'medium' })
 
 function formatMethodName(method: string | undefined, method_id: string | undefined): string {
 	if (!method) return 'Unknown'
@@ -198,7 +181,7 @@ function formatMethodName(method: string | undefined, method_id: string | undefi
 			return 'Venmo'
 		case 'tremendous':
 			if (method_id) {
-				const info = generatedState.value.tremendousIdMap?.[method_id]
+				const info = tremendousIdMap?.[method_id]
 				if (info) return `${info.name}`
 			}
 			return 'Tremendous'
@@ -238,7 +221,7 @@ async function cancelPayout(): Promise<void> {
 	} catch (err: any) {
 		addNotification({
 			title: 'Failed to cancel transaction',
-			text: err.data ? err.data.description : err,
+			text: getApiErrorMessage(err),
 			type: 'error',
 		})
 	}

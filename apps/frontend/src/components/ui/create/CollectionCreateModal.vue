@@ -1,6 +1,11 @@
 <template>
 	<NewModal ref="modal" :header="formatMessage(messages.title)">
 		<div class="min-w-md flex max-w-md flex-col gap-3">
+			<RestrictedActionAlert
+				v-model="isRestricted"
+				scope="COLLECTION_CREATE"
+				@navigate="modal.hide()"
+			/>
 			<CreateLimitAlert v-model="hasHitLimit" type="collection" />
 			<div class="flex flex-col gap-2">
 				<label for="name">
@@ -9,11 +14,10 @@
 						<span class="text-brand-red">*</span>
 					</span>
 				</label>
-				<input
+				<Input
 					id="name"
 					v-model="name"
-					type="text"
-					maxlength="64"
+					:maxlength="64"
 					:placeholder="formatMessage(messages.namePlaceholder)"
 					autocomplete="off"
 					:disabled="hasHitLimit"
@@ -26,47 +30,51 @@
 					}}</span>
 					<span>{{ formatMessage(messages.summaryDescription) }}</span>
 				</label>
-				<div class="textarea-wrapper">
-					<textarea
-						id="additional-information"
-						v-model="description"
-						maxlength="256"
-						:placeholder="formatMessage(messages.summaryPlaceholder)"
-						:disabled="hasHitLimit"
-					/>
-				</div>
+				<Textarea
+					id="additional-information"
+					v-model="description"
+					:maxlength="256"
+					:placeholder="formatMessage(messages.summaryPlaceholder)"
+					:disabled="hasHitLimit"
+				/>
 			</div>
 			<p class="m-0">
 				{{ formatMessage(messages.collectionInfo, { count: projectIds.length }) }}
 			</p>
 			<div class="flex justify-end gap-2">
-				<ButtonStyled class="w-24">
-					<button @click="modal.hide()">
-						<XIcon aria-hidden="true" />
-						{{ formatMessage(messages.cancel) }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled color="brand" class="w-36">
-					<button :disabled="hasHitLimit" @click="create">
-						<PlusIcon aria-hidden="true" />
-						{{ formatMessage(messages.createCollection) }}
-					</button>
-				</ButtonStyled>
+				<Button type="outlined" @click="modal.hide()">
+					<XIcon aria-hidden="true" />
+					{{ formatMessage(commonMessages.cancelButton) }}
+				</Button>
+				<Button
+					type="colored"
+					color="brand"
+					:disabled="hasHitLimit || isRestricted"
+					@click="create"
+				>
+					<PlusIcon aria-hidden="true" />
+					{{ formatMessage(messages.createCollection) }}
+				</Button>
 			</div>
 		</div>
 	</NewModal>
 </template>
 <script setup>
+import { getApiErrorMessage } from '@modrinth/api-client'
 import { PlusIcon, XIcon } from '@modrinth/assets'
 import {
-	ButtonStyled,
+	Button,
+	commonMessages,
 	defineMessages,
 	injectNotificationManager,
+	Input,
 	NewModal,
+	Textarea,
 	useVIntl,
 } from '@modrinth/ui'
 
 import CreateLimitAlert from './CreateLimitAlert.vue'
+import RestrictedActionAlert from './RestrictedActionAlert.vue'
 
 const { addNotification } = injectNotificationManager()
 const { formatMessage } = useVIntl()
@@ -102,23 +110,16 @@ const messages = defineMessages({
 		defaultMessage:
 			'Your new collection will be created as a public collection with {count, plural, =0 {no projects} one {# project} other {# projects}}.',
 	},
-	cancel: {
-		id: 'create.collection.cancel',
-		defaultMessage: 'Cancel',
-	},
 	createCollection: {
 		id: 'create.collection.create-collection',
 		defaultMessage: 'Create collection',
-	},
-	errorTitle: {
-		id: 'create.collection.error-title',
-		defaultMessage: 'An error occurred',
 	},
 })
 
 const name = ref('')
 const description = ref('')
 const hasHitLimit = ref(false)
+const isRestricted = ref(false)
 
 const modal = ref()
 
@@ -150,8 +151,8 @@ async function create() {
 		await router.push(`/collection/${result.id}`)
 	} catch (err) {
 		addNotification({
-			title: formatMessage(messages.errorTitle),
-			text: err?.data?.description || err?.message || err,
+			title: formatMessage(commonMessages.errorNotificationTitle),
+			text: getApiErrorMessage(err),
 			type: 'error',
 		})
 	}
@@ -177,10 +178,6 @@ defineExpose({
 
 	.text-input-wrapper {
 		width: 100%;
-	}
-
-	textarea {
-		min-height: 5rem;
 	}
 
 	.input-group {

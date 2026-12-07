@@ -42,7 +42,9 @@ use url::Url;
 /// HTTP client used for downloads, with a redirect policy that refuses to follow
 /// redirects into private or loopback addresses.
 static SOURCES_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    crate::install_crypto_provider();
     reqwest::Client::builder()
+        .user_agent(crate::launcher_user_agent())
         .redirect(Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 return attempt.stop();
@@ -284,7 +286,8 @@ pub async fn apply_manifest(
         }
 
         let target = instance_dir.join(&key);
-        if let Err(error) = ensure_within_instance(instance_dir, &target) {
+        if let Err(error) = ensure_within_instance(instance_dir, &target).await
+        {
             report.failed.push(key.clone());
             on_event(ApplyEvent::Failed {
                 path: key,
@@ -447,8 +450,10 @@ async fn apply_cas_file(
             return Ok(FileOutcome::Done);
         }
 
-        // Already in the CAS from a previous run: just link it, no network.
-        if store.contains(hash).await {
+        // Already in the CAS from a previous run: verify if requested, then link.
+        if store.contains(hash).await
+            && (!opts.verify || store.verify(hash).await.unwrap_or(false))
+        {
             let hash = hash.clone();
             materialize_and_record(
                 file, key, target, &hash, store, report, on_event,
@@ -832,7 +837,7 @@ impl Drop for TempFileGuard {
 }
 
 fn cancelled_error() -> crate::Error {
-    crate::ErrorKind::OtherError("download cancelled".to_string()).into()
+    crate::ErrorKind::CasError("download cancelled".to_string()).into()
 }
 
 /// Returns a trimmed, non-empty hash string, if present.
@@ -938,11 +943,12 @@ fn url_host_is_private(url: &Url) -> bool {
 }
 
 /// Refuses to write through a symlink that resolves outside the instance.
-fn ensure_within_instance(
+async fn ensure_within_instance(
     instance_dir: &Path,
     target: &Path,
 ) -> crate::Result<()> {
-    let root = std::fs::canonicalize(instance_dir)
+    let root = fs::canonicalize(instance_dir)
+        .await
         .unwrap_or_else(|_| instance_dir.to_path_buf());
 
     let Ok(relative) = target.strip_prefix(instance_dir) else {
@@ -957,11 +963,11 @@ fn ensure_within_instance(
     for component in relative.components() {
         current.push(component);
 
-        if let Ok(meta) = std::fs::symlink_metadata(&current)
+        if let Ok(meta) = fs::symlink_metadata(&current).await
             && meta.file_type().is_symlink()
         {
             let resolved =
-                std::fs::canonicalize(&current).map_err(|error| {
+                fs::canonicalize(&current).await.map_err(|error| {
                     crate::ErrorKind::FSError(format!(
                         "Failed to resolve {}: {error}",
                         current.display()

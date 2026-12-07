@@ -1,3 +1,6 @@
+import type { Labrinth } from '@modrinth/api-client'
+
+import { compareByIndex } from './utils'
 // noinspection JSUnusedGlobalSymbols
 
 export const isApproved = (project) => {
@@ -28,6 +31,10 @@ export const isDraft = (project) => {
 	return project && DRAFT_PROJECT_STATUSES.includes(project.status)
 }
 
+export const showDownloadCount = (project) => {
+	return project && !['draft', 'processing', 'rejected'].includes(project.status)
+}
+
 export const APPROVED_PROJECT_STATUSES = ['approved', 'archived', 'unlisted', 'private']
 export const LISTED_PROJECT_STATUSES = ['approved', 'archived']
 export const UNLISTED_PROJECT_STATUSES = ['unlisted', 'withheld']
@@ -50,11 +57,18 @@ export type DisplayProjectType =
 	| 'resourcepack'
 	| 'modpack'
 	| 'shader'
+	| 'server'
+	| 'project'
 
 export type PlatformTag = {
 	icon: string
 	name: string
 	supported_project_types: DisplayProjectType[]
+}
+
+export type VersionDisplayGroup = {
+	label: string
+	versions: string[]
 }
 
 export function getVersionsToDisplay(project, allGameVersions: GameVersionTag[]) {
@@ -65,8 +79,16 @@ export function formatVersionsForDisplay(
 	gameVersions: string[],
 	allGameVersions: GameVersionTag[],
 ) {
+	return getVersionGroupsForDisplay(gameVersions, allGameVersions).map((group) => group.label)
+}
+
+export function getVersionGroupsForDisplay(
+	gameVersions: string[],
+	allGameVersions: GameVersionTag[],
+): VersionDisplayGroup[] {
 	const inputVersions = gameVersions.slice()
 	const allVersions = allGameVersions.slice()
+	const versionTags = new Map(allVersions.map((version) => [version.version, version]))
 
 	const allSnapshots = allVersions.filter((version) => version.version_type === 'snapshot')
 	const allReleases = allVersions.filter((version) => version.version_type === 'release')
@@ -82,20 +104,20 @@ export function formatVersionsForDisplay(
 		inputVersions.sort((a, b) => indices[a] - indices[b])
 	}
 
-	const releaseVersions = inputVersions.filter((projVer) =>
-		allReleases.some((gameVer) => gameVer.version === projVer),
+	const releaseVersions = inputVersions.filter(
+		(projVer) => versionTags.get(projVer)?.version_type === 'release',
 	)
 
-	const dateString = allReleases.find((version) => version.version === releaseVersions[0])?.date
+	const dateString = versionTags.get(releaseVersions[0])?.date
 
 	const latestReleaseVersionDate = dateString ? Date.parse(dateString) : 0
-	const latestSnapshot = inputVersions.find((projVer) =>
-		allSnapshots.some(
-			(gameVer) =>
-				gameVer.version === projVer &&
-				(!latestReleaseVersionDate || latestReleaseVersionDate < Date.parse(gameVer.date)),
-		),
-	)
+	const latestSnapshot = inputVersions.find((projVer) => {
+		const gameVer = versionTags.get(projVer)
+		return (
+			gameVer?.version_type === 'snapshot' &&
+			(!latestReleaseVersionDate || latestReleaseVersionDate < Date.parse(gameVer.date))
+		)
+	})
 
 	const allReleasesGrouped = groupVersions(
 		allReleases.map((release) => release.version),
@@ -103,42 +125,53 @@ export function formatVersionsForDisplay(
 	)
 	const projectVersionsGrouped = groupVersions(releaseVersions, true)
 
-	const releaseVersionsAsRanges = projectVersionsGrouped.map(({ major, minor }) => {
-		if (minor.length === 1) {
-			return formatMinecraftMinorVersion(major, minor[0])
-		}
+	const releaseVersionsAsRanges: VersionDisplayGroup[] = projectVersionsGrouped.map(
+		({ major, minor }) => {
+			const versions = minor.map((minorVersion) => formatMinecraftMinorVersion(major, minorVersion))
 
-		const range = allReleasesGrouped.find((x) => x.major === major)
+			if (minor.length === 1) {
+				return { label: versions[0], versions }
+			}
 
-		if (range?.minor.every((value, index) => value === minor[index])) {
-			return `${major}.x`
-		}
+			const range = allReleasesGrouped.find((x) => x.major === major)
 
-		return `${formatMinecraftMinorVersion(major, minor[0])}–${formatMinecraftMinorVersion(major, minor[minor.length - 1])}`
-	})
+			if (range?.minor.every((value, index) => value === minor[index])) {
+				return { label: `${major}.x`, versions }
+			}
+
+			return {
+				label: `${formatMinecraftMinorVersion(major, minor[0])}–${formatMinecraftMinorVersion(major, minor[minor.length - 1])}`,
+				versions,
+			}
+		},
+	)
 
 	const legacyVersionsAsRanges = groupConsecutiveIndices(
-		inputVersions.filter((projVer) => allLegacy.some((gameVer) => gameVer.version === projVer)),
+		inputVersions.filter((projVer) => {
+			const gameVer = versionTags.get(projVer)
+			return gameVer && gameVer.version_type !== 'snapshot' && gameVer.version_type !== 'release'
+		}),
 		allLegacy,
 	)
 
-	let output = [...legacyVersionsAsRanges]
+	let output: VersionDisplayGroup[] = [...legacyVersionsAsRanges]
 
 	// show all snapshots if there's no release versions
 	if (releaseVersionsAsRanges.length === 0) {
-		const snapshotVersionsAsRanges = groupConsecutiveIndices(
-			inputVersions.filter((projVer) =>
-				allSnapshots.some((gameVer) => gameVer.version === projVer),
-			),
-			allSnapshots,
+		const snapshotVersions = inputVersions.filter(
+			(projVer) => versionTags.get(projVer)?.version_type === 'snapshot',
 		)
+		const snapshotVersionsAsRanges =
+			snapshotVersions.length > 3
+				? groupConsecutiveIndices(snapshotVersions, allSnapshots)
+				: snapshotVersions.map((version) => ({ label: version, versions: [version] }))
 		output = [...snapshotVersionsAsRanges, ...output]
 	} else {
 		output = [...releaseVersionsAsRanges, ...output]
 	}
 
-	if (latestSnapshot && !output.includes(latestSnapshot)) {
-		output = [latestSnapshot, ...output]
+	if (releaseVersionsAsRanges.length > 0 && latestSnapshot) {
+		output = [{ label: latestSnapshot, versions: [latestSnapshot] }, ...output]
 	}
 	return output
 }
@@ -178,7 +211,10 @@ function groupVersions(versions: string[], consecutive = false) {
 		.reverse()
 }
 
-function groupConsecutiveIndices(versions: string[], referenceList: GameVersionTag[]) {
+function groupConsecutiveIndices(
+	versions: string[],
+	referenceList: GameVersionTag[],
+): VersionDisplayGroup[] {
 	if (!versions || versions.length === 0) {
 		return []
 	}
@@ -192,20 +228,22 @@ function groupConsecutiveIndices(versions: string[], referenceList: GameVersionT
 		.slice()
 		.sort((a, b) => referenceMap.get(a) - referenceMap.get(b))
 
-	const ranges: string[] = []
-	let start = sortedList[0]
-	let previous = sortedList[0]
+	const ranges: VersionDisplayGroup[] = []
+	let rangeStartIndex = 0
 
-	for (let i = 1; i < sortedList.length; i++) {
-		const current = sortedList[i]
-		if (referenceMap.get(current) !== referenceMap.get(previous) + 1) {
-			ranges.push(validateRange(`${previous}–${start}`))
-			start = current
+	for (let i = 1; i <= sortedList.length; i++) {
+		if (
+			i === sortedList.length ||
+			referenceMap.get(sortedList[i]) !== referenceMap.get(sortedList[i - 1]) + 1
+		) {
+			const members = sortedList.slice(rangeStartIndex, i)
+			ranges.push({
+				label: validateRange(`${members[members.length - 1]}–${members[0]}`),
+				versions: members,
+			})
+			rangeStartIndex = i
 		}
-		previous = current
 	}
-
-	ranges.push(validateRange(`${previous}–${start}`))
 
 	return ranges
 }
@@ -232,4 +270,30 @@ function validateRange(range: string): string {
 
 function formatMinecraftMinorVersion(major: string, minor: number): string {
 	return minor === 0 ? major : `${major}.${minor}`
+}
+
+export const PROJECT_TYPE_PRECEDENCE = [
+	'server',
+	'modpack',
+	'datapack',
+	'plugin',
+	'shader',
+	'resourcepack',
+	'mod',
+	'project',
+] as const
+
+export function getPrimaryProjectType(project: Labrinth.Projects.v3.Project): DisplayProjectType {
+	if (project.minecraft_server != null) {
+		return 'server'
+	} else {
+		const sorted = project.project_types
+			.slice()
+			.sort((a, b) => compareByIndex(PROJECT_TYPE_PRECEDENCE, a, b))
+		if (sorted.length > 0) {
+			return sorted[0]
+		} else {
+			return 'project'
+		}
+	}
 }

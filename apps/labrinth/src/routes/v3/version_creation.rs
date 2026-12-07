@@ -1,15 +1,17 @@
 use super::project_creation::{CreateError, UploadedFile};
+use crate::auth::UserWithScopes;
 use crate::auth::get_user_from_headers;
-use crate::database::models::loader_fields::{
-    LoaderField, LoaderFieldEnumValue, VersionField,
-};
+use crate::database::PgPool;
+use crate::database::PgTransaction;
 use crate::database::models::notification_item::NotificationBuilder;
 use crate::database::models::version_item::{
     DependencyBuilder, VersionBuilder, VersionFileBuilder,
 };
 use crate::database::models::{self, DBOrganization, image_item};
-use crate::database::redis::RedisPool;
+use crate::env::ENV;
 use crate::file_hosting::{FileHost, FileHostPublicity};
+use crate::models::exp;
+use crate::models::exp::component::ComponentEdit;
 use crate::models::ids::{ImageId, ProjectId, VersionId};
 use crate::models::images::{Image, ImageContext};
 use crate::models::notifications::NotificationBody;
@@ -19,26 +21,31 @@ use crate::models::projects::{
     Dependency, FileType, Loader, Version, VersionFile, VersionStatus,
     VersionType,
 };
-use crate::models::projects::{DependencyType, ProjectStatus, skip_nulls};
+use crate::models::projects::{DependencyType, skip_nulls};
 use crate::models::teams::ProjectPermissions;
-use crate::queue::moderation::AutomatedModerationQueue;
+use crate::models::v3::user_limits::UserLimits;
 use crate::queue::session::AuthQueue;
+use crate::routes::v3::projects::mutation::ProjectMutations;
+use crate::search::SearchState;
+use crate::util::MinecraftMeta;
+use crate::util::kafka::KafkaClientState;
 use crate::util::routes::read_from_field;
 use crate::util::validate::validation_errors_to_string;
 use crate::validate::{ValidationResult, validate_file};
 use actix_multipart::{Field, Multipart};
 use actix_web::web::Data;
-use actix_web::{HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, post, web};
+use anyhow::Context as _;
 use chrono::Utc;
 use futures::stream::StreamExt;
 use hex::ToHex;
 use itertools::Itertools;
+use minecraft_meta_model::model::MinecraftVersionName;
 use serde::{Deserialize, Serialize};
 use sha1::Digest;
-use sqlx::postgres::PgPool;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashMap;
 use validator::Validate;
+use xredis::RedisPool;
 
 fn default_requested_status() -> VersionStatus {
     VersionStatus::Listed
@@ -52,7 +59,7 @@ pub struct InitialVersionData {
     pub file_parts: Vec<String>,
     #[validate(
         length(min = 1, max = 32),
-        regex(path = *crate::util::validate::RE_URL_SAFE)
+        regex(path = *crate::util::validate::RE_URL_SAFE_RELAXED)
     )]
     pub version_number: String,
     #[validate(
@@ -86,8 +93,11 @@ pub struct InitialVersionData {
     // The ordering relative to other versions
     pub ordering: Option<i32>,
 
+    #[serde(default)]
+    pub minecraft_mod: Option<crate::models::exp::minecraft::ModVersion>,
+
     // Flattened loader fields
-    // All other fields are loader-specific VersionFields
+    // All other fields are Minecraft compatibility fields
     // These are flattened during serialization
     #[serde(deserialize_with = "skip_nulls")]
     #[serde(flatten)]
@@ -101,75 +111,153 @@ struct InitialFileData {
 }
 
 // under `/api/v1/version`
+/// Create a version on an existing project.
+#[utoipa::path(
+	tag = "versions",
+	post,
+	request_body(
+		content(("multipart/form-data")),
+		description = "Multipart payload containing `data` and uploaded files"
+	),
+	responses(
+		(status = 200, description = "Expected response to a valid request", body = Version),
+		(status = 400, description = "Request was invalid, see given error"),
+		(
+			status = 401,
+			description = "Incorrect token scopes or no authorization to access the requested item(s)"
+		)
+	),
+	security(("bearer_auth" = ["VERSION_CREATE"]))
+)]
+#[post("/version")]
+pub async fn version_create_route(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    req: HttpRequest,
+    payload: Multipart,
+    client: Data<PgPool>,
+    redis: Data<RedisPool>,
+    file_host: Data<dyn FileHost>,
+    session_queue: Data<AuthQueue>,
+    kafka_client: web::Data<KafkaClientState>,
+    search_state: Data<SearchState>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<HttpResponse, CreateError> {
+    version_create(
+        minecraft_meta.clone(),
+        req,
+        payload,
+        client,
+        redis,
+        file_host,
+        session_queue,
+        kafka_client,
+        search_state,
+        &mutations,
+    )
+    .await
+}
+
 pub async fn version_create(
+    minecraft_meta: web::Data<MinecraftMeta>,
     req: HttpRequest,
     mut payload: Multipart,
     client: Data<PgPool>,
     redis: Data<RedisPool>,
-    file_host: Data<Arc<dyn FileHost + Send + Sync>>,
+    file_host: Data<dyn FileHost>,
     session_queue: Data<AuthQueue>,
-    moderation_queue: web::Data<AutomatedModerationQueue>,
+    kafka_client: web::Data<KafkaClientState>,
+    search_state: Data<SearchState>,
+    mutations: &ProjectMutations,
 ) -> Result<HttpResponse, CreateError> {
     let mut transaction = client.begin().await?;
     let mut uploaded_files = Vec::new();
+    let mut delphi_scan_files = Vec::new();
 
-    let result = version_create_inner(
-        req,
-        &mut payload,
-        &mut transaction,
+    let user = get_user_from_headers(
+        &req,
+        &**client,
         &redis,
-        &***file_host,
-        &mut uploaded_files,
-        &client,
         &session_queue,
-        &moderation_queue,
+        Scopes::VERSION_CREATE,
     )
+    .await?;
+
+    let result = async {
+        let (response, project_id, version_id) = version_create_inner(
+            minecraft_meta.clone(),
+            &mut payload,
+            &mut transaction,
+            &redis,
+            &**file_host,
+            &mut uploaded_files,
+            &user,
+            &client,
+            &mut delphi_scan_files,
+        )
+        .await?;
+
+        let prepared = super::projects::mutation::prepare_mutations(
+            &[project_id],
+            &mut transaction,
+            &client,
+            &redis,
+            Some(&user),
+        )
+        .await?;
+        Ok::<_, CreateError>((response, project_id, version_id, prepared))
+    }
     .await;
 
-    if result.is_err() {
-        let undo_result = super::project_creation::undo_uploads(
-            &***file_host,
-            &uploaded_files,
-        )
-        .await;
-        let rollback_result = transaction.rollback().await;
-
-        undo_result?;
-        if let Err(e) = rollback_result {
-            return Err(e.into());
+    let (response, project_id, version_id, prepared) = match result {
+        Ok(result) => result,
+        Err(error) => {
+            let undo_result = super::project_creation::undo_uploads(
+                &**file_host,
+                &uploaded_files,
+            )
+            .await;
+            let rollback_result = transaction.rollback().await;
+            undo_result?;
+            rollback_result?;
+            return Err(error);
         }
-    } else {
-        transaction.commit().await?;
-    }
+    };
 
-    result
+    prepared
+        .commit_with_post_commit(transaction, &redis, mutations, async {
+            crate::queue::delphi_scan::publish_new_files(
+                &kafka_client,
+                &delphi_scan_files,
+            )
+            .await;
+            search_state
+                .queue
+                .push_version_changes(
+                    project_id.into(),
+                    [VersionId::from(version_id)],
+                )
+                .await;
+        })
+        .await?;
+    Ok(response)
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn version_create_inner(
-    req: HttpRequest,
+    minecraft_meta: web::Data<MinecraftMeta>,
     payload: &mut Multipart,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: &mut PgTransaction<'_>,
     redis: &RedisPool,
     file_host: &dyn FileHost,
     uploaded_files: &mut Vec<UploadedFile>,
+    user: &UserWithScopes,
     pool: &PgPool,
-    session_queue: &AuthQueue,
-    moderation_queue: &AutomatedModerationQueue,
-) -> Result<HttpResponse, CreateError> {
+    delphi_scan_files: &mut Vec<models::DBFileId>,
+) -> Result<(HttpResponse, models::DBProjectId, models::DBVersionId), CreateError>
+{
     let mut initial_version_data = None;
     let mut version_builder = None;
     let mut selected_loaders = None;
-
-    let user = get_user_from_headers(
-        &req,
-        pool,
-        redis,
-        session_queue,
-        Scopes::VERSION_CREATE,
-    )
-    .await?
-    .1;
 
     let mut error = None;
     while let Some(item) = payload.next().await {
@@ -213,7 +301,7 @@ async fn version_create_inner(
                 let project_id: models::DBProjectId = version_create_data.project_id.unwrap().into();
 
                 // Ensure that the project this version is being added to exists
-                if models::DBProject::get_id(project_id, &mut **transaction, redis)
+                if models::DBProject::get_id(project_id, &mut *transaction, redis)
                     .await?
                     .is_none()
                 {
@@ -226,32 +314,32 @@ async fn version_create_inner(
                 // of the project the version is being added to.
                 let team_member = models::DBTeamMember::get_from_user_id_project(
                     project_id,
-                    user.id.into(),
+                    user.user.id.into(),
                     false,
-                    &mut **transaction,
+                    &mut *transaction,
                 )
                 .await?;
 
                 // Get organization attached, if exists, and the member project permissions
                 let organization = models::DBOrganization::get_associated_organization_project_id(
                     project_id,
-                    &mut **transaction,
+                    &mut *transaction,
                 )
                 .await?;
 
                 let organization_team_member = if let Some(organization) = &organization {
                     models::DBTeamMember::get_from_user_id(
                         organization.team_id,
-                        user.id.into(),
-                        &mut **transaction,
+                        user.user.id.into(),
+                        &mut *transaction,
                     )
                     .await?
                 } else {
                     None
                 };
 
-                let permissions = ProjectPermissions::get_permissions_by_role(
-                    &user.role,
+                let permissions = ProjectPermissions::get_permissions_by_scopes(
+                    user.scopes,
                     &team_member,
                     &organization_team_member,
                 )
@@ -263,10 +351,32 @@ async fn version_create_inner(
                     ));
                 }
 
+                let project_version_limits =
+                    UserLimits::get_for_versions_per_project(
+                        user,
+                        project_id,
+                        pool,
+                    )
+                    .await?;
+                if project_version_limits.current >= project_version_limits.max {
+                    return Err(CreateError::ProjectVersionLimitReached);
+                }
+
+                let daily_version_limits =
+                    UserLimits::get_for_versions_per_day(
+                        user,
+                        Utc::now(),
+                        pool,
+                    )
+                    .await?;
+                if daily_version_limits.current >= daily_version_limits.max {
+                    return Err(CreateError::DailyVersionLimitReached);
+                }
+
                 let version_id: VersionId = models::generate_version_id(transaction).await?.into();
 
                 let all_loaders =
-                    models::loader_fields::Loader::list(&mut **transaction, redis).await?;
+                    models::loader_item::Loader::list(&mut *transaction, redis).await?;
                 let loaders = version_create_data
                     .loaders
                     .iter()
@@ -281,20 +391,12 @@ async fn version_create_inner(
                 selected_loaders = Some(loaders.clone());
                 let loader_ids: Vec<models::LoaderId> = loaders.iter().map(|y| y.id).collect_vec();
 
-                let loader_fields =
-                    LoaderField::get_fields(&loader_ids, &mut **transaction, redis).await?;
-                let mut loader_field_enum_values = LoaderFieldEnumValue::list_many_loader_fields(
-                    &loader_fields,
-                    &mut **transaction,
-                    redis,
-                )
-                .await?;
-                let version_fields = try_create_version_fields(
-                    version_id,
+                let component = create_minecraft_component(
+                    minecraft_meta.clone(),
                     &version_create_data.fields,
-                    &loader_fields,
-                    &mut loader_field_enum_values,
-                )?;
+                    version_create_data.minecraft_mod.as_ref(),
+                    &loaders,
+                ).await?;
 
                 let dependencies = version_create_data
                     .dependencies
@@ -310,19 +412,22 @@ async fn version_create_inner(
                 version_builder = Some(VersionBuilder {
                     version_id: version_id.into(),
                     project_id,
-                    author_id: user.id.into(),
+                    author_id: user.user.id.into(),
                     name: version_create_data.version_title.clone(),
                     version_number: version_create_data.version_number.clone(),
                     changelog: version_create_data.version_body.clone().unwrap_or_default(),
                     files: Vec::new(),
                     dependencies,
                     loaders: loader_ids,
-                    version_fields,
                     version_type: version_create_data.release_channel.to_string(),
                     featured: version_create_data.featured,
                     status: version_create_data.status,
                     requested_status: None,
                     ordering: version_create_data.ordering,
+                    components: exp::VersionSerial {
+                        minecraft_mod: component,
+                        ..Default::default()
+                    },
                 });
 
                 return Ok(());
@@ -345,7 +450,11 @@ async fn version_create_inner(
 
             let existing_file_names = version.files.iter().map(|x| x.filename.clone()).collect();
 
+            let game_versions = version.components.minecraft_mod.as_ref()
+                .map(|component| component.game_versions.clone()).unwrap_or_default();
+
             upload_file(
+                minecraft_meta.clone(),
                 &mut field,
                 file_host,
                 version_data.file_parts.len(),
@@ -355,7 +464,7 @@ async fn version_create_inner(
                 &content_disposition,
                 version.project_id.into(),
                 version.version_id.into(),
-                &version.version_fields,
+                &game_versions,
                 loaders,
                 version_data.primary_file.is_some(),
                 version_data.primary_file.as_deref() == Some(name),
@@ -402,7 +511,7 @@ async fn version_create_inner(
         ",
         builder.project_id as crate::database::models::ids::DBProjectId
     )
-    .fetch(&mut **transaction)
+    .fetch(&mut *transaction)
     .map_ok(|m| models::ids::DBUserId(m.follower_id))
     .try_collect::<Vec<models::ids::DBUserId>>()
     .await?;
@@ -420,17 +529,20 @@ async fn version_create_inner(
     .await?;
 
     let loader_structs = selected_loaders.unwrap_or_default();
-    let (all_project_types, all_games): (Vec<String>, Vec<String>) =
-        loader_structs.iter().fold((vec![], vec![]), |mut acc, x| {
-            acc.0.extend_from_slice(&x.supported_project_types);
-            acc.1.extend(x.supported_games.clone());
-            acc
-        });
+    let all_project_types = loader_structs
+        .iter()
+        .flat_map(|loader| loader.supported_project_types.clone())
+        .collect();
+    let all_games = if loader_structs.is_empty() {
+        Vec::new()
+    } else {
+        vec!["minecraft-java".to_owned()]
+    };
 
     let response = Version {
         id: builder.version_id.into(),
         project_id: builder.project_id.into(),
-        author_id: user.id,
+        author_id: user.user.id,
         featured: builder.featured,
         name: builder.name.clone(),
         version_number: builder.version_number.clone(),
@@ -472,14 +584,21 @@ async fn version_create_inner(
         dependencies: version_data.dependencies,
         loaders: version_data.loaders,
         fields: version_data.fields,
+        components: exp::VersionQuery {
+            minecraft_mod: builder.components.minecraft_mod.clone(),
+            ..Default::default()
+        },
+        files_missing_attribution: Vec::new(),
     };
 
     let project_id = builder.project_id;
-    builder.insert(transaction).await?;
+    builder
+        .insert(transaction, redis, file_host, delphi_scan_files)
+        .await?;
 
     for image_id in version_data.uploaded_images {
         if let Some(db_image) =
-            image_item::DBImage::get(image_id.into(), &mut **transaction, redis)
+            image_item::DBImage::get(image_id.into(), &mut *transaction, redis)
                 .await?
         {
             let image: Image = db_image.into();
@@ -500,7 +619,7 @@ async fn version_create_inner(
                 version_id.0 as i64,
                 image_id.0 as i64
             )
-            .execute(&mut **transaction)
+            .execute(&mut *transaction)
             .await?;
 
             image_item::DBImage::clear_cache(image.id.into(), redis).await?;
@@ -511,94 +630,169 @@ async fn version_create_inner(
         }
     }
 
-    models::DBProject::clear_cache(project_id, None, Some(true), redis).await?;
+    Ok((
+        HttpResponse::Ok().json(response),
+        project_id,
+        models::DBVersionId::from(version_id),
+    ))
+}
 
-    let project_status = sqlx::query!(
-        "SELECT status FROM mods WHERE id = $1",
-        project_id as models::DBProjectId,
+/// Add files to an existing version.
+#[utoipa::path(
+	tag = "versions",
+	post,
+	params(
+		("version_id" = VersionId, Path, description = "The ID of the version")
+	),
+	request_body(
+		content(("multipart/form-data")),
+		description = "Multipart payload containing files to upload"
+	),
+	responses(
+		(status = NO_CONTENT, description = "Expected response to a valid request"),
+		(
+			status = 401,
+			description = "Incorrect token scopes or no authorization to access the requested item(s)"
+		),
+		(
+			status = 404,
+			description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+		)
+	),
+	security(("bearer_auth" = ["VERSION_WRITE"]))
+)]
+#[post("/version/{version_id}/file")]
+pub async fn upload_file_to_version_route(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    req: HttpRequest,
+    url_data: web::Path<(VersionId,)>,
+    payload: Multipart,
+    client: Data<PgPool>,
+    redis: Data<RedisPool>,
+    file_host: Data<dyn FileHost>,
+    session_queue: web::Data<AuthQueue>,
+    kafka_client: web::Data<KafkaClientState>,
+    search_state: Data<SearchState>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<HttpResponse, CreateError> {
+    upload_file_to_version(
+        minecraft_meta.clone(),
+        req,
+        url_data,
+        payload,
+        client,
+        redis,
+        file_host,
+        session_queue,
+        kafka_client,
+        search_state,
+        &mutations,
     )
-    .fetch_optional(pool)
-    .await?;
-
-    if let Some(project_status) = project_status
-        && project_status.status == ProjectStatus::Processing.as_str()
-    {
-        moderation_queue.projects.insert(project_id.into());
-    }
-
-    Ok(HttpResponse::Ok().json(response))
+    .await
 }
 
 pub async fn upload_file_to_version(
+    minecraft_meta: web::Data<MinecraftMeta>,
     req: HttpRequest,
     url_data: web::Path<(VersionId,)>,
     mut payload: Multipart,
     client: Data<PgPool>,
     redis: Data<RedisPool>,
-    file_host: Data<Arc<dyn FileHost + Send + Sync>>,
+    file_host: Data<dyn FileHost>,
     session_queue: web::Data<AuthQueue>,
+    kafka_client: web::Data<KafkaClientState>,
+    search_state: Data<SearchState>,
+    mutations: &ProjectMutations,
 ) -> Result<HttpResponse, CreateError> {
     let mut transaction = client.begin().await?;
     let mut uploaded_files = Vec::new();
+    let mut delphi_scan_files = Vec::new();
 
-    let version_id = models::DBVersionId::from(url_data.into_inner().0);
-
-    let result = upload_file_to_version_inner(
-        req,
-        &mut payload,
-        client,
-        &mut transaction,
-        redis,
-        &***file_host,
-        &mut uploaded_files,
-        version_id,
-        &session_queue,
-    )
-    .await;
-
-    if result.is_err() {
-        let undo_result = super::project_creation::undo_uploads(
-            &***file_host,
-            &uploaded_files,
-        )
-        .await;
-        let rollback_result = transaction.rollback().await;
-
-        undo_result?;
-        if let Err(e) = rollback_result {
-            return Err(e.into());
-        }
-    } else {
-        transaction.commit().await?;
-    }
-
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn upload_file_to_version_inner(
-    req: HttpRequest,
-    payload: &mut Multipart,
-    client: Data<PgPool>,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    redis: Data<RedisPool>,
-    file_host: &dyn FileHost,
-    uploaded_files: &mut Vec<UploadedFile>,
-    version_id: models::DBVersionId,
-    session_queue: &AuthQueue,
-) -> Result<HttpResponse, CreateError> {
-    let mut initial_file_data: Option<InitialFileData> = None;
-    let mut file_builders: Vec<VersionFileBuilder> = Vec::new();
+    let version_id = url_data.into_inner().0;
+    let db_version_id = models::DBVersionId::from(version_id);
 
     let user = get_user_from_headers(
         &req,
         &**client,
         &redis,
-        session_queue,
+        &session_queue,
         Scopes::VERSION_WRITE,
     )
-    .await?
-    .1;
+    .await?;
+
+    let result = async {
+        let (response, project_id) = upload_file_to_version_inner(
+            minecraft_meta.clone(),
+            &mut payload,
+            client.clone(),
+            &mut transaction,
+            redis.clone(),
+            &**file_host,
+            &mut uploaded_files,
+            db_version_id,
+            &user,
+            &mut delphi_scan_files,
+        )
+        .await?;
+
+        let prepared = super::projects::mutation::prepare_mutations(
+            &[project_id],
+            &mut transaction,
+            &client,
+            &redis,
+            Some(&user),
+        )
+        .await?;
+        Ok::<_, CreateError>((response, project_id, prepared))
+    }
+    .await;
+
+    let (response, project_id, prepared) = match result {
+        Ok(result) => result,
+        Err(error) => {
+            let undo_result = super::project_creation::undo_uploads(
+                &**file_host,
+                &uploaded_files,
+            )
+            .await;
+            let rollback_result = transaction.rollback().await;
+            undo_result?;
+            rollback_result?;
+            return Err(error);
+        }
+    };
+
+    prepared
+        .commit_with_post_commit(transaction, &redis, mutations, async {
+            crate::queue::delphi_scan::publish_new_files(
+                &kafka_client,
+                &delphi_scan_files,
+            )
+            .await;
+            search_state
+                .queue
+                .push_version_changes(project_id.into(), [version_id])
+                .await;
+        })
+        .await?;
+    Ok(response)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upload_file_to_version_inner(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    payload: &mut Multipart,
+    client: Data<PgPool>,
+    transaction: &mut PgTransaction<'_>,
+    redis: Data<RedisPool>,
+    file_host: &dyn FileHost,
+    uploaded_files: &mut Vec<UploadedFile>,
+    version_id: models::DBVersionId,
+    user: &UserWithScopes,
+    delphi_scan_files: &mut Vec<models::DBFileId>,
+) -> Result<(HttpResponse, models::DBProjectId), CreateError> {
+    let mut initial_file_data: Option<InitialFileData> = None;
+    let mut file_builders: Vec<VersionFileBuilder> = Vec::new();
 
     let result = models::DBVersion::get(version_id, &**client, &redis).await?;
 
@@ -609,7 +803,7 @@ async fn upload_file_to_version_inner(
     };
 
     let all_loaders =
-        models::loader_fields::Loader::list(&mut **transaction, &redis).await?;
+        models::loader_item::Loader::list(&mut *transaction, &redis).await?;
     let selected_loaders = version
         .loaders
         .iter()
@@ -624,7 +818,7 @@ async fn upload_file_to_version_inner(
 
     if models::DBProject::get_id(
         version.inner.project_id,
-        &mut **transaction,
+        &mut *transaction,
         &redis,
     )
     .await?
@@ -635,12 +829,12 @@ async fn upload_file_to_version_inner(
         ));
     }
 
-    if !user.role.is_admin() {
+    if !user.scopes.contains(Scopes::ADMIN_WRITE) {
         let team_member = models::DBTeamMember::get_from_user_id_project(
             version.inner.project_id,
-            user.id.into(),
+            user.user.id.into(),
             false,
-            &mut **transaction,
+            &mut *transaction,
         )
         .await?;
 
@@ -655,16 +849,16 @@ async fn upload_file_to_version_inner(
         {
             models::DBTeamMember::get_from_user_id(
                 organization.team_id,
-                user.id.into(),
-                &mut **transaction,
+                user.user.id.into(),
+                &mut *transaction,
             )
             .await?
         } else {
             None
         };
 
-        let permissions = ProjectPermissions::get_permissions_by_role(
-            &user.role,
+        let permissions = ProjectPermissions::get_permissions_by_scopes(
+            user.scopes,
             &team_member,
             &organization_team_member,
         )
@@ -679,6 +873,7 @@ async fn upload_file_to_version_inner(
     }
 
     let project_id = ProjectId(version.inner.project_id.0 as u64);
+    let db_project_id = version.inner.project_id;
     let mut error = None;
     while let Some(item) = payload.next().await {
         let mut field: Field = item?;
@@ -729,7 +924,15 @@ async fn upload_file_to_version_inner(
                 })
                 .collect();
 
+            let game_versions = version
+                .components
+                .minecraft_mod
+                .as_ref()
+                .map(|component| component.game_versions.clone())
+                .unwrap_or_default();
+
             upload_file(
+                minecraft_meta.clone(),
                 &mut field,
                 file_host,
                 0,
@@ -739,7 +942,7 @@ async fn upload_file_to_version_inner(
                 &content_disposition,
                 project_id,
                 version_id.into(),
-                &version.version_fields,
+                &game_versions,
                 loaders,
                 true,
                 false,
@@ -768,21 +971,32 @@ async fn upload_file_to_version_inner(
             "At least one file must be specified".to_string(),
         ));
     } else {
+        let project_id = version.inner.project_id;
+
         for file in file_builders {
-            file.insert(version_id, &mut *transaction).await?;
+            file.insert(
+                version_id,
+                project_id,
+                &mut *transaction,
+                &redis,
+                file_host,
+                delphi_scan_files,
+            )
+            .await?;
         }
     }
 
     // Clear version cache
     models::DBVersion::clear_cache(&version, &redis).await?;
 
-    Ok(HttpResponse::NoContent().body(""))
+    Ok((HttpResponse::NoContent().body(""), db_project_id))
 }
 
 // This function is used for adding a file to a version, uploading the initial
 // files for a version, and for uploading the initial version files for a project
 #[allow(clippy::too_many_arguments)]
 pub async fn upload_file(
+    minecraft_meta: web::Data<MinecraftMeta>,
     field: &mut Field,
     file_host: &dyn FileHost,
     total_files_len: usize,
@@ -792,27 +1006,28 @@ pub async fn upload_file(
     content_disposition: &actix_web::http::header::ContentDisposition,
     project_id: ProjectId,
     version_id: VersionId,
-    version_fields: &[VersionField],
+    game_versions: &[MinecraftVersionName],
     loaders: Vec<Loader>,
     ignore_primary: bool,
     force_primary: bool,
     file_type: Option<FileType>,
     other_file_names: Vec<String>,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: &mut PgTransaction<'_>,
     redis: &RedisPool,
 ) -> Result<(), CreateError> {
-    let (file_name, file_extension) = get_name_ext(content_disposition)?;
+    let (file_name, file_extension) =
+        get_name_and_extension(content_disposition)?;
 
-    if other_file_names.contains(&format!("{file_name}.{file_extension}")) {
+    if other_file_names.iter().any(|name| name == file_name) {
         return Err(CreateError::InvalidInput(
             "Duplicate files are not allowed to be uploaded to Modrinth!"
                 .to_string(),
         ));
     }
 
-    if file_name.contains('/') {
+    if !path_util::is_safe_file_name(file_name) {
         return Err(CreateError::InvalidInput(
-            "File names must not contain slashes!".to_string(),
+            "file names must be a single safe path component".to_string(),
         ));
     }
 
@@ -838,7 +1053,7 @@ pub async fn upload_file(
         "sha1",
         project_id.0 as i64
     )
-    .fetch_one(&mut **transaction)
+    .fetch_one(&mut *transaction)
     .await?
     .exists
     .unwrap_or(false);
@@ -850,12 +1065,16 @@ pub async fn upload_file(
         ));
     }
 
+    let data = data.freeze();
+
     let validation_result = validate_file(
-        data.clone().into(),
+        minecraft_meta.clone(),
+        data.clone(),
         file_extension.to_string(),
         loaders.clone(),
         file_type,
-        version_fields.to_vec(),
+        game_versions.to_vec(),
+        dependencies,
         &mut *transaction,
         redis,
     )
@@ -883,7 +1102,7 @@ pub async fn upload_file(
                     ",
                 &*hashes
             )
-            .fetch_all(&mut **transaction)
+            .fetch_all(&mut *transaction)
             .await?;
 
         for file in &format.files {
@@ -928,7 +1147,6 @@ pub async fn upload_file(
         }
     }
 
-    let data = data.freeze();
     let primary = (validation_result.is_passed()
         && version_files.iter().all(|x| !x.primary)
         && !ignore_primary)
@@ -973,7 +1191,7 @@ pub async fn upload_file(
 
     version_files.push(VersionFileBuilder {
         filename: file_name.to_string(),
-        url: format!("{}/{file_path_encode}", dotenvy::var("CDN_URL")?),
+        url: format!("{}/{file_path_encode}", ENV.CDN_URL),
         hashes: vec![
             models::version_item::HashBuilder {
                 algorithm: "sha1".to_string(),
@@ -996,12 +1214,17 @@ pub async fn upload_file(
     Ok(())
 }
 
-pub fn get_name_ext(
+pub fn get_name_and_extension(
     content_disposition: &actix_web::http::header::ContentDisposition,
 ) -> Result<(&str, &str), CreateError> {
     let file_name = content_disposition.get_filename().ok_or_else(|| {
         CreateError::MissingValueError("Missing content file name".to_string())
     })?;
+    // trim start/end whitespace
+    // our S3 provider may not support spaces at the start/end of file names
+    // or key names
+    let file_name = file_name.trim();
+
     let file_extension = if let Some(last_period) = file_name.rfind('.') {
         file_name.get((last_period + 1)..).unwrap_or("")
     } else {
@@ -1012,52 +1235,63 @@ pub fn get_name_ext(
     Ok((file_name, file_extension))
 }
 
-// Reused functionality between project_creation and version_creation
-// Create a list of VersionFields from the fetched data, and check that all mandatory fields are present
-pub fn try_create_version_fields(
-    version_id: VersionId,
-    submitted_fields: &HashMap<String, serde_json::Value>,
-    loader_fields: &[LoaderField],
-    loader_field_enum_values: &mut HashMap<
-        models::LoaderFieldId,
-        Vec<LoaderFieldEnumValue>,
-    >,
-) -> Result<Vec<VersionField>, CreateError> {
-    let mut version_fields = vec![];
-    let mut remaining_mandatory_loader_fields = loader_fields
-        .iter()
-        .filter(|lf| !lf.optional)
-        .map(|lf| lf.field.clone())
-        .collect::<HashSet<_>>();
-    for (key, value) in submitted_fields {
-        let loader_field = loader_fields
-            .iter()
-            .find(|lf| &lf.field == key)
-            .ok_or_else(|| {
-                CreateError::InvalidInput(format!(
-                    "Loader field '{key}' does not exist for any loaders supplied,"
-                ))
-            })?;
-        remaining_mandatory_loader_fields.remove(&loader_field.field);
-        let enum_variants = loader_field_enum_values
-            .remove(&loader_field.id)
-            .unwrap_or_default();
+pub async fn validate_minecraft_component(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    component: &exp::minecraft::ModVersion,
+    loaders: &[models::loader_item::Loader],
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !loaders.is_empty(),
+        "Minecraft fields do not apply to the supplied loaders"
+    );
+    anyhow::ensure!(
+        !component.game_versions.is_empty(),
+        "at least one Minecraft game version is required"
+    );
+    anyhow::ensure!(
+        component.mrpack_loaders.is_empty()
+            || loaders.iter().any(|loader| loader.loader == "mrpack"),
+        "`mrpack_loaders` requires the `mrpack` loader"
+    );
+    minecraft_meta
+        .validate_minecraft_versions(&component.game_versions)
+        .await
+        .context("validating minecraft game versions")
+}
 
-        let vf: VersionField = VersionField::check_parse(
-            version_id.into(),
-            loader_field.clone(),
-            value.clone(),
-            enum_variants,
+pub async fn create_minecraft_component(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    fields: &HashMap<String, serde_json::Value>,
+    typed: Option<&exp::minecraft::ModVersion>,
+    loaders: &[models::loader_item::Loader],
+) -> Result<Option<exp::minecraft::ModVersion>, CreateError> {
+    let build = async {
+        anyhow::ensure!(
+            typed.is_none() || fields.is_empty(),
+            "cannot combine typed and flattened Minecraft fields"
+        );
+        let applies = !loaders.is_empty();
+        if !applies && typed.is_none() && fields.is_empty() {
+            return Ok(None);
+        }
+        anyhow::ensure!(
+            !fields.contains_key("mrpack_loaders")
+                || loaders.iter().any(|loader| loader.loader == "mrpack"),
+            "`mrpack_loaders` requires the `mrpack` loader"
+        );
+        let component = match typed {
+            Some(component) => component.clone(),
+            None => crate::models::minecraft::parse_minecraft_fields(fields)?
+                .create()?,
+        };
+        validate_minecraft_component(
+            minecraft_meta.clone(),
+            &component,
+            loaders,
         )
-        .map_err(CreateError::InvalidInput)?;
-        version_fields.push(vf);
+        .await?;
+        anyhow::Ok(Some(component))
     }
-
-    if !remaining_mandatory_loader_fields.is_empty() {
-        return Err(CreateError::InvalidInput(format!(
-            "Missing mandatory loader fields: {}",
-            remaining_mandatory_loader_fields.iter().join(", ")
-        )));
-    }
-    Ok(version_fields)
+    .await;
+    build.map_err(|error| CreateError::InvalidInput(error.to_string()))
 }

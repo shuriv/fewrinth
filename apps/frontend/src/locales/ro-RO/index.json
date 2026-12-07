@@ -5,8 +5,242 @@
   "action.continue": {
     "message": "Continuă"
   },
-  "admin.billing.error.not-found": {
-    "message": "Utilizatorul nu a fost găsit"
+  "ads-consent.accept": {
+    "message": "Acceptă tot"
+  },
+  "ads-consent.body": {
+    "message": "Anunțurile fac posibil Modrinth și finanțează plățile creatorilor. Partenerii noștri pot stoca sau accesa cookie-uri în aplicație pentru a personaliza reclamele și a măsura performanța."
+  },
+  "ads-consent.manage": {
+    "message": "Gestionează preferințele"
+  },
+  "ads-consent.reject": {
+    "message": "Refuză tot"
+  },
+  "ads-consent.title": {
+    "message": "Confidențialitatea ta și modul în care anunțurile susțin Modrinth"
+  },
+  "analytics.action.add": {
+    "message": "Adaugă"
+  },
+  "analytics.action.cancel": {
+    "message": "Anuleaza"
+  },
+  "analytics.action.refresh": {
+    "message": "Reîmprospătează"
+  },
+  "analytics.action.reset": {
+    "message": "Resetează"
+  },
+  "analytics.breakdown.country": {
+    "message": "Țară"
+  },
+  "analytics.breakdown.dependent-on": {
+    "message": "Depinde de"
+  },
+  "analytics.breakdown.dependent-project-download": {
+    "message": "Proiect dependent"
+  },
+  "analytics.breakdown.dependent-project-type": {
+    "message": "Tip proiect dependent"
+  },
+  "analytics.breakdown.download-reason": {
+    "message": "Motivul descărcării"
+  },
+  "analytics.breakdown.download-source": {
+    "message": "Descărcare sursă"
+  },
+  "analytics.breakdown.game-version": {
+    "message": "Versiune joc"
+  },
+  "analytics.breakdown.generic": {
+    "message": "Detaliere"
+  },
+  "analytics.breakdown.members": {
+    "message": "Membru"
+  },
+  "analytics.breakdown.monetization": {
+    "message": "Monetizare"
+  },
+  "analytics.breakdown.none.selected": {
+    "message": "Nicio detaliere"
+  },
+  "analytics.breakdown.project": {
+    "message": "Proiect"
+  },
+  "analytics.breakdown.project-status": {
+    "message": "Starea proiectului"
+  },
+  "analytics.breakdown.project-version": {
+    "message": "Versiunea proiectului"
+  },
+  "analytics.chart.action.show-all": {
+    "message": "Afișează tot"
+  },
+  "analytics.chart.action.show-limited": {
+    "message": "Afișează limitat"
+  },
+  "analytics.chart.action.show-top-eight": {
+    "message": "Afișează top 8"
+  },
+  "analytics.chart.axis.playtime-hours": {
+    "message": "{hours} ore"
+  },
+  "analytics.chart.controls.display": {
+    "message": "Afișează"
+  },
+  "analytics.chart.controls.modrinth-events": {
+    "message": "Evenimente Modrinth"
+  },
+  "analytics.chart.events.see-announcement": {
+    "message": "Vezi anunțul"
+  },
+  "analytics.chart.legend.previous-period-suffix": {
+    "message": "{name} (Precedent)"
+  },
+  "analytics.chart.tooltip.hide-entry": {
+    "message": "Ascunde {name} în grafic"
+  },
+  "analytics.chart.tooltip.pinned": {
+    "message": "Tooltip-ul graficului fixat"
+  },
+  "analytics.filter.dependent-project-search-failed-title": {
+    "message": "Proiectele dependente nu s-au încărcat"
+  },
+  "analytics.filter.game-version-type": {
+    "message": "Tipul versiunii jocului"
+  },
+  "analytics.filter.game-version-type.all": {
+    "message": "Toate"
+  },
+  "analytics.filter.game-version-type.release": {
+    "message": "Lansare"
+  },
+  "analytics.filter.search.countries": {
+    "message": "Caută țări..."
+  },
+  "analytics.filter.search.dependent-projects": {
+    "message": "Caută proiecte..."
+  },
+  "analytics.filter.search.download-sources": {
+    "message": "Caută surse de descărcare..."
+  },
+  "analytics.filter.search.project-versions": {
+    "message": "Caută versiuni ale proiectului..."
+  },
+  "analytics.filter.search.versions": {
+    "message": "Caută versiuni..."
+  },
+  "analytics.graph.title.downloads": {
+    "message": "Descărcări de-a lungul timpului"
+  },
+  "analytics.graph.title.revenue": {
+    "message": "Venituri în timp"
+  },
+  "analytics.graph.title.views": {
+    "message": "Vizualizări în timp"
+  },
+  "analytics.group-by.1h": {
+    "message": "1 oră"
+  },
+  "analytics.group-by.6h": {
+    "message": "6 ore"
+  },
+  "analytics.group-by.date": {
+    "message": "Dată"
+  },
+  "analytics.group-by.day": {
+    "message": "Zi"
+  },
+  "analytics.group-by.month": {
+    "message": "Lună"
+  },
+  "analytics.group-by.selected.day": {
+    "message": "Grupare după zi"
+  },
+  "analytics.group-by.selected.hour": {
+    "message": "Grupare după oră"
+  },
+  "analytics.group-by.selected.month": {
+    "message": "Grupare după lună"
+  },
+  "analytics.group-by.selected.six-hours": {
+    "message": "Grupare după 6 ore"
+  },
+  "analytics.group-by.selected.week": {
+    "message": "Grupare după săptămână"
+  },
+  "analytics.group-by.selected.year": {
+    "message": "Grupare după an"
+  },
+  "analytics.group-by.week": {
+    "message": "Săptămână"
+  },
+  "analytics.group-by.year": {
+    "message": "An"
+  },
+  "analytics.options.loading": {
+    "message": "Se încarcă..."
+  },
+  "analytics.project-event.project-approved": {
+    "message": "Proiect aprobat"
+  },
+  "analytics.project-event.version-released": {
+    "message": "{version} lansat"
+  },
+  "analytics.project-event.version-uploaded": {
+    "message": "Versiune încărcată"
+  },
+  "analytics.project-status.approved": {
+    "message": "Aprobat"
+  },
+  "analytics.project-status.archived": {
+    "message": "Arhivat"
+  },
+  "analytics.project-status.draft": {
+    "message": "Schițe"
+  },
+  "analytics.project-status.other": {
+    "message": "Altele"
+  },
+  "analytics.project-status.private": {
+    "message": "Privat"
+  },
+  "analytics.project-status.rejected": {
+    "message": "Respins"
+  },
+  "analytics.project-status.unlisted": {
+    "message": "Nelistat"
+  },
+  "analytics.project-status.withheld": {
+    "message": "Reținut"
+  },
+  "analytics.project.all": {
+    "message": "Toate proiectele"
+  },
+  "analytics.project.select": {
+    "message": "Selectează proiecte"
+  },
+  "analytics.project.user": {
+    "message": "Proiectele lui {username}"
+  },
+  "analytics.project.your": {
+    "message": "Proiectele tale"
+  },
+  "analytics.query.filter.add": {
+    "message": "Adaugă filtru"
+  },
+  "analytics.value.none": {
+    "message": "Niciunul"
+  },
+  "analytics.value.other": {
+    "message": "Altele"
+  },
+  "analytics.value.unknown": {
+    "message": "Necunoscut"
+  },
+  "analytics.value.unmonetized": {
+    "message": "Nemonetizat"
   },
   "app-marketing.download.description": {
     "message": "Aplicația noastră de desktop este disponibilă pe toate platformele, alege versiunea ta favorită."
@@ -23,6 +257,9 @@
   "app-marketing.download.download-rpm": {
     "message": "Descarcă RPM"
   },
+  "app-marketing.download.flathub": {
+    "message": "Descarca pe Flathub"
+  },
   "app-marketing.download.linux": {
     "message": "Linux"
   },
@@ -35,32 +272,17 @@
   "app-marketing.download.options-title": {
     "message": "Opțiuni descărcare"
   },
-  "app-marketing.download.terms": {
-    "message": "Prin descărcarea Modrinth App ești de acord cu ai noștri <terms-link>Termeni</terms-link> și <privacy-link>Politica de confidențialitate</privacy-link>."
-  },
   "app-marketing.download.title": {
     "message": "Descarcă Modrinth App (Beta)"
   },
   "app-marketing.download.windows": {
     "message": "Windows"
   },
-  "app-marketing.features.follow.description": {
-    "message": "Salvează conținut care îți place și primește actualizări cu un singur click."
-  },
-  "app-marketing.features.follow.title": {
-    "message": "Urmărește proiecte"
-  },
-  "app-marketing.features.importing.description": {
-    "message": "Importă toate profilurile tale favorite de pe aplicația pe care o foloseai înainte, și începe cu Modrinth App în secunde!"
-  },
   "app-marketing.features.importing.gdlauncher-alt": {
     "message": "GDLauncher"
   },
   "app-marketing.features.importing.multimc-alt": {
     "message": "MultiMC"
-  },
-  "app-marketing.features.importing.title": {
-    "message": "Importare de profil"
   },
   "app-marketing.features.mod-management.actions": {
     "message": "Acțiuni"
@@ -86,15 +308,6 @@
   "app-marketing.features.mod-management.version": {
     "message": "Versiune"
   },
-  "app-marketing.features.offline.description": {
-    "message": "Joacă-te cu modurile tale, indiferent dacă ești conectat la internet sau nu."
-  },
-  "app-marketing.features.offline.title": {
-    "message": "Modul offline"
-  },
-  "app-marketing.features.open-source.description": {
-    "message": "Lansatorul Modrinth este complet cu sursă deschisă. Poți vedea codul sursă pe <github-link>GitHub</github-link>-ul nostru!"
-  },
   "app-marketing.features.open-source.title": {
     "message": "Sursă deschisă"
   },
@@ -104,9 +317,6 @@
   "app-marketing.features.performance.cpu-percent": {
     "message": "% CPU"
   },
-  "app-marketing.features.performance.description": {
-    "message": "Modrinth App funcționează mai bine decât multe dintre cele mai populare aplicații de gestionare a modurilor, utilizând doar 150 MB de memorie RAM!"
-  },
   "app-marketing.features.performance.discord": {
     "message": "Discord"
   },
@@ -115,15 +325,6 @@
   },
   "app-marketing.features.performance.google-chrome": {
     "message": "Google Chrome"
-  },
-  "app-marketing.features.performance.infinite-mb": {
-    "message": "∞ MB"
-  },
-  "app-marketing.features.performance.infinite-times-infinite-mb": {
-    "message": "∞ * ∞ MB"
-  },
-  "app-marketing.features.performance.less-than-150mb": {
-    "message": "< 150 MB"
   },
   "app-marketing.features.performance.modrinth-app": {
     "message": "Modrinth App"
@@ -194,6 +395,15 @@
   "app-marketing.hero.more-download-options": {
     "message": "Mai multe Opțiuni de Descărcare"
   },
+  "app-marketing.hide-other-packages": {
+    "message": "Ascunde alte pachete"
+  },
+  "app-marketing.not-recommended": {
+    "message": "Nu recomandam sa folosești aceasta doar daca ști ce faci."
+  },
+  "app-marketing.show-other-packages": {
+    "message": "Arata alte pachete"
+  },
   "auth.authorize.action.authorize": {
     "message": "Autorizează"
   },
@@ -217,12 +427,6 @@
   },
   "auth.reset-password.method-choice.description": {
     "message": "Introduceți adresa de email mai jos și vom trimite un link de recuperare pentru a vă permite să vă recuperați contul."
-  },
-  "auth.reset-password.method-choice.email-username.label": {
-    "message": "Email sau numele de utilizator"
-  },
-  "auth.reset-password.method-choice.email-username.placeholder": {
-    "message": "Email"
   },
   "auth.reset-password.notification.email-sent.text": {
     "message": "Un email cu instrucțiuni ți-a fost trimis, dacă adresa de email a fost salvată anterior în cont."
@@ -251,74 +455,20 @@
   "auth.reset-password.title.long": {
     "message": "Resetează-ți parola"
   },
-  "auth.sign-in.2fa.description": {
-    "message": "Te rugăm să introduci codul de autorizare în doi pași (2FA) pentru a continua."
-  },
-  "auth.sign-in.2fa.label": {
-    "message": "Introduceți codul 2FA"
-  },
-  "auth.sign-in.2fa.placeholder": {
-    "message": "Introdu codul..."
-  },
-  "auth.sign-in.additional-options": {
-    "message": "<forgot-password-link>Ați uitat parola?</forgot-password-link> • <create-account-link>Creați un cont</create-account-link>"
-  },
-  "auth.sign-in.email-username.label": {
-    "message": "Email sau numele de utilizator"
-  },
-  "auth.sign-in.password.label": {
-    "message": "Parolă"
-  },
-  "auth.sign-in.sign-in-with": {
-    "message": "Conectează-te cu"
-  },
   "auth.sign-in.title": {
     "message": "Conectare"
-  },
-  "auth.sign-in.use-password": {
-    "message": "Sau folosiți o parolă"
-  },
-  "auth.sign-up.action.create-account": {
-    "message": "Creare cont"
-  },
-  "auth.sign-up.confirm-password.label": {
-    "message": "Confirmați parola"
-  },
-  "auth.sign-up.email.label": {
-    "message": "Email"
-  },
-  "auth.sign-up.label.username": {
-    "message": "Nume de utilizator"
   },
   "auth.sign-up.legal-dislaimer": {
     "message": "Prin crearea unui cont, ești de acord cu <terms-link>Termenii</terms-link> și <privacy-policy-link>Politica de confidențialitate</privacy-policy-link> Modrinth."
   },
-  "auth.sign-up.notification.password-mismatch.text": {
-    "message": "Parolele nu se potrivesc!"
-  },
-  "auth.sign-up.password.label": {
-    "message": "Parolă"
-  },
   "auth.sign-up.sign-in-option.title": {
     "message": "Aveți deja un cont?"
-  },
-  "auth.sign-up.subscribe.label": {
-    "message": "Abonați-vă la actualizările despre Modrinth"
   },
   "auth.sign-up.title": {
     "message": "Înregistrare"
   },
-  "auth.sign-up.title.create-account": {
-    "message": "Sau creează-ți singur un cont"
-  },
-  "auth.sign-up.title.sign-up-with": {
-    "message": "Înregistrare cu"
-  },
   "auth.verify-email.action.account-settings": {
     "message": "Setările contului"
-  },
-  "auth.verify-email.action.sign-in": {
-    "message": "Autentificare"
   },
   "auth.verify-email.already-verified.description": {
     "message": "Adresa ta de email este deja verificată!"
@@ -347,23 +497,8 @@
   "auth.verify-email.title": {
     "message": "Verifică email-ul"
   },
-  "auth.welcome.checkbox.subscribe": {
-    "message": "Abonați-vă la actualizările despre Modrinth"
-  },
-  "auth.welcome.description": {
-    "message": "Acum faci parte din minunata comunitate de creatori și exploratori care deja creează, descarcă și rămân la curent cu moduri extraordinare."
-  },
-  "auth.welcome.label.tos": {
-    "message": "Prin crearea unui cont, ești de acord cu <terms-link>Termenii</terms-link> și <privacy-policy-link>Politica de confidențialitate</privacy-policy-link> Modrinth."
-  },
-  "auth.welcome.long-title": {
-    "message": "Bine ați venit pe Modrinth!"
-  },
-  "auth.welcome.title": {
-    "message": "Bine ați venit"
-  },
-  "collection.button.edit-icon": {
-    "message": "Editează pictograma"
+  "collection.button.remove-icon": {
+    "message": "Sterge iconita"
   },
   "collection.button.remove-project": {
     "message": "Șterge proiectul"
@@ -389,29 +524,101 @@
   "collection.label.curated-by": {
     "message": "Creat de"
   },
+  "collection.label.no-projects": {
+    "message": "Nu exista proiecte in colecție"
+  },
   "collection.label.updated-at": {
     "message": "Actualizat acum {ago}"
+  },
+  "collection.return-link.dashboard-collections": {
+    "message": "Colectiile tale"
+  },
+  "collection.return-link.user": {
+    "message": "Profilul {user}"
   },
   "collection.title": {
     "message": "{name} - Colecție"
   },
-  "common.no": {
-    "message": "Nu"
+  "conversation-thread.resubmit-modal.header.resubmitting": {
+    "message": "Retrimite pentru revizuire"
   },
-  "common.yes": {
-    "message": "Da"
+  "conversation-thread.resubmit-modal.header.submitting": {
+    "message": "Retrimite pentru revizuire"
   },
-  "create.collection.cancel": {
-    "message": "Renunță"
+  "create-project-version.create-modal.stage.add-files.details-tab": {
+    "message": "Detalii"
+  },
+  "create-project-version.create-modal.stage.add-files.files-tab": {
+    "message": "File-uri"
+  },
+  "create-project-version.create-modal.stage.add-files.metadata-tab": {
+    "message": "Metadate"
+  },
+  "create-project-version.create-modal.stage.add-files.primary-file-label": {
+    "message": "Fişier principal"
+  },
+  "create-project-version.create-modal.stage.add-files.supplementary-files-description": {
+    "message": "Opţional puteţi adăuga fişiere suplimentare, cum ar fi codul sursă, documentaţia sau pachete de resurse necesare."
+  },
+  "create-project-version.create-modal.stage.add-files.supplementary-files-label": {
+    "message": "Fişiere suplimentare"
+  },
+  "create-project-version.create-modal.stage.add-files.upload-additional-file-aria-label": {
+    "message": "Încărcați fișierul suplimentar"
+  },
+  "create-project-version.create-modal.stage.add-files.upload-file-aria-label": {
+    "message": "Încărcați fișierul"
+  },
+  "create-project-version.create-modal.stage.add-files.upload-primary-prompt": {
+    "message": "Încărcați fișiere primare și suport"
+  },
+  "create-project-version.create-modal.stage.add-files.upload-secondary-prompt": {
+    "message": "Trage și plasează fișiere sau apasă pentru a naviga"
+  },
+  "create-project-version.create-modal.stage.details.details-tab": {
+    "message": "Detalii"
+  },
+  "create-project-version.create-modal.stage.details.files-tab": {
+    "message": "File-uri"
+  },
+  "create-project-version.create-modal.stage.details.metadata-tab": {
+    "message": "Metadate"
+  },
+  "create-project-version.create-modal.stage.details.version-changelog": {
+    "message": "Jurnal modificări versiune"
+  },
+  "create-project-version.create-modal.stage.details.version-number": {
+    "message": "Numărul versiunii"
+  },
+  "create-project-version.create-modal.stage.details.version-number-description": {
+    "message": "Numărul versiunii diferențiază această versiune specifică de altele."
+  },
+  "create-project-version.create-modal.stage.details.version-number-placeholder": {
+    "message": "Introduceți numărul versiunii, ex. 1.2.3-alfa.1"
+  },
+  "create-project-version.create-modal.stage.details.version-subtitle": {
+    "message": "Subtitlu versiune"
+  },
+  "create-project-version.create-modal.stage.details.version-subtitle-placeholder": {
+    "message": "Introduceţi subtitlu..."
+  },
+  "create-project-version.create-modal.stage.details.version-type": {
+    "message": "Tipul versiunii"
+  },
+  "create-project-version.create-modal.stage.metadata.add-dependency": {
+    "message": "Adaugă Dependență"
+  },
+  "create-project-version.create-modal.stage.metadata.dependencies": {
+    "message": "Dependențe"
+  },
+  "create-project-version.create-modal.stage.metadata.details-tab": {
+    "message": "Detalii"
   },
   "create.collection.collection-info": {
     "message": "Noua ta colecție va fi creată ca o colecție publică cu {count, plural, =0 {niciun proiect} one {# proiect} other {# proiecte}}."
   },
   "create.collection.create-collection": {
     "message": "Creează o colecție"
-  },
-  "create.collection.error-title": {
-    "message": "A avut loc o eroare"
   },
   "create.collection.name-label": {
     "message": "Nume"
@@ -464,14 +671,8 @@
   "create.limit-alert.type-project": {
     "message": "proiect"
   },
-  "create.organization.cancel": {
-    "message": "Renunță"
-  },
   "create.organization.create-organization": {
     "message": "Creează o organizație"
-  },
-  "create.organization.error-title": {
-    "message": "A avut loc o eroare"
   },
   "create.organization.name-label": {
     "message": "Nume"
@@ -497,14 +698,8 @@
   "create.organization.url-label": {
     "message": "URL"
   },
-  "create.project.cancel": {
-    "message": "Renunță"
-  },
   "create.project.create-project": {
     "message": "Creează un proiect"
-  },
-  "create.project.error-title": {
-    "message": "A avut loc o eroare"
   },
   "create.project.name-label": {
     "message": "Nume"
@@ -530,9 +725,6 @@
   "create.project.visibility-description": {
     "message": "Vizibilitatea proiectului tău după ce a fost aprobat."
   },
-  "create.project.visibility-label": {
-    "message": "Vizibilitate"
-  },
   "create.project.visibility-private": {
     "message": "Privat"
   },
@@ -544,9 +736,6 @@
   },
   "dashboard.collections.button.create-new": {
     "message": "Creați nouă"
-  },
-  "dashboard.collections.label.projects-count": {
-    "message": "{count, plural, one {{count} proiect} other {{count} proiecte}}"
   },
   "dashboard.collections.label.search-input": {
     "message": "Caută în colecțiile tale"
@@ -590,6 +779,111 @@
   "dashboard.creator-tax-form-modal.us-citizen.question": {
     "message": "Ești cetățean american?"
   },
+  "dashboard.creator-withdraw-modal.complete-tax-form": {
+    "message": "Completează formularul de taxa"
+  },
+  "dashboard.creator-withdraw-modal.details-label": {
+    "message": "Detalii"
+  },
+  "dashboard.creator-withdraw-modal.fee-breakdown-fee": {
+    "message": "Taxa"
+  },
+  "dashboard.creator-withdraw-modal.fee-breakdown-gift-card-value": {
+    "message": "Valoarea cardului cadou"
+  },
+  "dashboard.creator-withdraw-modal.fee-breakdown-net-amount": {
+    "message": "Valoare Net"
+  },
+  "dashboard.creator-withdraw-modal.fee-breakdown-usd-equivalent": {
+    "message": "Echivalent USD"
+  },
+  "dashboard.creator-withdraw-modal.method-selection.country-placeholder": {
+    "message": "Selecteaza tara"
+  },
+  "dashboard.creator-withdraw-modal.method-selection.country-search-placeholder": {
+    "message": "Cauta tari..."
+  },
+  "dashboard.creator-withdraw-modal.method-selection.region": {
+    "message": "Regiune"
+  },
+  "dashboard.creator-withdraw-modal.method-selection.region-tooltip": {
+    "message": "Unele metode de plata nu sunt disponibile in anumite regiuni."
+  },
+  "dashboard.creator-withdraw-modal.method-selection.select-method": {
+    "message": "Selecteaza metoda de plata"
+  },
+  "dashboard.creator-withdraw-modal.muralpay-details.document-number-passport": {
+    "message": "Număr pașaport"
+  },
+  "dashboard.creator-withdraw-modal.paypal-details.venmo-handle-placeholder": {
+    "message": "@numeutilizator"
+  },
+  "dashboard.creator-withdraw-modal.stage.completion": {
+    "message": "Complet"
+  },
+  "dashboard.creator-withdraw-modal.stage.method-selection": {
+    "message": "Metoda"
+  },
+  "dashboard.creator-withdraw-modal.stage.tax-form": {
+    "message": "Formular taxa"
+  },
+  "dashboard.creator-withdraw-modal.tax-form-required.header": {
+    "message": "Formular de taxa necesar"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.enter-denomination-placeholder": {
+    "message": "Introdu suma"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.payment-method": {
+    "message": "Metodă de plată"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.reward": {
+    "message": "Premiu"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.reward-placeholder": {
+    "message": "Selecteaza premiu"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.reward-plural": {
+    "message": "Premiu"
+  },
+  "dashboard.creator-withdraw-modal.tremendous-details.unverified-email-header": {
+    "message": "Email neverificat"
+  },
+  "dashboard.revenue.available-now": {
+    "message": "Disponibil acum"
+  },
+  "dashboard.revenue.balance": {
+    "message": "Balanta"
+  },
+  "dashboard.revenue.estimated-with-date": {
+    "message": "Estimat {date}"
+  },
+  "dashboard.revenue.processing": {
+    "message": "Procesare"
+  },
+  "dashboard.revenue.stats.received": {
+    "message": "Primit"
+  },
+  "dashboard.revenue.stats.transactions": {
+    "message": "Tranzactii"
+  },
+  "dashboard.revenue.transactions.btn.download-csv": {
+    "message": "Descarca ca CSV"
+  },
+  "dashboard.revenue.transactions.header": {
+    "message": "Tranzactii"
+  },
+  "dashboard.revenue.transactions.none": {
+    "message": "Fara tranzactii"
+  },
+  "dashboard.revenue.transactions.none.desc": {
+    "message": "Plățile tale vor apărea aici."
+  },
+  "dashboard.revenue.transactions.see-all": {
+    "message": "Vezi toate"
+  },
+  "dashboard.withdraw.completion.date": {
+    "message": "Data"
+  },
   "error.collection.404.list_item.1": {
     "message": "Este posibil să fi tastat greșit URL-ul colecției."
   },
@@ -619,9 +913,6 @@
   },
   "error.generic.default.list_item.1": {
     "message": "Verifică dacă Modrinth este picat pe a noastră <status-link>Pagină de status</status-link>."
-  },
-  "error.generic.default.list_item.2": {
-    "message": "Dacă asta continuă să se întâmple, poate vrei să anunți echipa Modrinth alăturându-te serverului nostru de <discord-link>Discord</discord-link>."
   },
   "error.generic.default.list_title": {
     "message": "Te rog încercă din nou în câteva minute."
@@ -683,14 +974,83 @@
   "frog.altText": {
     "message": "O pictură fotorealistă a unui labirint de broaște"
   },
-  "frog.froggedPeople": {
-    "message": "{count, plural, one {Doar {count} om a fost broscăit} few {Alți {count} oameni au fost broscăiți} other {Alți {count} de oameni au fost broscăiți}}!"
-  },
-  "frog.sinceOpened": {
-    "message": "Această pagină a fost deschisă acum {ago}"
-  },
   "frog.title": {
     "message": "Broască"
+  },
+  "hosting-marketing.billing.monthly": {
+    "message": "Plateste lunar"
+  },
+  "hosting-marketing.billing.starting-at": {
+    "message": "Începând de la {price} / lună"
+  },
+  "hosting-marketing.billing.yearly": {
+    "message": "Plateste anual"
+  },
+  "hosting-marketing.faq.burst-threads": {
+    "message": "Cum funcționează extinderea de CPU?"
+  },
+  "hosting-marketing.faq.cpu-kind": {
+    "message": "Ce fel de CPU-uri folosesc serverele Modrinth Hosting?"
+  },
+  "hosting-marketing.faq.ddos-protection": {
+    "message": "Au serverele Modrinth Hosting protectie DDos?"
+  },
+  "hosting-marketing.faq.heading": {
+    "message": "Intrebari frecvente"
+  },
+  "hosting-marketing.faq.how-fast": {
+    "message": "Cat de rapide sunt serverele Modrinth Hosting?"
+  },
+  "hosting-marketing.faq.increase-storage": {
+    "message": "Pot sa extind stocarea de pe server-ul meu?"
+  },
+  "hosting-marketing.get-started": {
+    "message": "Incepe acum"
+  },
+  "hosting-marketing.hero.button.manage-your-servers": {
+    "message": "Vezi serverele tale"
+  },
+  "hosting-marketing.hero.button.start-a-new-server": {
+    "message": "Creează un server nou"
+  },
+  "hosting-marketing.hero.button.start-your-server": {
+    "message": "Creează-ți un server"
+  },
+  "hosting-marketing.included.backups-included": {
+    "message": "Backup inclus"
+  },
+  "hosting-marketing.included.custom-url": {
+    "message": "URL personalizat"
+  },
+  "hosting-marketing.included.help": {
+    "message": "Ajutor cand ai nevoie"
+  },
+  "hosting-marketing.included.sftp-access": {
+    "message": "Acces SFTP"
+  },
+  "hosting-marketing.medal.learn-more": {
+    "message": "Afla mai multe"
+  },
+  "hosting-marketing.medal.text-secondary": {
+    "message": "Oferta limitata. Nu este necesar un card bancar. Disponibil pentru servere din SUA."
+  },
+  "hosting-marketing.why.where-mods-are": {
+    "message": "Joaca-te unde modurile tale se afla"
+  },
+  "hosting-marketing.why.why-modrinth-hosting": {
+    "message": "De ce Modrinth Hosting?"
+  },
+  "hosting-marketing.why.your-favorite-mods": {
+    "message": "Toate modurile tale preferate"
+  },
+  "hosting-marketing.why.your-favorite-mods.description": {
+    "message": "Alege intre Vanilla, Fabric, Forge, Quilt si NeoForge. Daca e pe Modrinth, poate să ruleze pe serverul tău."
+  },
+  "hosting.plan.out-of-stock": {
+    "message": "Fara stoc"
+  },
+  "hosting.plan.select-plan": {
+    "message": "Selecteaza un plan"
   },
   "landing.button.discover-mods": {
     "message": "Descoperă modurile"
@@ -803,15 +1163,6 @@
   "landing.notifications.version-released": {
     "message": "Versiunea {version} a fost lansată pentru {gameVersion}"
   },
-  "landing.search.label": {
-    "message": "Caută"
-  },
-  "landing.search.placeholder": {
-    "message": "Caută..."
-  },
-  "landing.search.sort-by.label": {
-    "message": "Ordonează după"
-  },
   "landing.section.for-creators.description": {
     "message": "Oferă o casă online creațiilor tale și ajungi la o audiență masivă de jucători dedicați."
   },
@@ -827,9 +1178,6 @@
   "landing.section.for-players.label": {
     "message": "Pentru Jucători"
   },
-  "landing.section.for-players.tagline": {
-    "message": "Descoperă peste {count} creații"
-  },
   "landing.subheading": {
     "message": "Descoperă, joacă, și distribuie conținut pentru Minecraft prin platforma noastră deschisă și construită pentru comunitate."
   },
@@ -841,9 +1189,6 @@
   },
   "layout.action.file-lookup": {
     "message": "Căutare fișier"
-  },
-  "layout.action.lookup-by-email": {
-    "message": "Căutare după email"
   },
   "layout.action.manage-server-notices": {
     "message": "Administrează notificările serverului"
@@ -977,9 +1322,6 @@
   "layout.footer.social.discord": {
     "message": "Discord"
   },
-  "layout.footer.social.github": {
-    "message": "GitHub"
-  },
   "layout.footer.social.mastodon": {
     "message": "Mastodon"
   },
@@ -995,17 +1337,17 @@
   "layout.meta.og-description": {
     "message": "Descoperă și publică conținut pentru Minecraft!"
   },
-  "layout.nav.analytics": {
-    "message": "Analitice"
+  "layout.mobile.close-menu": {
+    "message": "Inchide meniul"
+  },
+  "layout.mobile.open-menu": {
+    "message": "Deschide meniul"
+  },
+  "layout.nav.active-reports": {
+    "message": "Rapoarte active"
   },
   "layout.nav.discover": {
     "message": "Descoperă"
-  },
-  "layout.nav.discover-content": {
-    "message": "Descoperă conținut"
-  },
-  "layout.nav.feature-flags": {
-    "message": "Controale funcționalitate"
   },
   "layout.nav.get-modrinth-app": {
     "message": "Ia-ți Modrinth App"
@@ -1021,6 +1363,9 @@
   },
   "layout.nav.modrinth-home-page": {
     "message": "Pagina de pornire Modrinth"
+  },
+  "layout.nav.my-servers": {
+    "message": "Serverele mele"
   },
   "layout.nav.organizations": {
     "message": "Organizații"
@@ -1043,9 +1388,6 @@
   "layout.nav.upgrade-to-modrinth-plus": {
     "message": "Treci la Modrinth+"
   },
-  "moderation.filter.by": {
-    "message": "Filtrează după"
-  },
   "moderation.moderate": {
     "message": "Moderare"
   },
@@ -1055,71 +1397,62 @@
   "moderation.page.reports": {
     "message": "Rapoarte"
   },
-  "moderation.page.technicalReview": {
-    "message": "Revizuire Tehnică"
+  "muralpay.country.at": {
+    "message": "Austria"
   },
-  "moderation.search.placeholder": {
-    "message": "Caută..."
+  "muralpay.country.be": {
+    "message": "Belgia"
   },
-  "moderation.sort.by": {
-    "message": "Sortează după"
+  "muralpay.country.cy": {
+    "message": "Cipru"
   },
-  "profile.button.billing": {
-    "message": "Administrează facturarea utilizatorului"
+  "muralpay.country.de": {
+    "message": "Germania"
   },
-  "profile.button.edit-role": {
-    "message": "Editează rolul"
+  "muralpay.country.ee": {
+    "message": "Estonia"
   },
-  "profile.button.info": {
-    "message": "Vizualizează detaliile utilizatorului"
+  "muralpay.country.es": {
+    "message": "Spania"
   },
-  "profile.button.manage-projects": {
-    "message": "Administrează proiectele"
+  "muralpay.country.fi": {
+    "message": "Finlanda"
   },
-  "profile.error.not-found": {
-    "message": "Utilizatorul nu a fost găsit"
+  "muralpay.country.fr": {
+    "message": "Franta"
   },
-  "profile.label.badges": {
-    "message": "Insigne"
+  "muralpay.country.gr": {
+    "message": "Grecia"
   },
-  "profile.label.details": {
-    "message": "Detalii"
+  "muralpay.country.ie": {
+    "message": "Irlanda"
   },
-  "profile.label.no-collections": {
-    "message": "Acest utilizator nu are colecții!"
+  "muralpay.country.it": {
+    "message": "Italia"
   },
-  "profile.label.no-collections-auth": {
-    "message": "Nu ai nicio colecție.\nVrei să <create-link>creezi una</create-link>?"
+  "muralpay.country.lu": {
+    "message": "Luxemburg"
   },
-  "profile.label.no-projects": {
-    "message": "Acest utilizator nu are proiecte!"
+  "muralpay.country.nl": {
+    "message": "Olanda"
   },
-  "profile.label.no-projects-auth": {
-    "message": "Nu aveți proiecte.\nDoriți să <create-link>creați unul</create-link>?"
+  "muralpay.country.pt": {
+    "message": "Portugalia"
   },
-  "profile.label.organizations": {
-    "message": "Organizații"
+  "muralpay.country.sk": {
+    "message": "Slovacia"
   },
-  "profile.meta.description": {
-    "message": "Descarcă proiectele lui {username} pe Modrinth"
+  "muralpay.document-type.passport": {
+    "message": "Pasaport"
   },
-  "profile.meta.description-with-bio": {
-    "message": "{bio} - Descarcă proiectele lui {username} pe Modrinth"
+  "muralpay.pix-type.bank-account": {
+    "message": "Cont bancar"
   },
-  "profile.stats.projects-followers": {
-    "message": "{count, plural, one {<stat>{count}</stat> urmăritor} other {<stat>{count}</stat> urmăritori}}"
+  "muralpay.placeholder.enter-iban": {
+    "message": "Introdu IBAN"
   },
-  "profile.user-id": {
-    "message": "ID-ul utilizatorului: {id}"
-  },
-  "project-member-header.accept": {
-    "message": "Acceptă"
-  },
-  "project-member-header.decline": {
-    "message": "Refuză"
-  },
-  "project-member-header.error": {
-    "message": "Eroare"
+  "muralpay.rail.fiat-usd.name": {
+    "message": "Transfer bancar (USD)"
   },
   "project-member-header.error-decline": {
     "message": "Refuzarea invitației în echipă a eșuat"
@@ -1135,9 +1468,6 @@
   },
   "project-member-header.invitation-with-role": {
     "message": "Ai fost invitat să devii membru al acestui proiect cu rolul de '{role}''."
-  },
-  "project-member-header.success": {
-    "message": "Succes"
   },
   "project-member-header.success-decline": {
     "message": "Ai refuzat invitația în echipă"
@@ -1223,24 +1553,6 @@
   "project-type.shader.singular": {
     "message": "Shader"
   },
-  "project.about.details.created": {
-    "message": "Creat pe {date}"
-  },
-  "project.about.details.licensed": {
-    "message": "Licențiat cu {license}"
-  },
-  "project.about.details.published": {
-    "message": "Publicat pe {date}"
-  },
-  "project.about.details.submitted": {
-    "message": "Trimis pe {date}"
-  },
-  "project.about.details.title": {
-    "message": "Detalii"
-  },
-  "project.about.details.updated": {
-    "message": "Actualizat pe {date}"
-  },
   "project.actions.create-server": {
     "message": "Creează un server"
   },
@@ -1249,9 +1561,6 @@
   },
   "project.actions.dont-show-again": {
     "message": "Nu afișa din nou"
-  },
-  "project.actions.review-project": {
-    "message": "Revizuiește proiectul"
   },
   "project.actions.servers-promo.pricing": {
     "message": "Începând de la {price}<small> / lună</small>"
@@ -1268,47 +1577,14 @@
   "project.description.title": {
     "message": "Descriere"
   },
-  "project.details.licensed": {
-    "message": "Licență"
-  },
-  "project.download.game-version": {
-    "message": "Versiunea jocului: {version}"
-  },
-  "project.download.game-version-error": {
-    "message": "Eroare: nu s-au găsit versiuni ale jocului"
-  },
-  "project.download.game-version-tooltip": {
-    "message": "{title} este disponibil doar pentru {version}"
-  },
   "project.download.game-version-unsupported-tooltip": {
     "message": "{title} nu este compatibil cu {gameVersion} pentru {platform}"
-  },
-  "project.download.install-with-app": {
-    "message": "Instalează cu Modrinth App"
   },
   "project.download.no-app": {
     "message": "Nu ai Modrinth App?"
   },
-  "project.download.no-versions-available": {
-    "message": "Nu există versiuni disponibile pentru {gameVersion} și {platform}."
-  },
-  "project.download.platform": {
-    "message": "Platformă: {platform}"
-  },
-  "project.download.platform-error": {
-    "message": "Eroare: nu s-au găsit platforme"
-  },
-  "project.download.platform-tooltip": {
-    "message": "{title} este disponibil doar pentru {platform}"
-  },
   "project.download.platform-unsupported-tooltip": {
     "message": "{title} nu este compatibil cu {platform} pentru {gameVersion}"
-  },
-  "project.download.search-game-versions": {
-    "message": "Caută versiuni ale jocului..."
-  },
-  "project.download.search-game-versions-label": {
-    "message": "Caută versiuni ale jocului..."
   },
   "project.download.select-game-version": {
     "message": "Selectează versiunea jocului"
@@ -1348,15 +1624,6 @@
   },
   "project.gallery.title": {
     "message": "Galerie"
-  },
-  "project.license.error": {
-    "message": "Textul licenței nu a putut fi preluat."
-  },
-  "project.license.loading": {
-    "message": "Se încarcă textul licenței..."
-  },
-  "project.license.title": {
-    "message": "Licență"
   },
   "project.moderation.title": {
     "message": "Moderare"
@@ -1421,44 +1688,17 @@
   "project.settings.general.url.title": {
     "message": "URL"
   },
-  "project.settings.title": {
-    "message": "Setări"
-  },
-  "project.settings.visit-dashboard": {
-    "message": "Vizitează panoul de control al proiectelor"
-  },
-  "project.stats.downloads-label": {
-    "message": "descărc{count, plural, one {are} other {ări}}"
-  },
-  "project.stats.followers-label": {
-    "message": "urmăritor{count, plural, one {} other {i}}"
-  },
-  "project.status.archived.message": {
-    "message": "Proiectul {title} a fost arhivat. Proiectul {title} nu va mai primi actualizări, cu excepția cazului în care autorul decide să-l dezarhiveze."
-  },
   "project.versions.title": {
     "message": "Versiuni"
   },
   "report.already-reported": {
     "message": "Ai raportat deja {title}"
   },
-  "report.already-reported-description": {
-    "message": "Ai deja un raport deschis pentru acest {item}. Poți adăuga mai multe detalii raportului dacă ai informații suplimentare."
-  },
-  "report.back-to-item": {
-    "message": "Înapoi la {item}"
-  },
   "report.body.description": {
     "message": "Include linkuri și imagini, dacă este posibil și relevant. Rapoartele goale sau insuficiente vor fi închise și ignorate."
   },
   "report.body.title": {
     "message": "Te rugăm să oferi context suplimentar raportului tău"
-  },
-  "report.checking": {
-    "message": "Se verifică {item}..."
-  },
-  "report.could-not-find": {
-    "message": "Nu s-a putut găsi {item}"
   },
   "report.for.violation": {
     "message": "Încălcarea <rules-link>Regulilor</rules-link> sau a <terms-link>Termenilor de Utilizare</terms-link> Modrinth"
@@ -1499,14 +1739,8 @@
   "report.please-report": {
     "message": "Te rugăm să raportezi:"
   },
-  "report.question.content-id": {
-    "message": "Care este ID-ul {item}?"
-  },
   "report.question.content-type": {
     "message": "Ce tip de conținut raportezi?"
-  },
-  "report.question.report-reason": {
-    "message": "Care dintre regulile Modrinth încalcă acest {item}?"
   },
   "report.report-content": {
     "message": "Raportează conținutul moderatorilor"
@@ -1522,6 +1756,24 @@
   },
   "scopes.analytics.label": {
     "message": "Citește analizele"
+  },
+  "scopes.category.organizations": {
+    "message": "Organizatii"
+  },
+  "scopes.category.projects": {
+    "message": "Proiecte"
+  },
+  "scopes.category.reports": {
+    "message": "Rapoarte"
+  },
+  "scopes.category.sessions": {
+    "message": "Sesiuni"
+  },
+  "scopes.category.user-account": {
+    "message": "Cont utilizator"
+  },
+  "scopes.category.versions": {
+    "message": "Versiuni"
   },
   "scopes.collectionCreate.description": {
     "message": "Creează colecții"
@@ -1583,26 +1835,14 @@
   "scopes.organizationWrite.label": {
     "message": "Modifică organizații"
   },
-  "scopes.patCreate.description": {
-    "message": "Creează token-uri API personale"
-  },
   "scopes.patCreate.label": {
     "message": "Creează PAT-uri"
-  },
-  "scopes.patDelete.description": {
-    "message": "Șterge token-urile API personale"
   },
   "scopes.patDelete.label": {
     "message": "Șterge PAT-urile"
   },
-  "scopes.patRead.description": {
-    "message": "Vizualizează token-urile API create"
-  },
   "scopes.patRead.label": {
     "message": "Citește PAT-urile"
-  },
-  "scopes.patWrite.description": {
-    "message": "Editează token-urile API personale"
   },
   "scopes.patWrite.label": {
     "message": "Modifică PAT-urile"
@@ -1673,9 +1913,6 @@
   "scopes.reportWrite.label": {
     "message": "Scrie rapoarte"
   },
-  "scopes.sessionAccess.description": {
-    "message": "Accesează sesiunile emise de Modrinth"
-  },
   "scopes.sessionAccess.label": {
     "message": "Accesează sesiunile"
   },
@@ -1720,9 +1957,6 @@
   },
   "scopes.userRead.label": {
     "message": "Citește datele utilizatorului"
-  },
-  "scopes.userReadEmail.description": {
-    "message": "Citește adresa de email"
   },
   "scopes.userReadEmail.label": {
     "message": "Citește adresa de email a utilizatorului"
@@ -1769,9 +2003,6 @@
   "search.filter.locked.server.sync": {
     "message": "Sincronizează cu serverul"
   },
-  "servers.backup.restore.in-progress.tooltip": {
-    "message": "Restaurare copie de rezervă în curs"
-  },
   "servers.notice.actions": {
     "message": "Acțiuni"
   },
@@ -1802,20 +2033,53 @@
   "servers.plan.large.description": {
     "message": "Ideal pentru 15–25 de jucători, pachete de moduri sau moduri complexe."
   },
-  "servers.plan.large.name": {
-    "message": "Larg"
-  },
   "servers.plan.medium.description": {
     "message": "Bun pentru 6–15 jucători și multiple moduri."
-  },
-  "servers.plan.medium.name": {
-    "message": "Mediu"
   },
   "servers.plan.small.description": {
     "message": "Perfect pentru 1–5 prieteni cu câteva moduri ușoare."
   },
-  "servers.plan.small.name": {
-    "message": "Mic"
+  "settings.applications.about": {
+    "message": "Despre"
+  },
+  "settings.applications.button.create": {
+    "message": "Creaza aplicația"
+  },
+  "settings.applications.button.delete": {
+    "message": "Sterge"
+  },
+  "settings.applications.client-id": {
+    "message": "ID Client"
+  },
+  "settings.applications.client-secret": {
+    "message": "Secret Client"
+  },
+  "settings.applications.created-on": {
+    "message": "Create pe {date}"
+  },
+  "settings.applications.field.description": {
+    "message": "Descriere"
+  },
+  "settings.applications.field.icon": {
+    "message": "Iconita"
+  },
+  "settings.applications.field.name": {
+    "message": "Nume"
+  },
+  "settings.applications.field.redirect-uri.placeholder": {
+    "message": "https://exemplu.com/auth/callback"
+  },
+  "settings.applications.field.scopes": {
+    "message": "Scopuri"
+  },
+  "settings.applications.field.url": {
+    "message": "URL"
+  },
+  "settings.applications.field.url.placeholder": {
+    "message": "https://exemplu.com"
+  },
+  "settings.applications.modal.header": {
+    "message": "Informații aplicație"
   },
   "settings.billing.modal.cancel.action": {
     "message": "Anulează abonamentul"
@@ -1844,9 +2108,6 @@
   "settings.billing.payment_method.action.primary": {
     "message": "Setează ca principală"
   },
-  "settings.billing.payment_method.card_display": {
-    "message": "{card_brand} care se termină în {last_four}"
-  },
   "settings.billing.payment_method.card_expiry": {
     "message": "Expiră la data de {month}/{year}"
   },
@@ -1858,42 +2119,6 @@
   },
   "settings.billing.payment_method.title": {
     "message": "Metode de plată"
-  },
-  "settings.billing.payment_method_type.amazon_pay": {
-    "message": "Amazon Pay"
-  },
-  "settings.billing.payment_method_type.amex": {
-    "message": "American Express"
-  },
-  "settings.billing.payment_method_type.cashapp": {
-    "message": "Cash App"
-  },
-  "settings.billing.payment_method_type.diners": {
-    "message": "Diners Club"
-  },
-  "settings.billing.payment_method_type.discover": {
-    "message": "Discover"
-  },
-  "settings.billing.payment_method_type.eftpos": {
-    "message": "EFTPOS"
-  },
-  "settings.billing.payment_method_type.jcb": {
-    "message": "JCB"
-  },
-  "settings.billing.payment_method_type.mastercard": {
-    "message": "MasterCard"
-  },
-  "settings.billing.payment_method_type.paypal": {
-    "message": "PayPal"
-  },
-  "settings.billing.payment_method_type.unionpay": {
-    "message": "UnionPay"
-  },
-  "settings.billing.payment_method_type.unknown": {
-    "message": "Metodă de plată necunoscută"
-  },
-  "settings.billing.payment_method_type.visa": {
-    "message": "Visa"
   },
   "settings.billing.pyro_subscription.description": {
     "message": "Gestionează-ți abonamentele la Modrinth Server."
@@ -1913,83 +2138,8 @@
   "settings.display.banner.developer-mode.description": {
     "message": "<strong>Modul de dezvoltator</strong> este activ. Acest lucru vă va permite să vizualizați ID-urile interne ale diverselor lucruri din Modrinth, ceea ce poate fi util dacă sunteți un dezvoltator care folosește API-ul Modrinth. Faceți clic pe sigla Modrinth din partea de jos a paginii de 5 ori pentru a activa sau dezactiva modul de dezvoltator."
   },
-  "settings.display.flags.description": {
-    "message": "Activați sau dezactivați anumite caracteristici pe acest dispozitiv."
-  },
-  "settings.display.flags.title": {
-    "message": "Funcții avansate"
-  },
-  "settings.display.project-list-layouts.datapack": {
-    "message": "Pagina cu pachete de date"
-  },
-  "settings.display.project-list-layouts.description": {
-    "message": "Selectează aspectul preferat pentru fiecare pagină care afișează liste de proiecte pe acest dispozitiv."
-  },
-  "settings.display.project-list-layouts.mod": {
-    "message": "Pagina cu moduri"
-  },
-  "settings.display.project-list-layouts.modpack": {
-    "message": "Pagina cu pachete de moduri"
-  },
-  "settings.display.project-list-layouts.plugin": {
-    "message": "Pagina cu pluginuri"
-  },
-  "settings.display.project-list-layouts.resourcepack": {
-    "message": "Pagina cu pachete de resurse"
-  },
-  "settings.display.project-list-layouts.shader": {
-    "message": "Pagina cu shadere"
-  },
-  "settings.display.project-list-layouts.title": {
-    "message": "Aspectul listelor de proiecte"
-  },
-  "settings.display.project-list-layouts.user": {
-    "message": "Paginile de profil ale utilizatorului"
-  },
-  "settings.display.project-list.layouts.collection": {
-    "message": "Colecție"
-  },
-  "settings.display.sidebar.advanced-rendering.description": {
-    "message": "Activează redarea avansată, cum ar fi efectele de estompare (blur), care pot provoca probleme de performanță fără redare accelerată hardware."
-  },
-  "settings.display.sidebar.advanced-rendering.title": {
-    "message": "Redare avansată"
-  },
-  "settings.display.sidebar.external-links-new-tab.description": {
-    "message": "Deschide linkurile externe de pe Modrinth într-o pagină nouă. Indiferent de această setare, linkurile de pe același domeniu și din descrierile Markdown se vor deschide în aceeași pagină, iar linkurile din reclame și paginile de editare se vor deschide într-o pagină nouă."
-  },
-  "settings.display.sidebar.external-links-new-tab.title": {
-    "message": "Deschide linkurile externe într-o pagină nouă"
-  },
-  "settings.display.sidebar.hide-app-promos.description": {
-    "message": "Ascunde butoanele \"Descarcă Modrinth App\" din navigarea principală. Pagina aplicației Modrinth poate fi găsită în continuare pe pagina de destinație sau în subsol."
-  },
-  "settings.display.sidebar.hide-app-promos.title": {
-    "message": "Ascunde promoțiile Modrinth App"
-  },
-  "settings.display.sidebar.left-aligned-content-sidebar.title": {
-    "message": "Bară laterală aliniată la stânga pe paginile de conținut"
-  },
-  "settings.display.sidebar.right-aligned-content-sidebar.description": {
-    "message": "Aliniază bara laterală la stânga conținutului paginii."
-  },
-  "settings.display.sidebar.right-aligned-filters-sidebar.description": {
-    "message": "Aliniază bara laterală de filtre la dreapta rezultatelor căutării."
-  },
-  "settings.display.sidebar.right-aligned-filters-sidebar.title": {
-    "message": "Aliniază bara laterală de filtre la dreapta rezultatelor căutării"
-  },
-  "settings.display.theme.description": {
-    "message": "Selectează tema de culori preferată pentru Modrinth pe acest dispozitiv."
-  },
-  "settings.display.theme.title": {
-    "message": "Temă de culori"
-  },
   "settings.pats.action.create": {
     "message": "Creează un token PAT"
-  },
-  "settings.pats.description": {
-    "message": "Token-urile PAT pot fi folosite pentru a accesa API-ul Modrinths. Pentru mai multe informații, consultați <doc-link>Documentația API a Modrinth's</doc-link>. Acestea pot fi create și revocate în orice moment."
   },
   "settings.pats.modal.create.action": {
     "message": "Creează token PAT"
@@ -2005,15 +2155,6 @@
   },
   "settings.pats.modal.create.title": {
     "message": "Creează un token de acces"
-  },
-  "settings.pats.modal.delete.action": {
-    "message": "Șterge acest token"
-  },
-  "settings.pats.modal.delete.description": {
-    "message": "Acest lucru va șterge acest token pentru totdeauna (chiar pentru totdeauna)."
-  },
-  "settings.pats.modal.delete.title": {
-    "message": "Ești sigur că dorești să ștergi acest token?"
   },
   "settings.pats.modal.edit.title": {
     "message": "Editează token-ul de acces personal"
@@ -2036,41 +2177,11 @@
   "settings.pats.token.never-used": {
     "message": "N-a fost folosit niciodată"
   },
-  "settings.profile.bio.description": {
-    "message": "O scurtă descriere pentru a le spune tuturor câte ceva despre tine."
-  },
-  "settings.profile.bio.title": {
-    "message": "Biografie"
-  },
-  "settings.profile.description": {
-    "message": "Informațiile profilului tău sunt vizibile public pe Modrinth și prin intermediul <docs-link>API-ului Modrinth</docs-link>."
-  },
-  "settings.profile.profile-info": {
-    "message": "Informațiile profilului"
-  },
-  "settings.profile.profile-picture.reset": {
-    "message": "Resetează"
-  },
-  "settings.profile.profile-picture.title": {
-    "message": "Imagine de profil"
-  },
-  "settings.profile.username.description": {
-    "message": "Un nume unic care nu ține cont de majuscule, pentru a-ți identifica profilul."
-  },
-  "settings.profile.username.title": {
-    "message": "Nume de utilizator"
-  },
   "settings.sessions.action.revoke-session": {
     "message": "Anulează sesiunea"
   },
-  "settings.sessions.created-ago": {
-    "message": "Creat în urmă cu {ago}"
-  },
   "settings.sessions.current-session": {
     "message": "Sesiune curentă"
-  },
-  "settings.sessions.description": {
-    "message": "Acestea sunt toate dispozitivele pe care ești conectat(ă) la contul tău Modrinth. Te poți deconecta de pe fiecare în parte.\n\nDacă observi o intrare pe care nu o recunoști, deconectează-te de pe acel dispozitiv și schimbă imediat parola contului tău Modrinth."
   },
   "settings.sessions.last-accessed-ago": {
     "message": "Ultima accesare în urmă cu {ago}"

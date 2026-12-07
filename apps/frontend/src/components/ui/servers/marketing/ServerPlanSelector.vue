@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import type { MessageDescriptor } from '@modrinth/ui'
-import { ButtonStyled, defineMessage, defineMessages, ServersSpecs, useVIntl } from '@modrinth/ui'
-import { formatPrice } from '@modrinth/utils'
+import { type MessageDescriptor, useFormatPrice } from '@modrinth/ui'
+import {
+	Button,
+	commonMessages,
+	defineMessage,
+	defineMessages,
+	ServersSpecs,
+	useVIntl,
+} from '@modrinth/ui'
 
-const { formatMessage, locale } = useVIntl()
+const { formatMessage } = useVIntl()
+const formatPrice = useFormatPrice()
 
 const emit = defineEmits<{
 	(e: 'select' | 'scroll-to-faq'): void
@@ -20,14 +27,22 @@ const messages = defineMessages({
 		id: 'hosting.plan.select-plan',
 		defaultMessage: 'Select plan',
 	},
+	perMonthBilling: {
+		id: 'servers.purchase.step.plan.per-month-billing',
+		defaultMessage:
+			'/ month{interval, select, monthly {} other {, billed {interval, select, quarterly {quarterly} yearly {yearly} other {{interval}}}}}',
+	},
+	mostPopularBadge: {
+		id: 'servers.purchase.step.plan.most-popular',
+		defaultMessage: 'Most popular',
+	},
 })
 
 const plans: Record<
 	Plan,
 	{
 		buttonColor: 'blue' | 'green' | 'purple'
-		accentText: string
-		accentBg: string
+		buttonClasses: string
 		name: MessageDescriptor
 		description: MessageDescriptor
 		mostPopular: boolean
@@ -35,12 +50,8 @@ const plans: Record<
 > = {
 	small: {
 		buttonColor: 'blue',
-		accentText: 'text-blue',
-		accentBg: 'bg-bg-blue',
-		name: defineMessage({
-			id: 'servers.plan.small.name',
-			defaultMessage: 'Small',
-		}),
+		buttonClasses: '!bg-highlight-blue !text-blue',
+		name: commonMessages.planSmallLabel,
 		description: defineMessage({
 			id: 'servers.plan.small.description',
 			defaultMessage: 'Perfect for 1–5 friends with a few light mods.',
@@ -49,12 +60,8 @@ const plans: Record<
 	},
 	medium: {
 		buttonColor: 'green',
-		accentText: 'text-green',
-		accentBg: 'bg-bg-green',
-		name: defineMessage({
-			id: 'servers.plan.medium.name',
-			defaultMessage: 'Medium',
-		}),
+		buttonClasses: '',
+		name: commonMessages.planMediumLabel,
 		description: defineMessage({
 			id: 'servers.plan.medium.description',
 			defaultMessage: 'Great for 6–15 players and multiple mods.',
@@ -63,12 +70,8 @@ const plans: Record<
 	},
 	large: {
 		buttonColor: 'purple',
-		accentText: 'text-purple',
-		accentBg: 'bg-bg-purple',
-		name: defineMessage({
-			id: 'servers.plan.large.name',
-			defaultMessage: 'Large',
-		}),
+		buttonClasses: '!bg-highlight-purple !text-purple',
+		name: commonMessages.planLargeLabel,
 		description: defineMessage({
 			id: 'servers.plan.large.description',
 			defaultMessage: 'Ideal for 15–25 players, modpacks, or heavy modding.',
@@ -128,30 +131,39 @@ const billingMonths = computed(() => {
 						v-if="plans[plan].mostPopular"
 						class="rounded-full bg-brand-highlight px-2 py-1 text-xs font-bold text-brand"
 					>
-						Most popular
+						{{ formatMessage(messages.mostPopularBadge) }}
 					</div>
 				</div>
 				<span class="m-0 text-2xl font-bold text-contrast">
-					{{ formatPrice(locale, price / billingMonths, currency, true) }}
-					{{ isUsa ? '' : currency }}
+					{{ formatPrice(price / billingMonths, currency, true) }}
 					<span class="text-lg font-semibold text-secondary">
-						/ month<template v-if="interval !== 'monthly'">, billed {{ interval }}</template>
+						{{ formatMessage(messages.perMonthBilling, { interval }) }}
 					</span>
 				</span>
 				<p class="m-0 max-w-[18rem]">{{ formatMessage(plans[plan].description) }}</p>
 			</div>
-			<ButtonStyled
+			<Button
+				v-if="outOfStock"
+				disabled
+				size="xl"
+				:type="plans[plan].mostPopular ? 'colored' : 'quiet'"
 				:color="plans[plan].buttonColor"
-				:type="plans[plan].mostPopular ? 'standard' : 'highlight-colored-text'"
-				size="large"
+				:interaction="plans[plan].mostPopular ? undefined : 'none'"
+				:class="plans[plan].buttonClasses"
 			>
-				<span v-if="outOfStock" class="button-like disabled">{{
-					formatMessage(messages.outOfStock)
-				}}</span>
-				<button v-else @click="() => emit('select')">
-					{{ formatMessage(messages.selectPlanButton) }}
-				</button>
-			</ButtonStyled>
+				{{ formatMessage(messages.outOfStock) }}
+			</Button>
+			<Button
+				v-else
+				size="xl"
+				:type="plans[plan].mostPopular ? 'colored' : 'quiet'"
+				:color="plans[plan].buttonColor"
+				:interaction="plans[plan].mostPopular ? undefined : 'none'"
+				:class="plans[plan].buttonClasses"
+				@click="() => emit('select')"
+			>
+				{{ formatMessage(messages.selectPlanButton) }}
+			</Button>
 			<ServersSpecs
 				:ram="ram"
 				:storage="storage"

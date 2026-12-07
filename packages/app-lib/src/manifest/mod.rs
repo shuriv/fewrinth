@@ -591,7 +591,10 @@ mod tests {
 
         assert!(matches!(
             manifest.validate(),
-            Err(error) if matches!(*error.raw, crate::ErrorKind::ManifestError(_))
+            Err(error) if matches!(
+                error.downcast_ref::<crate::ErrorKind>(),
+                Some(crate::ErrorKind::ManifestError(_))
+            )
         ));
     }
 

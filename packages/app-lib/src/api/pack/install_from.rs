@@ -1,17 +1,27 @@
-use crate::State;
 use crate::data::ModLoader;
+use crate::event::LoadingBarType;
 use crate::event::emit::{emit_loading, init_loading};
-use crate::event::{LoadingBarId, LoadingBarType};
-use crate::state::{CachedEntry, LinkedData, ProfileInstallStage, SideType};
-use crate::util::fetch::{fetch, fetch_advanced, write_cached_icon};
-use crate::util::io;
-
+use crate::install::{
+    InstallErrorContext, InstallPhaseDetails, InstallPhaseId, InstallProgress,
+    InstallProgressReporter,
+};
+use crate::state::{
+    AppliedContentSetPatch, CacheBehaviour, CachedEntry, ContentSourceKind,
+    DirectoryInfo, EditInstance, InstanceInstallStage, InstanceLink, SideType,
+};
+use crate::util::fetch::{
+    DownloadMeta, DownloadReason, FetchProgressFn, fetch,
+    sha1_file_async_with_progress,
+};
+use crate::{ErrorKind, State};
+use anyhow::bail;
 use path_util::SafeRelativeUtf8UnixPathBuf;
-use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::future::Future;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 #[derive(Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -108,29 +118,33 @@ pub enum CreatePackLocation {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreatePackProfile {
-    pub name: String, // the name of the profile, and relative path
-    pub game_version: String, // the game version of the profile
+pub struct CreatePackInstance {
+    pub name: String, // the name of the instance and relative path
+    pub game_version: String, // the game version of the instance
     pub modloader: ModLoader, // the modloader to use
     pub loader_version: Option<String>, // the modloader version to use, set to "latest", "stable", or the ID of your chosen loader. defaults to latest
-    pub icon: Option<PathBuf>,          // the icon for the profile
-    pub icon_url: Option<String>, // the URL icon for a profile (ONLY USED FOR TEMPORARY PROFILES)
-    pub linked_data: Option<LinkedData>, // the linked project ID (mainly for modpacks)- used for updating
+    pub icon: Option<PathBuf>,          // the icon for the instance
+    pub icon_url: Option<String>, // the URL icon for an instance during import
+    pub link: Option<InstanceLink>,
+    pub unknown_file: bool, // true when the mrpack archive isn't found on Modrinth via hash lookup
+    pub external_files_in_modpack: Vec<String>,
     pub skip_install_profile: Option<bool>,
     pub no_watch: Option<bool>,
 }
 
 // default
-impl Default for CreatePackProfile {
+impl Default for CreatePackInstance {
     fn default() -> Self {
-        CreatePackProfile {
+        CreatePackInstance {
             name: "Untitled".to_string(),
             game_version: "1.19.4".to_string(),
             modloader: ModLoader::Vanilla,
             loader_version: None,
             icon: None,
             icon_url: None,
-            linked_data: None,
+            link: None,
+            unknown_file: false,
+            external_files_in_modpack: Vec::new(),
             skip_install_profile: Some(true),
             no_watch: Some(false),
         }
@@ -138,9 +152,30 @@ impl Default for CreatePackProfile {
 }
 
 #[derive(Clone)]
+pub enum CreatePackFile {
+    Bytes(bytes::Bytes),
+    Downloaded(crate::util::fetch::DownloadedFile),
+    // Local packs can be larger than available memory, so keep them file-backed.
+    Path(PathBuf),
+}
+
+#[derive(Clone)]
 pub struct CreatePack {
-    pub file: bytes::Bytes,
+    pub file: CreatePackFile,
     pub description: CreatePackDescription,
+}
+
+const MAX_LOCAL_FILE_HASH_LOOKUP_SIZE: u64 = 1024 * 1024 * 1024;
+
+pub(crate) fn get_local_pack_instance(path: &Path) -> CreatePackInstance {
+    CreatePackInstance {
+        name: path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string(),
+        ..Default::default()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -149,90 +184,187 @@ pub struct CreatePackDescription {
     pub override_title: Option<String>,
     pub project_id: Option<String>,
     pub version_id: Option<String>,
-    pub existing_loading_bar: Option<LoadingBarId>,
-    pub profile_path: String,
+    pub instance_id: String,
+    pub source_filename: Option<String>,
 }
 
-pub fn get_profile_from_pack(
+pub async fn get_instance_from_pack(
     location: CreatePackLocation,
-) -> CreatePackProfile {
+) -> crate::Result<CreatePackInstance> {
     match location {
         CreatePackLocation::FromVersionId {
             project_id,
             version_id,
             title,
             icon_url,
-        } => CreatePackProfile {
+        } => Ok(CreatePackInstance {
             name: title,
             icon_url,
-            linked_data: Some(LinkedData {
+            link: Some(InstanceLink::ModrinthModpack {
                 project_id,
                 version_id,
-                locked: true,
             }),
             ..Default::default()
-        },
+        }),
         CreatePackLocation::FromFile { path } => {
-            let file_name = path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
+            let mut instance = get_local_pack_instance(&path);
+            let file_size = tokio::fs::metadata(&path).await?.len();
+            let hashes_archive = file_size <= MAX_LOCAL_FILE_HASH_LOOKUP_SIZE;
+            let archive_hashing_bytes =
+                if hashes_archive { file_size } else { 0 };
+            let pack_file = CreatePackFile::Path(path.clone());
+            let external_file_hashing_bytes =
+                super::install_mrpack::get_external_file_hashing_size_from_mrpack(
+                    &pack_file,
+                )
+                .await?;
+            let inspection_total_bytes = archive_hashing_bytes
+                .saturating_add(external_file_hashing_bytes)
+                .max(1);
+            let inspection = init_loading(
+                LoadingBarType::PackImport {
+                    pack_name: instance.name.clone(),
+                },
+                inspection_total_bytes as f64,
+                "Inspecting modpack",
+            )
+            .await
+            .ok();
+            let min_delta = (inspection_total_bytes / 200).max(256 * 1024);
+            let mut reported_bytes = 0_u64;
+            let mut report_progress =
+                |current: u64, offset: u64, message: &str| {
+                    let target = offset
+                        .saturating_add(current)
+                        .min(inspection_total_bytes);
+                    let increment = target.saturating_sub(reported_bytes);
+                    if target < inspection_total_bytes && increment < min_delta
+                    {
+                        return;
+                    }
 
-            CreatePackProfile {
-                name: file_name,
-                ..Default::default()
-            }
+                    if let Some(inspection) = &inspection {
+                        let _ = emit_loading(
+                            inspection,
+                            increment as f64,
+                            Some(message),
+                        );
+                    }
+                    reported_bytes = target;
+                };
+
+            let is_known_file = if hashes_archive {
+                let state = State::get().await?;
+                let (_, hash) =
+                    sha1_file_async_with_progress(&path, |current, _| {
+                        report_progress(current, 0, "Hashing local modpack");
+                        Ok(())
+                    })
+                    .await?;
+                match CachedEntry::get_file_many(
+                    &[&hash],
+                    Some(CacheBehaviour::StaleWhileRevalidateSkipOffline),
+                    &state.pool,
+                    &state.api_semaphore,
+                )
+                .await
+                {
+                    Ok(files) => !files.is_empty(),
+                    Err(err) => {
+                        tracing::warn!(
+                            "Failed to check Modrinth file hash for {}: {}",
+                            path.display(),
+                            err
+                        );
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+
+            let external_files_in_modpack =
+                super::install_mrpack::get_external_files_from_mrpack(
+                    &pack_file,
+                    |current, _| {
+                        report_progress(
+                            current,
+                            archive_hashing_bytes,
+                            "Inspecting modpack files",
+                        );
+                        Ok(())
+                    },
+                )
+                .await?;
+            report_progress(
+                inspection_total_bytes,
+                0,
+                "Finished inspecting modpack",
+            );
+
+            instance.unknown_file = !is_known_file;
+            instance.external_files_in_modpack = external_files_in_modpack;
+            Ok(instance)
         }
     }
 }
 
-#[tracing::instrument]
-
-pub async fn generate_pack_from_version_id(
+#[tracing::instrument(skip(reporter))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn generate_pack_from_version_id_with_reporter(
     project_id: String,
     version_id: String,
     title: String,
     icon_url: Option<String>,
-    profile_path: String,
-
-    // Existing loading bar. Unlike when existing_loading_bar is used, this one is pre-initialized with PackFileDownload
-    // For example, you might use this if multiple packs are being downloaded at once and you want to use the same loading bar
-    initialized_loading_bar: Option<LoadingBarId>,
-) -> crate::Result<CreatePack> {
+    instance_id: String,
+    reason: DownloadReason,
+    reporter: InstallProgressReporter,
+) -> crate::Result<Option<CreatePack>> {
     let state = State::get().await?;
 
-    let loading_bar = if let Some(bar) = initialized_loading_bar {
-        emit_loading(&bar, 0.0, Some("Downloading pack file"))?;
-        bar
-    } else {
-        init_loading(
-            LoadingBarType::PackFileDownload {
-                profile_path: profile_path.clone(),
-                pack_name: title,
-                icon: icon_url,
-                pack_version: version_id.clone(),
-            },
-            100.0,
-            "Downloading pack file",
+    reporter
+        .set_context(
+            InstallErrorContext::new("fetch modpack version")
+                .project_id(project_id.clone())
+                .version_id(version_id.clone())
+                .build(),
         )
-        .await?
-    };
-
-    emit_loading(&loading_bar, 0.0, Some("Fetching version"))?;
-    let version = CachedEntry::get_version(
+        .await?;
+    let Some(version) = CachedEntry::get_version(
         &version_id,
-        None,
+        Some(CacheBehaviour::Bypass),
         &state.pool,
         &state.api_semaphore,
     )
     .await?
-    .ok_or_else(|| {
-        crate::ErrorKind::InputError(
-            "Invalid version ID specified!".to_string(),
+    else {
+        return Ok(None);
+    };
+
+    // Update instance with correct loader and game version from the API version metadata,
+    // so the UI shows accurate info while the pack file is still downloading.
+    if let Some(game_version) = version.game_versions.first() {
+        let loader = version
+            .loaders
+            .first()
+            .map(|l| ModLoader::from_string(l))
+            .unwrap_or(ModLoader::Vanilla);
+        let game_version = game_version.clone();
+        crate::api::instance::edit(
+            &instance_id,
+            EditInstance {
+                content_set_patch: Some(AppliedContentSetPatch {
+                    source_kind: None,
+                    game_version: Some(game_version),
+                    protocol_version: Some(None),
+                    loader: Some(loader),
+                    loader_version: None,
+                }),
+                ..EditInstance::default()
+            },
         )
-    })?;
-    emit_loading(&loading_bar, 10.0, None)?;
+        .await?;
+    }
 
     let (url, hash) =
         if let Some(file) = version.files.iter().find(|x| x.primary) {
@@ -243,105 +375,175 @@ pub async fn generate_pack_from_version_id(
                 .first()
                 .map(|file| (file.url.clone(), file.hashes.get("sha1")))
         }
-        .ok_or_else(|| {
-            crate::ErrorKind::InputError(
-                "Specified version has no files".to_string(),
-            )
-        })?;
+        .ok_or(ErrorKind::InputError(
+            "specified version has no files".to_string(),
+        ))?;
 
-    let file = fetch_advanced(
-        Method::GET,
-        &url,
-        hash.map(|x| &**x),
-        None,
-        None,
-        Some((&loading_bar, 70.0)),
-        &state.fetch_semaphore,
-        &state.pool,
+    let metadata = crate::api::instance::get(&instance_id).await?.ok_or(
+        ErrorKind::InputError(format!("unknown instance {instance_id}")),
+    )?;
+
+    let download_meta = DownloadMeta {
+        reason,
+        game_version: metadata.applied_content_set.game_version.clone(),
+        loader: metadata.applied_content_set.loader.as_str().to_string(),
+        dependent_on: Some(version_id.clone()),
+    };
+
+    let details = InstallPhaseDetails::Modpack {
+        project_id: Some(project_id.clone()),
+        version_id: Some(version_id.clone()),
+        title: Some(title.clone()),
+    };
+    let mut last_reported_bytes = 0_u64;
+    let mut progress =
+        |current: u64,
+         total: u64|
+         -> Pin<Box<dyn Future<Output = crate::Result<()>> + Send>> {
+            let min_delta = (total / 200).max(256 * 1024);
+            if current < total
+                && current.saturating_sub(last_reported_bytes) < min_delta
+            {
+                return Box::pin(async { Ok(()) });
+            }
+
+            last_reported_bytes = current;
+            let reporter = reporter.clone();
+            let details = details.clone();
+            Box::pin(async move {
+                reporter
+                    .update(
+                        InstallPhaseId::DownloadingPackFile,
+                        Some(InstallProgress {
+                            current,
+                            total,
+                            secondary: None,
+                        }),
+                        details,
+                    )
+                    .await?;
+                Ok(())
+            })
+        };
+    let progress = Some(&mut progress as &mut FetchProgressFn<'_>);
+
+    let context = InstallErrorContext::new("download modpack file")
+        .urls(vec![url.clone()])
+        .maybe_expected_hash(hash.cloned())
+        .project_id(project_id.clone())
+        .version_id(version_id.clone())
+        .build();
+    reporter.set_context(context).await?;
+    let file = crate::util::fetch::fetch_content_file(
+        &state,
+        &[&url],
+        version
+            .files
+            .iter()
+            .find(|file| file.url == url)
+            .and_then(|file| file.hashes.get("sha512"))
+            .map(String::as_str),
+        version
+            .files
+            .iter()
+            .find(|file| file.url == url)
+            .map(|file| u64::from(file.size)),
+        Some(&download_meta),
+        progress,
     )
     .await?;
-    emit_loading(&loading_bar, 0.0, Some("Fetching project metadata"))?;
 
-    let project = CachedEntry::get_project(
-        &version.project_id,
-        None,
-        &state.pool,
-        &state.api_semaphore,
-    )
-    .await?
-    .ok_or_else(|| {
-        crate::ErrorKind::InputError(
-            "Invalid project ID specified!".to_string(),
-        )
-    })?;
+    reporter
+        .update(InstallPhaseId::ResolvingPack, None, details.clone())
+        .await?;
 
-    emit_loading(&loading_bar, 10.0, Some("Retrieving icon"))?;
-    let icon = if let Some(icon_url) = project.icon_url {
-        let state = State::get().await?;
-        let icon_bytes =
-            fetch(&icon_url, None, &state.fetch_semaphore, &state.pool).await?;
-
-        let filename = icon_url.rsplit('/').next();
-
-        if let Some(filename) = filename {
-            Some(
-                write_cached_icon(
-                    filename,
-                    &state.directories.caches_dir(),
-                    icon_bytes,
-                    &state.io_semaphore,
-                )
-                .await?,
+    // When no icon URL is supplied, preserve the instance's existing icon.
+    let icon = if let Some(icon_url) = icon_url {
+        reporter
+            .set_context(
+                InstallErrorContext::new("download modpack icon")
+                    .urls(vec![icon_url.clone()])
+                    .project_id(project_id.clone())
+                    .version_id(version_id.clone())
+                    .build(),
             )
-        } else {
-            None
-        }
+            .await?;
+        let icon_bytes = fetch(
+            &icon_url,
+            None,
+            None,
+            None,
+            &state.fetch_semaphore,
+            &state.pool,
+        )
+        .await?;
+
+        Some(crate::api::instance::cache_icon(icon_bytes, &state).await?)
     } else {
         None
     };
-    emit_loading(&loading_bar, 10.0, None)?;
 
-    Ok(CreatePack {
-        file,
+    // Set the icon immediately so the UI shows it during download.
+    if let Some(ref icon_path) = icon {
+        let _ = crate::api::instance::edit_icon(
+            &instance_id,
+            Some(icon_path.as_path()),
+        )
+        .await;
+    }
+
+    Ok(Some(CreatePack {
+        file: CreatePackFile::Downloaded(file),
         description: CreatePackDescription {
             icon,
-            override_title: None,
+            override_title: Some(title),
             project_id: Some(project_id),
             version_id: Some(version_id),
-            existing_loading_bar: Some(loading_bar),
-            profile_path,
+            instance_id,
+            source_filename: None,
         },
-    })
+    }))
 }
 
 #[tracing::instrument]
 
 pub async fn generate_pack_from_file(
     path: PathBuf,
-    profile_path: String,
+    instance_id: String,
 ) -> crate::Result<CreatePack> {
-    let file = io::read(&path).await?;
+    let source_filename =
+        path.file_name().map(|x| x.to_string_lossy().to_string());
+
+    let state = State::get().await?;
+    let stored_file = state.content_store.store_file(&path).await?;
     Ok(CreatePack {
-        file: bytes::Bytes::from(file),
+        file: CreatePackFile::Downloaded(
+            crate::util::fetch::DownloadedFile::from_stored_file(
+                stored_file,
+                true,
+            ),
+        ),
         description: CreatePackDescription {
             icon: None,
             override_title: None,
             project_id: None,
             version_id: None,
-            existing_loading_bar: None,
-            profile_path,
+            instance_id,
+            source_filename,
         },
     })
 }
 
-/// Sets generated profile attributes to the pack ones (using profile::edit)
+/// Sets generated instance attributes to the pack ones.
 /// This includes the pack name, icon, game version, loader version, and loader
-pub async fn set_profile_information(
-    profile_path: String,
+pub async fn set_instance_information(
+    instance_id: String,
     description: &CreatePackDescription,
     backup_name: &str,
+    pack_version_id: Option<&str>,
     dependencies: &HashMap<PackDependency, String>,
-    ignore_lock: bool, // do not change locked status
+    _ignore_lock: bool,
+    directories: &DirectoryInfo,
 ) -> crate::Result<()> {
     let mut game_version: Option<&String> = None;
     let mut mod_loader = None;
@@ -370,10 +572,9 @@ pub async fn set_profile_information(
     }
 
     let Some(game_version) = game_version else {
-        return Err(crate::ErrorKind::InputError(
-            "Pack did not specify Minecraft version".to_string(),
-        )
-        .into());
+        bail!(ErrorKind::InputError(
+            "pack did not specify Minecraft version".to_string(),
+        ));
     };
 
     let mod_loader = mod_loader.unwrap_or(ModLoader::Vanilla);
@@ -382,43 +583,91 @@ pub async fn set_profile_information(
             game_version,
             mod_loader,
             loader_version.cloned().as_deref(),
+            directories,
         )
         .await?
     } else {
         None
     };
-    // Sets values in profile
-    crate::api::profile::edit(&profile_path, |prof| {
-        prof.name = description
-            .override_title
-            .clone()
-            .unwrap_or_else(|| backup_name.to_string());
-        prof.install_stage = ProfileInstallStage::PackInstalling;
-
-        if let Some(ref project_id) = description.project_id
-            && let Some(ref version_id) = description.version_id
-        {
-            prof.linked_data = Some(LinkedData {
+    let pack_link = match (&description.project_id, &description.version_id) {
+        (Some(project_id), Some(version_id)) => {
+            Some(InstanceLink::ModrinthModpack {
                 project_id: project_id.clone(),
                 version_id: version_id.clone(),
-                locked: if !ignore_lock {
-                    true
-                } else {
-                    prof.linked_data.as_ref().is_none_or(|x| x.locked)
-                },
             })
         }
-
-        prof.icon_path = description
-            .icon
-            .clone()
-            .map(|x| x.to_string_lossy().to_string());
-        prof.game_version.clone_from(game_version);
-        prof.loader_version = loader_version.clone().map(|x| x.id);
-        prof.loader = mod_loader;
-
-        async { Ok(()) }
-    })
+        _ if description.source_filename.is_some() => {
+            Some(InstanceLink::ImportedModpack {
+                project_id: None,
+                version_id: None,
+                name: Some(backup_name.to_string()),
+                version_number: pack_version_id.map(ToString::to_string),
+                filename: description.source_filename.clone(),
+            })
+        }
+        _ => None,
+    };
+    let existing_link = crate::api::instance::get(&instance_id)
+        .await?
+        .map(|metadata| metadata.link);
+    let link = match existing_link {
+        Some(
+            link @ (InstanceLink::ServerProject { .. }
+            | InstanceLink::ServerProjectModpack { .. }
+            | InstanceLink::ModrinthHosting { .. }
+            | InstanceLink::SharedInstance { .. }),
+        ) => Some(link),
+        _ => pack_link,
+    };
+    let source_kind = match &link {
+        Some(InstanceLink::ModrinthModpack { .. }) => {
+            Some(ContentSourceKind::ModrinthModpack)
+        }
+        Some(
+            InstanceLink::ServerProject { .. }
+            | InstanceLink::ServerProjectModpack { .. },
+        ) => Some(ContentSourceKind::ServerProject),
+        Some(InstanceLink::ModrinthHosting { .. }) => {
+            Some(ContentSourceKind::ModrinthHosting)
+        }
+        Some(InstanceLink::ImportedModpack { .. }) => {
+            Some(ContentSourceKind::ImportedModpack)
+        }
+        Some(InstanceLink::SharedInstance { .. }) => {
+            Some(ContentSourceKind::SharedInstance)
+        }
+        _ => None,
+    };
+    crate::api::instance::edit(
+        &instance_id,
+        EditInstance {
+            install_stage: Some(InstanceInstallStage::PackInstalling),
+            name: if matches!(&link, Some(InstanceLink::SharedInstance { .. }))
+            {
+                None
+            } else {
+                Some(
+                    description
+                        .override_title
+                        .clone()
+                        .unwrap_or_else(|| backup_name.to_string()),
+                )
+            },
+            icon_path: description
+                .icon
+                .as_ref()
+                .map(|icon| Some(icon.to_string_lossy().to_string())),
+            link,
+            content_set_patch: Some(AppliedContentSetPatch {
+                source_kind,
+                game_version: Some(game_version.clone()),
+                protocol_version: Some(None),
+                loader: Some(mod_loader),
+                loader_version: Some(loader_version.clone().map(|x| x.id)),
+            }),
+            ..EditInstance::default()
+        },
+    )
     .await?;
     Ok(())
 }

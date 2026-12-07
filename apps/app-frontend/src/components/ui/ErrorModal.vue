@@ -1,24 +1,53 @@
 <script setup>
 import {
 	CheckIcon,
-	CopyIcon,
 	DropdownIcon,
+	FolderOpenIcon,
 	HammerIcon,
 	LogInIcon,
+	TextSearchIcon,
 	UpdatedIcon,
+	WrenchIcon,
 	XIcon,
 } from '@modrinth/assets'
-import { ButtonStyled, Collapsible, injectNotificationManager } from '@modrinth/ui'
-import { computed, inject, ref } from 'vue'
+import {
+	Button,
+	ButtonLink,
+	Collapsible,
+	defineMessages,
+	injectNotificationManager,
+	useVIntl,
+} from '@modrinth/ui'
+import { computed, ref } from 'vue'
 
 import { ChatIcon } from '@/assets/icons'
-import LoginModal from '@/components/ui/modal/LoginModal.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
-import { install } from '@/helpers/profile.js'
+import { handleSevereError } from '@/composables/use-error.js'
+import { injectMinecraftAccounts } from '@/features/minecraft-accounts/context'
+import { install_existing_instance } from '@/helpers/install'
 import { cancel_directory_change } from '@/helpers/settings.ts'
-import { handleSevereError } from '@/store/error.js'
+import { showAppDbBackupsFolder } from '@/helpers/utils.js'
+import { openExternalUrl } from '@/platform/external-links'
+import { useCopyAsPaste } from '@/shared/composables/use-copy-as-paste'
 
 const { handleError } = injectNotificationManager()
+const copyAsPaste = useCopyAsPaste()
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	inspectDebugInfo: {
+		id: 'app.error.inspect-debug-info',
+		defaultMessage: 'Inspect debug info',
+	},
+	copiedDebugInfo: {
+		id: 'app.error.copied-debug-info',
+		defaultMessage: 'Copied',
+	},
+	openBackupsFolder: {
+		id: 'app.error.state-init.open-backups-folder',
+		defaultMessage: 'Open backups folder',
+	},
+})
 
 const errorModal = ref()
 const error = ref()
@@ -29,51 +58,45 @@ const title = ref('An error occurred')
 const errorType = ref('unknown')
 const supportLink = ref('https://github.com/shuriv/fewrinth/issues')
 const metadata = ref({})
-const loginModal = ref(null)
-
-// Inject AccountsCard reference to refresh it after login
-const accountsCard = inject('accountsCard', null)
+const minecraftAccounts = injectMinecraftAccounts()
 
 defineExpose({
 	async show(errorVal, context, canClose = true, source = null) {
+		console.log(errorVal, context, canClose, source)
 		closable.value = canClose
 
-		if (errorVal.message && errorVal.message.includes('Minecraft authentication error:')) {
+		if (errorVal.code?.startsWith('minecraft_auth_')) {
 			title.value = 'Unable to sign in to Minecraft'
 			errorType.value = 'minecraft_auth'
-			supportLink.value =
-				'https://support.modrinth.com/en/articles/9038231-minecraft-sign-in-issues'
+			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 
-			if (
-				errorVal.message.includes('existing connection was forcibly closed') ||
-				errorVal.message.includes('error sending request for url')
-			) {
+			if (errorVal.code === 'minecraft_auth_network') {
 				metadata.value.network = true
 			}
-			if (errorVal.message.includes('because the target machine actively refused it')) {
+			if (errorVal.code === 'minecraft_auth_connection_refused') {
 				metadata.value.hostsFile = true
 			}
 		} else if (errorVal.message && errorVal.message.includes('User is not logged in')) {
 			title.value = 'Sign in to Minecraft'
 			errorType.value = 'minecraft_sign_in'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
-		} else if (errorVal.message && errorVal.message.includes('Move directory error:')) {
+		} else if (errorVal.code?.startsWith('directory_move_')) {
 			title.value = 'Could not change app directory'
 			errorType.value = 'directory_move'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 
-			if (errorVal.message.includes('directory is not writeable')) {
+			if (errorVal.code === 'directory_move_permission_denied') {
 				metadata.value.readOnly = true
 			}
 
-			if (errorVal.message.includes('Not enough space')) {
+			if (errorVal.code === 'directory_move_no_space') {
 				metadata.value.notEnoughSpace = true
 			}
-		} else if (errorVal.message && errorVal.message.includes('No loader version selected for')) {
+		} else if (errorVal.code === 'no_loader_version') {
 			title.value = 'No loader selected'
 			errorType.value = 'no_loader_version'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
-			metadata.value.profilePath = context.profilePath
+			metadata.value.instanceId = context.instanceId
 		} else if (source === 'state_init') {
 			title.value = 'Error initializing Fewrinth'
 			errorType.value = 'state_init'
@@ -92,8 +115,15 @@ defineExpose({
 
 const loadingMinecraft = ref(false)
 async function loginMinecraft() {
-	loginModal.value?.show()
-	errorModal.value.hide()
+	try {
+		loadingMinecraft.value = true
+		errorModal.value.hide()
+		await minecraftAccounts.value?.login()
+	} catch (err) {
+		handleSevereError(err)
+	} finally {
+		loadingMinecraft.value = false
+	}
 }
 
 async function cancelDirectoryChange() {
@@ -109,11 +139,15 @@ function retryDirectoryChange() {
 	window.location.reload()
 }
 
+async function openDbBackupsFolder() {
+	await showAppDbBackupsFolder().catch(handleError)
+}
+
 const loadingRepair = ref(false)
 async function repairInstance() {
 	loadingRepair.value = true
 	try {
-		await install(metadata.value.profilePath, false)
+		await install_existing_instance(metadata.value.instanceId, false)
 		errorModal.value.hide()
 	} catch (err) {
 		handleSevereError(err)
@@ -132,38 +166,26 @@ const hasDebugInfo = computed(
 const debugInfo = computed(() => error.value.message ?? error.value ?? 'No error message.')
 
 const copied = ref(false)
+const copying = ref(false)
 
-async function copyToClipboard(text) {
-	await navigator.clipboard.writeText(text)
+async function inspectDebugInfo(text) {
+	copying.value = true
+	try {
+		const url = await copyAsPaste(text)
+		if (url) await openExternalUrl(url)
+	} finally {
+		copying.value = false
+	}
 	copied.value = true
 	setTimeout(() => {
 		copied.value = false
 	}, 3000)
 }
-
-async function handleLoginSuccess(account) {
-	try {
-		// Refresh the AccountsCard if available
-		if (accountsCard?.value?.refreshValues) {
-			await accountsCard.value.refreshValues()
-		}
-
-		// Close the error modal after successful login
-		errorModal.value.hide()
-	} catch (error) {
-		handleError(error)
-	}
-}
-
-function handleLoginCancelled() {
-	// User cancelled the login process
-	console.log('Login cancelled by user')
-}
 </script>
 
 <template>
 	<ModalWrapper ref="errorModal" :header="title" :closable="closable">
-		<div class="modal-body">
+		<div class="modal-body max-w-[550px]">
 			<div class="markdown-body">
 				<template v-if="errorType === 'minecraft_auth'">
 					<template v-if="metadata.network">
@@ -272,12 +294,8 @@ function handleLoginCancelled() {
 				</template>
 				<div v-else-if="errorType === 'minecraft_sign_in'">
 					<p>
-						To play this instance, you must sign in. If you don't have a Minecraft account, you can
-						purchase the game on the
-						<a href="https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc"
-							>Minecraft website</a
-						>
-						or use the Offline Mode option.
+						To play this instance, you must sign in. You can sign in with a Microsoft account, an
+						Ely.by account, or an offline profile.
 					</p>
 					<div class="cta-button">
 						<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
@@ -309,54 +327,67 @@ function handleLoginCancelled() {
 					{{ debugInfo }}
 				</template>
 				<template v-if="hasDebugInfo">
-					<hr />
+					<div class="w-full h-[1px] bg-surface-5 mb-3"></div>
 					<p>
-						If nothing is working and you need help, visit
-						<a :href="supportLink">our support page</a>
-						and start a chat using the widget in the bottom right and we will be more than happy to
-						assist! Make sure to provide the following debug information to the agent:
+						If nothing is working and you need help, open an issue on
+						<a :href="supportLink">GitHub Issues</a>
+						and include the debug information below:
 					</p>
 				</template>
 			</div>
 			<div class="flex items-center gap-2">
-				<ButtonStyled>
-					<a :href="supportLink" @click="errorModal.hide()"><ChatIcon /> Get support</a>
-				</ButtonStyled>
-				<ButtonStyled v-if="closable">
-					<button @click="errorModal.hide()"><XIcon /> Close</button>
-				</ButtonStyled>
-				<ButtonStyled v-if="hasDebugInfo">
-					<button :disabled="copied" @click="copyToClipboard(debugInfo)">
-						<template v-if="copied"> <CheckIcon class="text-green" /> Copied! </template>
-						<template v-else> <CopyIcon /> Copy debug info </template>
-					</button>
-				</ButtonStyled>
+				<ButtonLink :href="supportLink" @click="errorModal.hide()"
+					><ChatIcon /> Get support</ButtonLink
+				>
+				<Button v-if="closable" @click="errorModal.hide()"><XIcon /> Close</Button>
 			</div>
 			<template v-if="hasDebugInfo">
-				<div class="bg-button-bg rounded-xl mt-2 overflow-clip">
-					<button
-						class="flex items-center justify-between w-full bg-transparent border-0 px-4 py-3 cursor-pointer"
-						@click="errorCollapsed = !errorCollapsed"
-					>
-						<span class="text-contrast font-extrabold m-0">Debug information:</span>
-						<DropdownIcon
-							class="h-5 w-5 text-secondary transition-transform"
-							:class="{ 'rotate-180': !errorCollapsed }"
-						/>
-					</button>
-					<Collapsible :collapsed="errorCollapsed">
-						<pre class="m-0 px-4 py-3 bg-bg rounded-none">{{ debugInfo }}</pre>
-					</Collapsible>
+				<div class="flex flex-col gap-2">
+					<div class="w-full h-[1px] bg-surface-5"></div>
+
+					<div class="overflow-clip">
+						<button
+							class="flex items-center justify-between w-full bg-transparent border-0 py-4 cursor-pointer"
+							@click="errorCollapsed = !errorCollapsed"
+						>
+							<span class="flex items-center gap-2 text-contrast font-extrabold m-0">
+								<WrenchIcon class="h-4 w-4" />
+								Debug information
+							</span>
+							<DropdownIcon
+								class="h-5 w-5 text-secondary transition-transform"
+								:class="{ 'rotate-180': !errorCollapsed }"
+							/>
+						</button>
+						<Collapsible :collapsed="errorCollapsed">
+							<div class="p-3 bg-surface-2 rounded-2xl text-xs flex flex-col gap-3 max-w-full">
+								<div
+									class="m-0 p-0 rounded-none bg-transparent text-sm font-mono break-words overflow-auto"
+								>
+									{{ debugInfo }}
+									<button class="btn" @click="openDbBackupsFolder">
+										<FolderOpenIcon aria-hidden="true" />
+										{{ formatMessage(messages.openBackupsFolder) }}
+									</button>
+								</div>
+								<Button
+									type="outlined"
+									size="xs"
+									class="w-fit"
+									:disabled="copied || copying"
+									@click="inspectDebugInfo(debugInfo)"
+								>
+									<CheckIcon v-if="copied" />
+									<TextSearchIcon v-else />
+									{{ formatMessage(copied ? messages.copiedDebugInfo : messages.inspectDebugInfo) }}
+								</Button>
+							</div>
+						</Collapsible>
+					</div>
 				</div>
 			</template>
 		</div>
 	</ModalWrapper>
-	<!-- Login Modal -->
-	<LoginModal
-		ref="loginModal"
-		@login-success="handleLoginSuccess"
-		@login-cancelled="handleLoginCancelled"
-	/>
 </template>
 
 <style>

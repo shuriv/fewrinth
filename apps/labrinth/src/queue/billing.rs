@@ -1,16 +1,16 @@
 use crate::database::models::charge_item::DBCharge;
+use crate::database::models::ids::*;
 use crate::database::models::notification_item::NotificationBuilder;
 use crate::database::models::product_item::DBProduct;
 use crate::database::models::products_tax_identifier_item::DBProductsTaxIdentifier;
 use crate::database::models::user_item::DBUser;
 use crate::database::models::user_subscription_item::DBUserSubscription;
 use crate::database::models::users_redeemals::UserRedeemal;
-use crate::database::models::users_subscriptions_affiliations::DBUsersSubscriptionsAffiliations;
-use crate::database::models::{DatabaseError, ids::*};
 use crate::database::models::{
     product_item, user_subscription_item, users_redeemals,
 };
-use crate::database::redis::RedisPool;
+use crate::database::{PgPool, PgTransaction};
+use crate::env::ENV;
 use crate::models::billing::{
     ChargeStatus, ChargeType, PaymentPlatform, Price, PriceDuration,
     ProductMetadata, SubscriptionMetadata, SubscriptionStatus,
@@ -23,17 +23,21 @@ use crate::routes::internal::billing::payments::*;
 use crate::util::anrok;
 use crate::util::archon::ArchonClient;
 use crate::util::archon::{CreateServerRequest, Specs};
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
+use crate::util::stripe::StripeContext as _;
+use anyhow::anyhow;
 use ariadne::ids::base62_impl::to_base62;
 use chrono::Utc;
 use futures::FutureExt;
 use futures::stream::{FuturesUnordered, StreamExt};
-use sqlx::PgPool;
 use std::collections::HashSet;
-use std::str::FromStr;
 use std::time::Instant;
-use stripe::{self, Currency};
+use stripe_core::payment_intent::RetrievePaymentIntent;
+use stripe_core::refund::RetrieveRefund;
+use stripe_shared::{CustomerId, PaymentIntentId, RefundId};
 use tracing::{debug, error, info, warn};
+use xredis::RedisPool;
 
 /// Updates charges which need to have their tax amount updated. This is done within a timer to avoid reaching
 /// Anrok API limits.
@@ -47,9 +51,14 @@ async fn update_tax_amounts(
     let mut processed_charges = 0;
 
     loop {
-        let mut txn = pg.begin().await?;
+        let mut txn = pg
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
-        let charges = DBCharge::get_updateable_lock(&mut *txn, 5).await?;
+        let charges = DBCharge::get_updateable_lock(&mut txn, 5)
+            .await
+            .internal_context("fetching charges from database")?;
 
         if charges.is_empty() {
             info!("No more charges to process");
@@ -77,118 +86,31 @@ async fn update_tax_amounts(
                 let charge_clone = charge.clone();
 
                 let op_fut = async move {
-                    let tax_id = DBProductsTaxIdentifier::get_price(
-                        charge.price_id,
+                    let product = DBProduct::get_price(charge.price_id, &pg)
+                        .await
+                        .internal_context(
+                            "fetching product price from database",
+                        )?
+                        .internal_context(
+                            "finding product price in database",
+                        )?;
+
+                    let tax_amount = quote_charge_tax(
                         &pg,
+                        &redis,
+                        &stripe_client,
+                        &anrok_client,
+                        &charge,
                     )
                     .await?
-                    .ok_or_else(|| {
-                        DatabaseError::Database(sqlx::Error::RowNotFound)
-                    })?;
+                    .tax_amount;
 
-                    let product =
-                        DBProduct::get_price(charge.price_id, &pg)
-                            .await?
-                            .ok_or_else(|| {
-                            DatabaseError::Database(
-                                sqlx::Error::RowNotFound,
-                            )
-                        })?;
-
-                    let stripe_address = 'a: {
-                        let stripe_customer_id =
-                            DBUser::get_id(charge.user_id, &pg, &redis)
-                                .await?
-                                .ok_or_else(|| {
-                                    ApiError::from(DatabaseError::Database(
-                                        sqlx::Error::RowNotFound,
-                                    ))
-                                })
-                                .and_then(|user| {
-                                    user.stripe_customer_id.ok_or_else(
-                                        || {
-                                            ApiError::InvalidInput(
-                                            "User has no Stripe customer ID"
-                                                .to_owned(),
-                                        )
-                                        },
-                                    )
-                                })?
-                                .parse()
-                                .map_err(|_| {
-                                    ApiError::InvalidInput(
-                                        "User Stripe customer ID was invalid".to_owned(),
-                                    )
-                                })?;
-
-                        let customer = stripe::Customer::retrieve(
-                            &stripe_client,
-                            &stripe_customer_id,
-                            &["invoice_settings.default_payment_method"],
-                        )
-                        .await?;
-
-                        // A customer should have a default payment method if they have an active subscription.
-
-                        let payment_method = customer
-                            .invoice_settings
-                            .and_then(|x| {
-                                x.default_payment_method.and_then(|x| x.into_object())
-                            })
-                            .ok_or_else(|| {
-                                ApiError::InvalidInput(
-                                    "Customer has no default payment method!".to_string(),
-                                )
-                            })?;
-
-                        let stripe_address = payment_method.billing_details.address;
-
-                        // Attempt the default payment method's address first, then the customer's address.
-                        match stripe_address {
-                            Some(address) => break 'a address,
-                            None => {
-                                warn!("PaymentMethod had no address");
-                            }
-                        };
-
-                        customer.address.ok_or_else(|| {
-                            ApiError::InvalidInput(
-                                "Couldn't get an address for the Stripe customer"
-                                    .to_owned(),
-                            )
-                        })?
-                    };
-
-                    let customer_address =
-                        anrok::Address::from_stripe_address(
-                            &stripe_address,
-                        );
-
-                    let tax_amount = anrok_client
-                        .create_ephemeral_txn(&anrok::TransactionFields {
-                            customer_address,
-                            currency_code: charge.currency_code.clone(),
-                            accounting_time: charge.due,
-                            accounting_time_zone:
-                                anrok::AccountingTimeZone::Utc,
-                            line_items: vec![anrok::LineItem::new(
-                                tax_id.tax_processor_id,
-                                charge.amount,
-                            )],
-                            customer_id: None,
-                            customer_name: None,
-                        })
-                        .await?
-                        .tax_amount_to_collect;
-
-                    Result::<ProcessedCharge, ApiError>::Ok(
-                        ProcessedCharge {
-                            new_tax_amount: tax_amount,
-                            product_name: product
-                                .name
-                                .unwrap_or_else(|| "Modrinth".to_owned()),
-                        },
-                    )
+                    Result::<ProcessedCharge, ApiError>::Ok(ProcessedCharge {
+                        new_tax_amount: tax_amount,
+                        product_name: product
+                            .name
+                            .unwrap_or_else(|| "Modrinth".to_owned()),
+                    })
                 };
 
                 op_fut.then(move |res| async move { (charge_clone, res) })
@@ -211,11 +133,9 @@ async fn update_tax_amounts(
                         // for this.
 
                         let subscription_id =
-                            charge.subscription_id.ok_or_else(|| {
-                                ApiError::InvalidInput(
-                                    "Charge has no subscription ID".to_owned(),
-                                )
-                            })?;
+                            charge.subscription_id.request_context_with(
+                                || "charge has no subscription ID".to_owned(),
+                            )?;
 
                         NotificationBuilder {
                             body: NotificationBody::TaxNotification {
@@ -233,7 +153,8 @@ async fn update_tax_amounts(
                             },
                         }
                         .insert(charge.user_id, &mut txn, redis)
-                        .await?;
+                        .await
+                        .internal_context("inserting database records for `update_tax_amounts`")?;
 
                         charge.tax_amount = new_tax_amount;
                     }
@@ -247,10 +168,15 @@ async fn update_tax_amounts(
             };
 
             charge.tax_last_updated = Some(Utc::now());
-            charge.upsert(&mut txn).await?;
+            charge
+                .upsert(&mut txn)
+                .await
+                .internal_context("updating subscription id in database")?;
         }
 
-        txn.commit().await?;
+        txn.commit()
+            .await
+            .internal_context("committing database transaction")?;
 
         if processed_charges >= limit {
             break Ok(());
@@ -273,7 +199,7 @@ async fn update_anrok_transactions(
 ) -> Result<(), ApiError> {
     async fn process_charge(
         stripe_client: &stripe::Client,
-        txn: &mut sqlx::PgTransaction<'_>,
+        txn: &mut PgTransaction<'_>,
         redis: &RedisPool,
         anrok_client: &anrok::Client,
         mut c: DBCharge,
@@ -282,53 +208,45 @@ async fn update_anrok_transactions(
             let (pi, tax_platform_id) = if c.type_ == ChargeType::Refund {
                 // the payment_platform_id should be an re or a pyr
 
-                let refund_id: stripe::RefundId = c
+                let refund_id: RefundId = c
                     .payment_platform_id
                     .as_ref()
                     .and_then(|x| x.parse().ok())
-                    .ok_or_else(|| {
-                        ApiError::InvalidInput(
-                            "Refund charge has no or an invalid refund ID"
-                                .to_owned(),
-                        )
+                    .request_context_with(|| {
+                        "refund charge has no or an invalid refund ID"
+                            .to_owned()
                     })?;
 
-                let refund = stripe::Refund::retrieve(
-                    stripe_client,
-                    &refund_id,
-                    &["payment_intent.payment_method"],
-                )
-                .await?;
+                let refund = RetrieveRefund::new(refund_id.clone())
+                    .expand(["payment_intent.payment_method".to_owned()])
+                    .send(stripe_client)
+                    .await
+                    .stripe_context("communicating with payment provider")?;
 
                 let pi = refund
                     .payment_intent
                     .and_then(|x| x.into_object())
-                    .ok_or_else(|| {
-                        ApiError::InvalidInput(
-                            "Refund charge has no payment intent".to_owned(),
-                        )
+                    .request_context_with(|| {
+                        "refund charge has no payment intent".to_owned()
                     })?;
 
                 (pi, anrok::transaction_id_stripe_pyr(&refund_id))
             } else {
-                let stripe_id: stripe::PaymentIntentId = c
+                let stripe_id: PaymentIntentId = c
                     .payment_platform_id
                     .as_ref()
                     .and_then(|x| x.parse().ok())
-                    .ok_or_else(|| {
-                        ApiError::InvalidInput(
-                            "Charge has no payment platform ID".to_owned(),
-                        )
+                    .request_context_with(|| {
+                        "charge has no payment platform ID".to_owned()
                     })?;
 
                 // Attempt retrieving the address via the payment intent's payment method
 
-                let pi = stripe::PaymentIntent::retrieve(
-                    stripe_client,
-                    &stripe_id,
-                    &["payment_method"],
-                )
-                .await?;
+                let pi = RetrievePaymentIntent::new(stripe_id.clone())
+                    .expand(["payment_method".to_owned()])
+                    .send(stripe_client)
+                    .await
+                    .stripe_context("communicating with payment provider")?;
 
                 let anrok_id = anrok::transaction_id_stripe_pi(&stripe_id);
 
@@ -340,27 +258,17 @@ async fn update_anrok_transactions(
                 .and_then(|x| x.into_object())
                 .and_then(|x| x.billing_details.address);
 
-            let stripe_customer_id =
-                DBUser::get_id(c.user_id, &mut **txn, redis)
-                    .await?
-                    .ok_or_else(|| {
-                        ApiError::from(DatabaseError::Database(
-                            sqlx::Error::RowNotFound,
-                        ))
-                    })
-                    .and_then(|user| {
-                        user.stripe_customer_id.ok_or_else(|| {
-                            ApiError::InvalidInput(
-                                "User has no Stripe customer ID".to_owned(),
-                            )
-                        })
-                    })?;
+            let stripe_customer = DBUser::get_id(c.user_id, &mut *txn, redis)
+                .await
+                .internal_context("fetching Stripe customer from database")?
+                .internal_context("finding Stripe customer in database")?;
+            let stripe_customer_id = stripe_customer
+                .stripe_customer_id
+                .request_context("finding Stripe customer ID on user")?;
 
-            let customer_id = stripe_customer_id.parse().map_err(|e| {
-                ApiError::InvalidInput(format!(
-                    "Charge's Stripe customer ID was invalid ({e})"
-                ))
-            })?;
+            let customer_id: CustomerId = stripe_customer_id
+                .parse()
+                .request_context("parsing request value")?;
 
             match pi_stripe_address {
                 Some(address) => {
@@ -369,14 +277,13 @@ async fn update_anrok_transactions(
                 None => {
                     warn!(
                         "A PaymentMethod for '{:?}' has no address; falling back to the customer's address",
-                        pi.customer.map(|x| x.id())
+                        pi.customer.map(|x| x.into_id())
                     );
                 }
             };
 
             let customer =
-                stripe::Customer::retrieve(stripe_client, &customer_id, &[])
-                    .await?;
+                retrieve_customer(stripe_client, &customer_id, &[]).await?;
 
             let Some(address) = customer.address else {
                 // We won't really be able to do anything about this.
@@ -387,7 +294,9 @@ async fn update_anrok_transactions(
                 );
 
                 c.tax_platform_id = Some("unresolved".to_owned());
-                c.upsert(txn).await?;
+                c.upsert(txn)
+                    .await
+                    .internal_context("updating customer in database")?;
 
                 return Ok(());
             };
@@ -395,9 +304,10 @@ async fn update_anrok_transactions(
             (address, tax_platform_id, customer_id)
         };
 
-        let tax_id = DBProductsTaxIdentifier::get_price(c.price_id, &mut **txn)
-            .await?
-            .ok_or_else(|| DatabaseError::Database(sqlx::Error::RowNotFound))?;
+        let tax_id = DBProductsTaxIdentifier::get_price(c.price_id, &mut *txn)
+            .await
+            .api_context("fetching price")?
+            .internal_context("finding product tax identifier for price")?;
 
         // Note: if the tax amount that was charged to the customer is *different* than
         // what it *should* be NOW, we will take on a loss here.
@@ -426,18 +336,18 @@ async fn update_anrok_transactions(
 
         match result {
             Ok(response) => {
-                let version = response.version.ok_or_else(|| {
-                    ApiError::InvalidInput(
-                        "Anrok response is missing tax transaction version"
-                            .to_owned(),
-                    )
+                let version = response.version.request_context_with(|| {
+                    "anrok response is missing tax transaction version"
+                        .to_owned()
                 })?;
 
                 c.tax_drift_loss = Some(response.tax_amount_to_collect);
                 c.tax_platform_id = Some(tax_platform_id);
                 c.tax_transaction_version = Some(version);
                 c.tax_platform_accounting_time = Some(c.due);
-                c.upsert(txn).await?;
+                c.upsert(txn)
+                    .await
+                    .internal_context("updating version in database")?;
 
                 Ok(())
             }
@@ -448,11 +358,15 @@ async fn update_anrok_transactions(
                     .is_conflict_and(|x| x == "customerAddressCouldNotResolve")
                 {
                     c.tax_platform_id = Some("unresolved".to_owned());
-                    c.upsert(txn).await?;
+                    c.upsert(txn)
+                        .await
+                        .internal_context("updating version in database")?;
 
                     Ok(())
                 } else {
-                    Err(error.into())
+                    Err(ApiError::Internal(anyhow!(
+                        "calculating tax with Anrok: {error}"
+                    )))
                 }
             }
         }
@@ -463,11 +377,15 @@ async fn update_anrok_transactions(
     let mut offset = 0;
 
     loop {
-        let mut txn = pg.begin().await?;
+        let mut txn = pg
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         let mut charges =
-            DBCharge::get_missing_tax_identifier_lock(&mut *txn, offset, 1)
-                .await?;
+            DBCharge::get_missing_tax_identifier_lock(&mut txn, offset, 1)
+                .await
+                .internal_context("fetching charges from database")?;
 
         let Some(c) = charges.pop() else {
             info!("No more charges to process");
@@ -491,7 +409,9 @@ async fn update_anrok_transactions(
             offset += 1;
         }
 
-        txn.commit().await?;
+        txn.commit()
+            .await
+            .internal_context("committing database transaction")?;
 
         if processed_charges >= limit {
             break Ok(());
@@ -511,7 +431,10 @@ pub async fn try_process_user_redeemal(
     user_redeemal.last_attempt = Some(Utc::now());
     user_redeemal.n_attempts += 1;
     user_redeemal.status = users_redeemals::Status::Processing;
-    let updated = user_redeemal.update_status_if_pending(pool).await?;
+    let updated = user_redeemal
+        .update_status_if_pending(pool)
+        .await
+        .internal_context("updating updated in database")?;
 
     if !updated {
         return Ok(());
@@ -525,7 +448,8 @@ pub async fn try_process_user_redeemal(
         product_item::QueryProductWithPrices::list_by_product_type(
             pool, "medal",
         )
-        .await?;
+        .await
+        .internal_context("fetching query product with prices from Redis")?;
 
     let Some(product_item::QueryProductWithPrices {
         id: _product_id,
@@ -535,9 +459,9 @@ pub async fn try_process_user_redeemal(
         name: _,
     }) = medal_products.pop()
     else {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::Conflict(anyhow!(
             "Missing Medal subscription product".to_owned(),
-        ));
+        )));
     };
 
     let ProductMetadata::Medal {
@@ -548,31 +472,31 @@ pub async fn try_process_user_redeemal(
         region,
     } = metadata
     else {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::Conflict(anyhow!(
             "Missing or incorrect metadata for Medal subscription".to_owned(),
-        ));
+        )));
     };
 
     let Some(medal_price) = prices.pop() else {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::Conflict(anyhow!(
             "Missing price for Medal subscription".to_owned(),
-        ));
+        )));
     };
 
     let (price_duration, price_amount) = match medal_price.prices {
         Price::OneTime { price: _ } => {
-            return Err(ApiError::Conflict(
+            return Err(ApiError::Conflict(anyhow!(
                 "Unexpected metadata for Medal subscription price".to_owned(),
-            ));
+            )));
         }
 
         Price::Recurring { intervals } => {
             let Some((price_duration, price_amount)) =
                 intervals.into_iter().next()
             else {
-                return Err(ApiError::Conflict(
+                return Err(ApiError::Conflict(anyhow!(
                     "Missing price interval for Medal subscription".to_owned(),
-                ));
+                )));
             };
 
             (price_duration, price_amount)
@@ -584,13 +508,15 @@ pub async fn try_process_user_redeemal(
     // Get the user's username
 
     let user = DBUser::get_id(user_id, pool, redis)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+        .await
+        .internal_context("fetching user from database")?
+        .not_found_context("resource not found")?;
 
     // Send the provision request to Archon. On failure, the redeemal will be "stuck" processing,
     // and moved back to pending by `index_subscriptions`.
 
-    let archon_client = ArchonClient::from_env()?;
+    let archon_client = ArchonClient::from_env()
+        .api_context("executing `ArchonClient::from_env`")?;
     let server_id = archon_client
         .create_server(&CreateServerRequest {
             user_id: to_base62(user_id.0 as u64),
@@ -605,13 +531,21 @@ pub async fn try_process_user_redeemal(
             region,
             tags: vec!["medal".to_owned()],
         })
-        .await?;
+        .await
+        .internal_context(
+            "inserting database records for `try_process_user_redeemal`",
+        )?;
 
-    let mut txn = pool.begin().await?;
+    let mut txn = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     // Build a subscription using this price ID.
     let subscription = DBUserSubscription {
-        id: generate_user_subscription_id(&mut txn).await?,
+        id: generate_user_subscription_id(&mut txn)
+            .await
+            .internal_context("generating user subscription ID")?,
         user_id,
         price_id,
         interval: PriceDuration::FiveDays,
@@ -622,12 +556,17 @@ pub async fn try_process_user_redeemal(
         }),
     };
 
-    subscription.upsert(&mut txn).await?;
+    subscription
+        .upsert(&mut txn)
+        .await
+        .internal_context("generating user subscription ID")?;
 
     // Insert an expiring charge, `index_subscriptions` will unprovision the
     // subscription when expired.
     DBCharge {
-        id: generate_charge_id(&mut txn).await?,
+        id: generate_charge_id(&mut txn)
+            .await
+            .internal_context("generating redeemal charge ID")?,
         user_id,
         price_id,
         amount: price_amount.into(),
@@ -650,26 +589,42 @@ pub async fn try_process_user_redeemal(
         tax_platform_accounting_time: None,
     }
     .upsert(&mut txn)
-    .await?;
+    .await
+    .internal_context("upserting redeemal charge")?;
 
     // Update `users_redeemal`, mark subscription as redeemed.
     user_redeemal.status = users_redeemals::Status::Processed;
-    user_redeemal.update(&mut *txn).await?;
+    user_redeemal.update(&mut txn).await.internal_context(
+        "updating database records for `try_process_user_redeemal`",
+    )?;
 
-    txn.commit().await?;
+    txn.commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(())
 }
 
 pub async fn cancel_failing_charges(pool: &PgPool) -> Result<(), ApiError> {
-    let charges_to_cancel = DBCharge::get_cancellable(pool).await?;
+    let charges_to_cancel = DBCharge::get_cancellable(pool)
+        .await
+        .internal_context("fetching charge from database")?;
 
     for mut charge in charges_to_cancel {
         charge.status = ChargeStatus::Cancelled;
 
-        let mut transaction = pool.begin().await?;
-        charge.upsert(&mut transaction).await?;
-        transaction.commit().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
+        charge
+            .upsert(&mut transaction)
+            .await
+            .internal_context("updating transaction in database")?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
     }
 
     Ok(())
@@ -681,7 +636,9 @@ pub async fn process_chargeable_charges(
     stripe_client: &stripe::Client,
     anrok_client: &anrok::Client,
 ) -> Result<(), ApiError> {
-    let charges_to_do = DBCharge::get_chargeable(pool).await?;
+    let charges_to_do = DBCharge::get_chargeable(pool)
+        .await
+        .internal_context("fetching charge from database")?;
 
     let prices = product_item::DBProductPrice::get_many(
         &charges_to_do
@@ -692,7 +649,8 @@ pub async fn process_chargeable_charges(
             .collect::<Vec<_>>(),
         pool,
     )
-    .await?;
+    .await
+    .internal_context("fetching product prices from database")?;
 
     let users = crate::database::models::DBUser::get_many_ids(
         &charges_to_do
@@ -704,7 +662,8 @@ pub async fn process_chargeable_charges(
         pool,
         redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching users from database")?;
 
     for mut charge in charges_to_do {
         let Some(product_price) =
@@ -717,12 +676,11 @@ pub async fn process_chargeable_charges(
             continue;
         };
 
-        let Ok(currency) =
-            Currency::from_str(&product_price.currency_code.to_lowercase())
+        let Some(currency) = parse_currency(&product_price.currency_code)
         else {
             warn!(
-                "Could not find currency for {}",
-                product_price.currency_code
+                charge.id = charge.id.0,
+                "Could not find currency for {}", product_price.currency_code
             );
             continue;
         };
@@ -767,6 +725,7 @@ pub async fn process_chargeable_charges(
                     charge.payment_platform = PaymentPlatform::Stripe;
                 } else {
                     error!(
+                        charge.id = charge.id.0,
                         "Payment bootstrap succeeded but no payment intent was created"
                     );
                     failure = true;
@@ -774,7 +733,11 @@ pub async fn process_chargeable_charges(
             }
 
             Err(error) => {
-                error!(%error, "Failed to bootstrap payment for renewal");
+                error!(
+                    ?error,
+                    charge.id = charge.id.0,
+                    "Failed to bootstrap payment for renewal"
+                );
                 failure = true;
             }
         };
@@ -783,9 +746,18 @@ pub async fn process_chargeable_charges(
             charge.status = ChargeStatus::Failed;
         }
 
-        let mut transaction = pool.begin().await?;
-        charge.upsert(&mut transaction).await?;
-        transaction.commit().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
+        charge
+            .upsert(&mut transaction)
+            .await
+            .internal_context("updating transaction in database")?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
     }
 
     Ok(())
@@ -797,7 +769,10 @@ async fn unprovision_subscriptions(
 ) -> Result<(), ApiError> {
     info!("Gathering charges to unprovision");
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
     let mut clear_cache_users = Vec::new();
 
     // If an active subscription has:
@@ -805,7 +780,9 @@ async fn unprovision_subscriptions(
     // - An expiring charge due now
     // - A failed charge more than two days ago
     // It should be unprovisioned
-    let all_charges = DBCharge::get_unprovision(pool).await?;
+    let all_charges = DBCharge::get_unprovision(pool)
+        .await
+        .internal_context("fetching charges from database")?;
 
     let mut all_subscriptions =
         user_subscription_item::DBUserSubscription::get_many(
@@ -817,7 +794,8 @@ async fn unprovision_subscriptions(
                 .collect::<Vec<_>>(),
             pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching user subscriptions from database")?;
     let subscription_prices = product_item::DBProductPrice::get_many(
         &all_subscriptions
             .iter()
@@ -827,7 +805,8 @@ async fn unprovision_subscriptions(
             .collect::<Vec<_>>(),
         pool,
     )
-    .await?;
+    .await
+    .internal_context("fetching product prices from database")?;
     let subscription_products = product_item::DBProduct::get_many(
         &subscription_prices
             .iter()
@@ -837,7 +816,8 @@ async fn unprovision_subscriptions(
             .collect::<Vec<_>>(),
         pool,
     )
-    .await?;
+    .await
+    .internal_context("fetching products from database")?;
     let users = DBUser::get_many_ids(
         &all_subscriptions
             .iter()
@@ -848,7 +828,8 @@ async fn unprovision_subscriptions(
         pool,
         redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching users from database")?;
 
     for charge in all_charges {
         debug!("Unprovisioning charge '{}'", to_base62(charge.id.0 as u64));
@@ -896,8 +877,11 @@ async fn unprovision_subscriptions(
                     badges.bits() as i64,
                     user.id as DBUserId,
                 )
-                .execute(&mut *transaction)
-                .await?;
+                .execute(&mut transaction)
+                .await
+                .internal_context(
+                    "querying database for `unprovision_subscriptions`",
+                )?;
 
                 true
             }
@@ -913,10 +897,10 @@ async fn unprovision_subscriptions(
                 let res = reqwest::Client::new()
                     .post(format!(
                         "{}/modrinth/v0/servers/{}/suspend",
-                        dotenvy::var("ARCHON_URL")?,
+                        ENV.ARCHON_URL,
                         server_id
                     ))
-                    .header("X-Master-Key", dotenvy::var("PYRO_API_KEY")?)
+                    .header("X-Master-Key", &ENV.PYRO_API_KEY)
                     .json(&serde_json::json!({
                         "reason": if charge.status == ChargeStatus::Cancelled || charge.status == ChargeStatus::Expiring {
                             "cancelled"
@@ -938,16 +922,10 @@ async fn unprovision_subscriptions(
 
         if unprovisioned {
             subscription.status = SubscriptionStatus::Unprovisioned;
-            subscription.upsert(&mut transaction).await?;
-
-            DBUsersSubscriptionsAffiliations::deactivate(
-                subscription.id,
-                &mut *transaction,
-            )
-            .await
-            .wrap_internal_err(
-                "failed to deactivate subscription affiliation",
-            )?;
+            subscription
+                .upsert(&mut transaction)
+                .await
+                .internal_context("updating err in database")?;
         }
 
         clear_cache_users.push(user.id);
@@ -960,8 +938,12 @@ async fn unprovision_subscriptions(
             .collect::<Vec<_>>(),
         redis,
     )
-    .await?;
-    transaction.commit().await?;
+    .await
+    .internal_context("clearing cached data from Redis")?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(())
 }
@@ -971,11 +953,17 @@ async fn process_redeemals(
     redis: &RedisPool,
 ) -> Result<(), ApiError> {
     // If an offer redeemal has been processing for over 5 minutes, it should be set pending.
-    UserRedeemal::update_stuck_5_minutes(pool).await?;
+    UserRedeemal::update_stuck_5_minutes(pool)
+        .await
+        .internal_context(
+            "updating database records for `process_redeemals`",
+        )?;
 
     // If an offer redeemal is pending, try processing it.
     // Try processing it.
-    let pending_redeemals = UserRedeemal::get_pending(pool, 100).await?;
+    let pending_redeemals = UserRedeemal::get_pending(pool, 100)
+        .await
+        .internal_context("fetching user redeemal from Redis")?;
     for redeemal in pending_redeemals {
         if let Err(error) =
             try_process_user_redeemal(pool, redis, redeemal).await

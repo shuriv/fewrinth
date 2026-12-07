@@ -1,5 +1,6 @@
 use std::{error::Error, sync::Arc, time::Instant};
 
+use anyhow::bail;
 use bytes::Bytes;
 use futures::TryStream;
 use reqwest::{Body, multipart::Part};
@@ -8,10 +9,12 @@ use uuid::Uuid;
 
 use super::MinecraftSkinVariant;
 use crate::{
-    ErrorKind,
     data::Credentials,
-    state::{MinecraftProfile, PROFILE_CACHE, ProfileCacheEntry},
-    util::fetch::REQWEST_CLIENT,
+    state::{
+        MINECRAFT_SERVICES_USER_AGENT, MinecraftProfile, PROFILE_CACHE,
+        ProfileCacheEntry,
+    },
+    util::fetch::INSECURE_REQWEST_CLIENT,
 };
 
 /// Provides operations for interacting with capes on a Minecraft player profile.
@@ -22,18 +25,19 @@ impl MinecraftCapeOperation {
         credentials: &Credentials,
         cape_id: Uuid,
     ) -> crate::Result<()> {
-        // Skip API call for offline users
-        if credentials.is_offline() {
+        // Skip API call for offline or Ely.by users
+        if credentials.is_offline() || credentials.is_ely_by() {
             return Ok(());
         }
         update_profile_cache_from_response(
-            REQWEST_CLIENT
-                .put("https://api.minecraftservices.com/minecraft/profile/capes/active")
-                .header("Content-Type", "application/json; charset=utf-8")
-                .header("Accept", "application/json")
-                .bearer_auth(&credentials.access_token)
-                .json(&json!({
-                    "capeId": cape_id.hyphenated(),
+            INSECURE_REQWEST_CLIENT
+				.put("https://api.minecraftservices.com/minecraft/profile/capes/active")
+				.header("Content-Type", "application/json; charset=utf-8")
+				.header("Accept", "application/json")
+				.header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+				.bearer_auth(&credentials.access_token)
+				.json(&json!({
+					"capeId": cape_id.hyphenated(),
                 }))
                 .send()
                 .await
@@ -45,18 +49,19 @@ impl MinecraftCapeOperation {
     }
 
     pub async fn unequip_any(credentials: &Credentials) -> crate::Result<()> {
-        // Skip API call for offline users
-        if credentials.is_offline() {
+        // Skip API call for offline or Ely.by users
+        if credentials.is_offline() || credentials.is_ely_by() {
             return Ok(());
         }
 
         update_profile_cache_from_response(
-            REQWEST_CLIENT
-                .delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
-                .header("Accept", "application/json")
-                .bearer_auth(&credentials.access_token)
-                .send()
-                .await
+			INSECURE_REQWEST_CLIENT
+				.delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+				.header("Accept", "application/json")
+				.header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+				.bearer_auth(&credentials.access_token)
+				.send()
+				.await
                 .and_then(|response| response.error_for_status())?
         )
         .await;
@@ -73,15 +78,15 @@ impl MinecraftSkinOperation {
         credentials: &Credentials,
         texture: TextureStream,
         variant: MinecraftSkinVariant,
-    ) -> crate::Result<()>
+    ) -> crate::Result<Option<Arc<MinecraftProfile>>>
     where
         TextureStream: TryStream + Send + 'static,
         TextureStream::Error: Into<Box<dyn Error + Send + Sync>>,
         Bytes: From<TextureStream::Ok>,
     {
-        // Skip API call for offline users
-        if credentials.is_offline() {
-            return Ok(());
+        // Skip API call for offline or Ely.by users
+        if credentials.is_offline() || credentials.is_ely_by() {
+            return Ok(None);
         }
 
         let form = reqwest::multipart::Form::new()
@@ -91,10 +96,7 @@ impl MinecraftSkinOperation {
                     MinecraftSkinVariant::Slim => "slim",
                     MinecraftSkinVariant::Classic => "classic",
                     _ => {
-                        return Err(ErrorKind::OtherError(
-                            "Cannot equip skin of unknown model variant".into(),
-                        )
-                        .into());
+                        bail!("cannot equip skin of unknown model variant");
                     }
                 },
             )
@@ -105,12 +107,13 @@ impl MinecraftSkinOperation {
                     .file_name("skin.png"),
             );
 
-        update_profile_cache_from_response(
-            REQWEST_CLIENT
+        let profile = update_profile_cache_from_response(
+            INSECURE_REQWEST_CLIENT
                 .post(
                     "https://api.minecraftservices.com/minecraft/profile/skins",
                 )
                 .header("Accept", "application/json")
+                .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
                 .bearer_auth(&credentials.access_token)
                 .multipart(form)
                 .send()
@@ -119,22 +122,23 @@ impl MinecraftSkinOperation {
         )
         .await;
 
-        Ok(())
+        Ok(profile)
     }
 
     pub async fn unequip_any(credentials: &Credentials) -> crate::Result<()> {
-        // Skip API call for offline users
-        if credentials.is_offline() {
+        // Skip API call for offline or Ely.by users
+        if credentials.is_offline() || credentials.is_ely_by() {
             return Ok(());
         }
 
         update_profile_cache_from_response(
-            REQWEST_CLIENT
-                .delete("https://api.minecraftservices.com/minecraft/profile/skins/active")
-                .header("Accept", "application/json")
-                .bearer_auth(&credentials.access_token)
-                .send()
-                .await
+			INSECURE_REQWEST_CLIENT
+				.delete("https://api.minecraftservices.com/minecraft/profile/skins/active")
+				.header("Accept", "application/json")
+				.header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+				.bearer_auth(&credentials.access_token)
+				.send()
+				.await
                 .and_then(|response| response.error_for_status())?
         )
         .await;
@@ -143,19 +147,24 @@ impl MinecraftSkinOperation {
     }
 }
 
-async fn update_profile_cache_from_response(response: reqwest::Response) {
+async fn update_profile_cache_from_response(
+    response: reqwest::Response,
+) -> Option<Arc<MinecraftProfile>> {
     let Some(mut profile) = response.json::<MinecraftProfile>().await.ok()
     else {
         tracing::warn!(
             "Failed to parse player profile from skin or cape operation response, not updating profile cache"
         );
-        return;
+        return None;
     };
 
     profile.fetch_time = Some(Instant::now());
+    let profile = Arc::new(profile);
 
     PROFILE_CACHE
         .lock()
         .await
-        .insert(profile.id, ProfileCacheEntry::Hit(Arc::new(profile)));
+        .insert(profile.id, ProfileCacheEntry::Hit(Arc::clone(&profile)));
+
+    Some(profile)
 }

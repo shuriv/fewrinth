@@ -1,4 +1,5 @@
 use crate::api::Result;
+use anyhow::Context;
 use chrono::{Duration, Utc};
 use tauri::plugin::TauriPlugin;
 use tauri::{Manager, Runtime, UserAttentionType};
@@ -32,6 +33,12 @@ pub async fn check_reachable() -> Result<()> {
 pub async fn login<R: Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<Option<Credentials>> {
+    Ok(sign_in(&app).await?)
+}
+
+async fn sign_in<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> theseus::Result<Option<Credentials>> {
     let flow = minecraft_auth::begin_login().await?;
 
     let start = Utc::now();
@@ -41,19 +48,19 @@ pub async fn login<R: Runtime>(
     }
 
     let window = tauri::WebviewWindowBuilder::new(
-        &app,
+        app,
         "signin",
-        tauri::WebviewUrl::External(flow.auth_request_uri.parse().map_err(
-            |_| {
-                theseus::ErrorKind::OtherError(
-                    "Error parsing auth redirect URL".to_string(),
-                )
-                .as_error()
-            },
-        )?),
+        tauri::WebviewUrl::External(
+            flow.auth_request_uri
+                .parse()
+                .context("error parsing auth redirect URL")?,
+        ),
     )
-    .title("Sign into Modrinth")
+    .title("Sign into Fewrinth")
     .always_on_top(true)
+    .min_inner_size(500.0, 500.0)
+    .inner_size(1000.0, 700.0)
+    .focused(true)
     .center()
     .build()?;
 
@@ -73,9 +80,9 @@ pub async fn login<R: Runtime>(
                 window.url()?.query_pairs().find(|x| x.0 == "code")
         {
             window.close()?;
-            let val = minecraft_auth::finish_login(&code.clone(), flow).await?;
-
-            return Ok(Some(val));
+            let credentials =
+                minecraft_auth::finish_login(&code.clone(), flow).await?;
+            return Ok(Some(credentials));
         }
 
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -97,27 +104,27 @@ pub async fn login_ely_by(
 /// Create an offline account with the given username
 #[tauri::command]
 pub async fn login_offline(username: String) -> Result<Credentials> {
-    // Validate username
-    if username.len() < 3 || username.len() > 16 {
+    let trimmed = username.trim().to_string();
+    if trimmed.len() < 3 || trimmed.len() > 16 {
         return Err(theseus::ErrorKind::InputError(
             "Username must be between 3 and 16 characters".to_string(),
         )
-        .as_error()
         .into());
     }
 
-    if !username.chars().all(|c| c.is_alphanumeric() || c == '_') {
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err(theseus::ErrorKind::InputError(
-            "Username can only contain letters, numbers, and underscores"
+            "Username can only contain ASCII letters, numbers, and underscores"
                 .to_string(),
         )
-        .as_error()
         .into());
     }
 
-    // Create offline credentials
     let credentials =
-        minecraft_auth::create_offline_credentials(username).await?;
+        minecraft_auth::create_offline_credentials(trimmed).await?;
 
     Ok(credentials)
 }

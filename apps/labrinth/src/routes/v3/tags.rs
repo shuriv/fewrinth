@@ -1,58 +1,35 @@
+use crate::util::MinecraftMeta;
+use crate::util::error::Context as _;
+use anyhow::anyhow;
 use std::collections::HashMap;
 
 use super::ApiError;
-use crate::database::models::categories::{
-    Category, LinkPlatform, ProjectType, ReportType,
+use crate::database::models::categories::{Category, ProjectType, ReportType};
+use crate::database::models::loader_item::{Loader, LoaderMetadata};
+use crate::models::exp::minecraft::{Environment, MrpackLoader};
+use crate::models::link_platform::LinkPlatform;
+use crate::models::minecraft::{
+    legacy_game_version_date, legacy_game_version_name,
 };
-use crate::database::models::loader_fields::{
-    Game, Loader, LoaderField, LoaderFieldEnumValue, LoaderFieldType,
-};
-use crate::database::redis::RedisPool;
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpResponse, get, web};
+use chrono::{DateTime, Utc};
+use minecraft_meta_model::upstream::mojang::VersionType;
+use strum::IntoEnumIterator;
+use xredis::RedisPool;
 
-use itertools::Itertools;
+use crate::database::PgPool;
+
 use serde_json::Value;
-use sqlx::PgPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.service(
-        web::scope("tag")
-            .route("category", web::get().to(category_list))
-            .route("loader", web::get().to(loader_list)),
-    )
-    .route("games", web::get().to(games_list))
-    .route("loader_field", web::get().to(loader_fields_list))
-    .route("license", web::get().to(license_list))
-    .route("license/{id}", web::get().to(license_text))
-    .route("link_platform", web::get().to(link_platform_list))
-    .route("report_type", web::get().to(report_type_list))
-    .route("project_type", web::get().to(project_type_list));
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct GameData {
-    pub slug: String,
-    pub name: String,
-    pub icon: Option<String>,
-    pub banner: Option<String>,
-}
-
-pub async fn games_list(
-    pool: web::Data<PgPool>,
-    redis: web::Data<RedisPool>,
-) -> Result<HttpResponse, ApiError> {
-    let results = Game::list(&**pool, &redis)
-        .await?
-        .into_iter()
-        .map(|x| GameData {
-            slug: x.slug,
-            name: x.name,
-            icon: x.icon_url,
-            banner: x.banner_url,
-        })
-        .collect::<Vec<_>>();
-
-    Ok(HttpResponse::Ok().json(results))
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(category_list_route)
+        .service(loader_list_route)
+        .service(loader_fields_list_route)
+        .service(license_list_route)
+        .service(license_text_route)
+        .service(link_platform_list_route)
+        .service(report_type_list_route)
+        .service(project_type_list_route);
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -63,12 +40,22 @@ pub struct CategoryData {
     pub header: String,
 }
 
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/tag/category")]
+pub async fn category_list_route(
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+) -> Result<HttpResponse, ApiError> {
+    category_list(pool, redis).await
+}
+
 pub async fn category_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
     let results = Category::list(&**pool, &redis)
-        .await?
+        .await
+        .internal_context("fetching category from Redis")?
         .into_iter()
         .map(|x| CategoryData {
             icon: x.icon,
@@ -88,40 +75,58 @@ pub struct LoaderData {
     pub supported_project_types: Vec<String>,
     pub supported_games: Vec<String>,
     pub supported_fields: Vec<String>, // Available loader fields for this loader
-    pub metadata: Value,
+    pub metadata: LoaderMetadata,
+}
+
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/tag/loader")]
+pub async fn loader_list_route(
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+) -> Result<HttpResponse, ApiError> {
+    loader_list(pool, redis).await
 }
 
 pub async fn loader_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let loaders = Loader::list(&**pool, &redis).await?;
-
-    let loader_fields = LoaderField::get_fields_per_loader(
-        &loaders.iter().map(|x| x.id).collect_vec(),
-        &**pool,
-        &redis,
-    )
-    .await?;
+    let loaders = Loader::list(&**pool, &redis)
+        .await
+        .internal_context("fetching loader from Redis")?;
 
     let mut results = loaders
         .into_iter()
-        .map(|x| LoaderData {
-            icon: x.icon,
-            name: x.loader,
-            supported_project_types: x.supported_project_types,
-            supported_games: x.supported_games,
-            supported_fields: loader_fields
-                .get(&x.id)
-                .map(|x| x.iter().map(|x| x.field.clone()).collect_vec())
-                .unwrap_or_default(),
-            metadata: x.metadata,
+        .map(|loader| {
+            let mut supported_fields =
+                vec!["game_versions".to_owned(), "environment".to_owned()];
+            if loader.loader == "mrpack" {
+                supported_fields.push("mrpack_loaders".to_owned());
+            }
+            LoaderData {
+                icon: loader.icon,
+                name: loader.loader,
+                supported_project_types: loader.supported_project_types,
+                supported_games: vec!["minecraft-java".to_owned()],
+                supported_fields,
+                metadata: loader.metadata,
+            }
         })
         .collect::<Vec<_>>();
 
-    results.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    results.sort_by_key(|a| a.name.to_lowercase());
 
     Ok(HttpResponse::Ok().json(results))
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct MinecraftTagValue {
+    pub value: String,
+    pub ordering: Option<i32>,
+    pub created: DateTime<Utc>,
+    #[serde(rename = "type")]
+    pub ty: Option<String>,
+    pub major: Option<bool>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -131,46 +136,99 @@ pub struct LoaderFieldsEnumQuery {
 }
 
 // Provides the variants for any enumerable loader field.
+#[utoipa::path(
+	tag = "tags",
+	params(
+		("loader_field" = String, Query),
+		("filters" = Option<HashMap<String, Value>>, Query)
+	),
+	responses((status = OK))
+)]
+#[get("/loader_field")]
+pub async fn loader_fields_list_route(
+    minecraft_meta: web::Data<MinecraftMeta>,
+    web::Query(query): web::Query<LoaderFieldsEnumQuery>,
+) -> Result<HttpResponse, ApiError> {
+    loader_fields_list(minecraft_meta, web::Query(query)).await
+}
+
 pub async fn loader_fields_list(
-    pool: web::Data<PgPool>,
+    minecraft_meta: web::Data<MinecraftMeta>,
     query: web::Query<LoaderFieldsEnumQuery>,
-    redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
     let query = query.into_inner();
-    let loader_field = LoaderField::get_fields_all(&**pool, &redis)
-        .await?
-        .into_iter()
-        .find(|x| x.field == query.loader_field)
-        .ok_or_else(|| {
-            ApiError::InvalidInput(format!(
-                "'{}' was not a valid loader field.",
+    let mut results = match query.loader_field.as_str() {
+        "game_versions" => {
+            let versions = minecraft_meta.minecraft_versions().await;
+            versions
+                .iter()
+                .map(|row| {
+                    let name = row.name.to_string();
+                    let ty = match row.version_type {
+                        VersionType::Release => "release",
+                        VersionType::Snapshot => "snapshot",
+                        VersionType::OldAlpha => "alpha",
+                        VersionType::OldBeta => "beta",
+                    };
+                    let created = row.released_at;
+                    Ok(MinecraftTagValue {
+                        value: legacy_game_version_name(&name).to_owned(),
+                        ordering: None,
+                        created: legacy_game_version_date(&name, created),
+                        ty: Some(ty.to_owned()),
+                        major: Some(matches!(
+                            row.version_type,
+                            VersionType::Release
+                        )),
+                    })
+                })
+                .collect::<Result<Vec<_>, ApiError>>()?
+        }
+        "environment" => Environment::iter()
+            .map(|value| MinecraftTagValue {
+                value: value.as_str().to_owned(),
+                ordering: None,
+                created: DateTime::<Utc>::UNIX_EPOCH,
+                ty: None,
+                major: None,
+            })
+            .collect(),
+        "mrpack_loaders" => MrpackLoader::iter()
+            .map(|value| MinecraftTagValue {
+                value: value.as_str().to_owned(),
+                ordering: None,
+                created: DateTime::<Utc>::UNIX_EPOCH,
+                ty: None,
+                major: None,
+            })
+            .collect(),
+        _ => {
+            return Err(ApiError::Request(anyhow!(
+                "`{}` is not a valid loader field",
                 query.loader_field
-            ))
-        })?;
-
-    let (LoaderFieldType::Enum(loader_field_enum_id)
-    | LoaderFieldType::ArrayEnum(loader_field_enum_id)) =
-        loader_field.field_type
-    else {
-        return Err(ApiError::InvalidInput(format!(
-            "'{}' is not an enumerable field, but an '{}' field.",
-            query.loader_field,
-            loader_field.field_type.to_str()
-        )));
+            )));
+        }
     };
 
-    let results: Vec<_> = if let Some(filters) = query.filters {
-        LoaderFieldEnumValue::list_filter(
-            loader_field_enum_id,
-            filters,
-            &**pool,
-            &redis,
-        )
-        .await?
-    } else {
-        LoaderFieldEnumValue::list(loader_field_enum_id, &**pool, &redis)
-            .await?
-    };
+    results.sort_by(|a, b| {
+        b.created
+            .cmp(&a.created)
+            .then_with(|| a.value.cmp(&b.value))
+    });
+    if let Some(filters) = query.filters {
+        results.retain(|value| {
+            filters.iter().all(|(key, expected)| match key.as_str() {
+                "type" => value
+                    .ty
+                    .as_deref()
+                    .is_some_and(|ty| expected.as_str() == Some(ty)),
+                "major" => value
+                    .major
+                    .is_some_and(|major| expected.as_bool() == Some(major)),
+                _ => false,
+            })
+        });
+    }
 
     Ok(HttpResponse::Ok().json(results))
 }
@@ -181,14 +239,20 @@ pub struct License {
     pub name: String,
 }
 
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/license")]
+pub async fn license_list_route() -> HttpResponse {
+    license_list().await
+}
+
 pub async fn license_list() -> HttpResponse {
     let licenses = spdx::identifiers::LICENSES;
     let mut results: Vec<License> = Vec::with_capacity(licenses.len());
 
-    for (short, name, _) in licenses {
+    for license in licenses {
         results.push(License {
-            short: short.to_string(),
-            name: name.to_string(),
+            short: license.name.to_string(),
+            name: license.full_name.to_string(),
         });
     }
 
@@ -199,6 +263,14 @@ pub async fn license_list() -> HttpResponse {
 pub struct LicenseText {
     pub title: String,
     pub body: String,
+}
+
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/license/{id}")]
+pub async fn license_text_route(
+    params: web::Path<(String,)>,
+) -> Result<HttpResponse, ApiError> {
+    license_text(params).await
 }
 
 pub async fn license_text(
@@ -220,9 +292,9 @@ pub async fn license_text(
         }));
     }
 
-    Err(ApiError::InvalidInput(
-        "Invalid SPDX identifier specified".to_string(),
-    ))
+    Err(ApiError::Request(anyhow!(
+        "Invalid SPDX identifier specified",
+    )))
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -231,34 +303,62 @@ pub struct LinkPlatformQueryData {
     pub donation: bool,
 }
 
-pub async fn link_platform_list(
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/link_platform")]
+pub async fn link_platform_list_route(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let results: Vec<LinkPlatformQueryData> =
-        LinkPlatform::list(&**pool, &redis)
-            .await?
-            .into_iter()
-            .map(|x| LinkPlatformQueryData {
-                name: x.name,
-                donation: x.donation,
-            })
-            .collect();
+    link_platform_list(pool, redis).await
+}
+
+pub async fn link_platform_list(
+    _pool: web::Data<PgPool>,
+    _redis: web::Data<RedisPool>,
+) -> Result<HttpResponse, ApiError> {
+    let results: Vec<LinkPlatformQueryData> = LinkPlatform::iter()
+        .map(|platform| LinkPlatformQueryData {
+            name: platform.to_string(),
+            donation: platform.is_donation(),
+        })
+        .collect();
     Ok(HttpResponse::Ok().json(results))
+}
+
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/report_type")]
+pub async fn report_type_list_route(
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+) -> Result<HttpResponse, ApiError> {
+    report_type_list(pool, redis).await
 }
 
 pub async fn report_type_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let results = ReportType::list(&**pool, &redis).await?;
+    let results = ReportType::list(&**pool, &redis)
+        .await
+        .internal_context("reading HTTP response body")?;
     Ok(HttpResponse::Ok().json(results))
+}
+
+#[utoipa::path(tag = "tags", responses((status = OK)))]
+#[get("/project_type")]
+pub async fn project_type_list_route(
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+) -> Result<HttpResponse, ApiError> {
+    project_type_list(pool, redis).await
 }
 
 pub async fn project_type_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let results = ProjectType::list(&**pool, &redis).await?;
+    let results = ProjectType::list(&**pool, &redis)
+        .await
+        .internal_context("fetching project type from Redis")?;
     Ok(HttpResponse::Ok().json(results))
 }

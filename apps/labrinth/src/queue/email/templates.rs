@@ -1,23 +1,28 @@
 use super::MailError;
+use crate::database::PgTransaction;
 use crate::database::models::ids::*;
 use crate::database::models::notifications_template_item::{
     NotificationTemplate, get_or_set_cached_dynamic_html,
 };
-use crate::database::models::{
-    DBOrganization, DBProject, DBUser, DatabaseError,
-};
-use crate::database::redis::RedisPool;
+use crate::database::models::report_item::DBReport;
+use crate::database::models::{DBOrganization, DBProject, DBUser};
+use crate::env::ENV;
 use crate::models::v3::notifications::NotificationBody;
 use crate::routes::ApiError;
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
+use crate::util::http::HTTP_CLIENT;
+use anyhow::anyhow;
 use ariadne::ids::base62_impl::to_base62;
 use futures::TryFutureExt;
 use lettre::Message;
 use lettre::message::{Mailbox, MultiPart, SinglePart};
+use serde::Deserialize;
 use sqlx::query;
 use std::collections::HashMap;
 use std::time::Duration;
 use tracing::{error, warn};
+use xredis::RedisPool;
 
 const USER_NAME: &str = "user.name";
 const USER_EMAIL: &str = "user.email";
@@ -59,6 +64,10 @@ const ORGINVITE_INVITER_NAME: &str = "organizationinvite.inviter.name";
 const ORGINVITE_ORG_NAME: &str = "organizationinvite.organization.name";
 const ORGINVITE_ROLE_NAME: &str = "organizationinvite.role.name";
 
+const SERVERINVITE_INVITER_NAME: &str = "inviter.name";
+const SERVERINVITE_SERVER_NAME: &str = "server.name";
+const SERVERINVITE_ROLE_NAME: &str = "server.role";
+
 const STATUSCHANGE_PROJECT_NAME: &str = "statuschange.project.name";
 const STATUSCHANGE_OLD_STATUS: &str = "statuschange.old.status";
 const STATUSCHANGE_NEW_STATUS: &str = "statuschange.new.status";
@@ -84,6 +93,8 @@ const NEWOWNER_NAME: &str = "new_owner.name";
 const PAYOUTAVAILABLE_AMOUNT: &str = "payout.amount";
 const PAYOUTAVAILABLE_PERIOD: &str = "payout.period";
 
+const DISCORD_LINK_URL: &str = "discord.link_url";
+
 #[derive(Clone)]
 pub struct MailingIdentity {
     from_name: String,
@@ -93,19 +104,27 @@ pub struct MailingIdentity {
 }
 
 impl MailingIdentity {
-    pub fn from_env() -> dotenvy::Result<Self> {
-        Ok(Self {
-            from_name: dotenvy::var("SMTP_FROM_NAME")?,
-            from_address: dotenvy::var("SMTP_FROM_ADDRESS")?,
-            reply_name: dotenvy::var("SMTP_REPLY_TO_NAME").ok(),
-            reply_address: dotenvy::var("SMTP_REPLY_TO_ADDRESS").ok(),
-        })
+    pub fn from_env() -> Self {
+        Self {
+            from_name: ENV.SMTP_FROM_NAME.clone(),
+            from_address: ENV.SMTP_FROM_ADDRESS.clone(),
+            reply_name: if ENV.SMTP_REPLY_TO_NAME.is_empty() {
+                None
+            } else {
+                Some(ENV.SMTP_REPLY_TO_NAME.clone())
+            },
+            reply_address: if ENV.SMTP_REPLY_TO_ADDRESS.is_empty() {
+                None
+            } else {
+                Some(ENV.SMTP_REPLY_TO_ADDRESS.clone())
+            },
+        }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub async fn build_email(
-    exec: &mut sqlx::PgTransaction<'_>,
+    exec: &mut PgTransaction<'_>,
     redis: &RedisPool,
     client: &reqwest::Client,
     user_id: DBUserId,
@@ -116,7 +135,11 @@ pub async fn build_email(
 ) -> Result<Message, ApiError> {
     let get_html_body = async {
         let result: Result<Result<String, reqwest::Error>, ApiError> =
-            match template.get_cached_html_data(redis).await? {
+            match template
+                .get_cached_html_data(redis)
+                .await
+                .internal_context("fetching email template HTML from Redis")?
+            {
                 Some(html_body) => Ok(Ok(html_body)),
                 None => {
                     let result = client
@@ -130,7 +153,10 @@ pub async fn build_email(
                     if let Ok(ref body) = result {
                         template
                             .set_cached_html_data(body.clone(), redis)
-                            .await?;
+                            .await
+                            .internal_context(
+                                "updating database records for `build_email`",
+                            )?;
                     }
 
                     Ok(result)
@@ -147,9 +173,10 @@ pub async fn build_email(
         reply_address,
     } = from;
 
-    let db_user = DBUser::get_id(user_id, &mut **exec, redis)
-        .await?
-        .ok_or(DatabaseError::Database(sqlx::Error::RowNotFound))?;
+    let db_user = DBUser::get_id(user_id, &mut *exec, redis)
+        .await
+        .internal_context("fetching user from database")?
+        .internal_context("finding email recipient in database")?;
 
     let map = [
         (USER_NAME, db_user.username),
@@ -161,17 +188,24 @@ pub async fn build_email(
     let (html_body_result, either) = futures::try_join!(
         get_html_body,
         collect_template_variables(exec, redis, user_id, body, map)
-    )?;
+    )
+    .api_context("executing `collect_template_variables`")?;
 
     let mut message_builder = Message::builder().from(Mailbox::new(
         Some(from_name),
-        from_address.parse().map_err(MailError::from)?,
+        from_address
+            .parse()
+            .map_err(MailError::from)
+            .internal_context("reading HTTP response body")?,
     ));
 
     if let Some((name, address)) = reply_name.zip(reply_address) {
         message_builder = message_builder.reply_to(Mailbox::new(
             Some(name),
-            address.parse().map_err(MailError::from)?,
+            address
+                .parse()
+                .map_err(MailError::from)
+                .internal_context("reading HTTP response body")?,
         ));
     }
 
@@ -225,27 +259,32 @@ pub async fn build_email(
             html: Some(html),
         } => message_builder
             .multipart(MultiPart::alternative_plain_html(plaintext, html))
-            .map_err(MailError::from)?,
+            .map_err(MailError::from)
+            .internal_context(
+                "executing `MultiPart::alternative_plain_html`",
+            )?,
 
         Body {
             plaintext: Some(plaintext),
             html: None,
         } => message_builder
             .singlepart(SinglePart::plain(plaintext))
-            .map_err(MailError::from)?,
+            .map_err(MailError::from)
+            .internal_context("executing `SinglePart::plain`")?,
 
         Body {
             plaintext: None,
             html: Some(html),
         } => message_builder
             .singlepart(SinglePart::html(html))
-            .map_err(MailError::from)?,
+            .map_err(MailError::from)
+            .internal_context("executing `SinglePart::html`")?,
 
         Body {
             plaintext: None,
             html: None,
         } => {
-            return Err(ApiError::Internal(eyre::eyre!(
+            return Err(ApiError::Internal(anyhow!(
                 "Neither HTML or plaintext could be generated"
             )));
         }
@@ -296,8 +335,75 @@ enum EmailTemplate {
     },
 }
 
+#[derive(Deserialize)]
+struct SharedInstance {
+    name: String,
+}
+
+async fn resolve_report_title(
+    exec: &mut PgTransaction<'_>,
+    report_id: DBReportId,
+    title: String,
+) -> Result<String, ApiError> {
+    if title != "unknown" {
+        return Ok(title);
+    }
+
+    let Some(report) = DBReport::get(report_id, &mut *exec)
+        .await
+        .internal_context("fetching report from database")?
+    else {
+        return Ok(title);
+    };
+    let Some(shared_instance_id) = report.shared_instance_id else {
+        return Ok(title);
+    };
+
+    let instance_id = to_base62(shared_instance_id.0 as u64);
+    let with_version = |name: String| match report.shared_instance_version_id {
+        Some(version) => format!("{name} (version {version})"),
+        None => name,
+    };
+    let fallback = with_version(format!("shared instance {instance_id}"));
+    let response = HTTP_CLIENT
+        .get(format!(
+            "{}/v1/instances/{instance_id}",
+            ENV.SHARED_INSTANCES_URL
+        ))
+        .bearer_auth(&ENV.SHARED_INSTANCES_KEY)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status);
+
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            warn!(
+                %error,
+                report_id = report_id.0,
+                %instance_id,
+                "Failed to fetch shared instance name for report email"
+            );
+            return Ok(fallback);
+        }
+    };
+
+    match response.json::<SharedInstance>().await {
+        Ok(instance) => Ok(with_version(instance.name)),
+        Err(error) => {
+            warn!(
+                %error,
+                report_id = report_id.0,
+                %instance_id,
+                "Failed to parse shared instance name for report email"
+            );
+            Ok(fallback)
+        }
+    }
+}
+
 async fn collect_template_variables(
-    exec: &mut sqlx::PgTransaction<'_>,
+    exec: &mut PgTransaction<'_>,
     redis: &RedisPool,
     user_id: DBUserId,
     n: &NotificationBody,
@@ -315,8 +421,9 @@ async fn collect_template_variables(
                 exec,
                 redis,
             )
-            .await?
-            .ok_or_else(|| DatabaseError::Database(sqlx::Error::RowNotFound))?
+            .await
+            .internal_context("fetching email project")?
+            .internal_context("finding email project in database")?
             .inner;
 
             map.insert(PROJECT_ID, to_base62(project_id.0));
@@ -329,7 +436,7 @@ async fn collect_template_variables(
             let result = query!(
                 r#"
                 SELECT
-                  r.created,
+                  r.created AS "created!",
                   COALESCE(m.name, v.version_number, u.username, 'unknown') "title!"
                 FROM reports r
                 LEFT JOIN mods m ON r.mod_id = m.id
@@ -339,11 +446,20 @@ async fn collect_template_variables(
                 "#,
                 report_id.0 as i64
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await.internal_context("querying database for `collect_template_variables`")?;
 
             map.insert(REPORT_ID, to_base62(report_id.0));
-            map.insert(REPORT_TITLE, result.title);
+            map.insert(
+                REPORT_TITLE,
+                resolve_report_title(
+                    exec,
+                    DBReportId(report_id.0 as i64),
+                    result.title,
+                )
+                .await
+                .api_context("executing `resolve_report_title`")?,
+            );
             map.insert(REPORT_DATE, date_human_readable(result.created));
             Ok(EmailTemplate::Static(map))
         }
@@ -361,10 +477,19 @@ async fn collect_template_variables(
                 "#,
                 report_id.0 as i64
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await.internal_context("querying database for `collect_template_variables`")?;
 
-            map.insert(REPORT_TITLE, result.title);
+            map.insert(
+                REPORT_TITLE,
+                resolve_report_title(
+                    exec,
+                    DBReportId(report_id.0 as i64),
+                    result.title,
+                )
+                .await
+                .api_context("executing `resolve_report_title`")?,
+            );
             map.insert(NEWREPORT_ID, to_base62(report_id.0));
             Ok(EmailTemplate::Static(map))
         }
@@ -376,8 +501,11 @@ async fn collect_template_variables(
                 "#,
                 project_id.0 as i64
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await
+            .internal_context(
+                "querying database for `collect_template_variables`",
+            )?;
 
             map.insert(PROJECT_ID, to_base62(project_id.0));
             map.insert(PROJECT_NAME, result.name);
@@ -395,8 +523,9 @@ async fn collect_template_variables(
                 exec,
                 redis,
             )
-            .await?
-            .ok_or_else(|| DatabaseError::Database(sqlx::Error::RowNotFound))?
+            .await
+            .internal_context("fetching email project")?
+            .internal_context("finding email project in database")?
             .inner;
 
             map.insert(PROJECT_ID, to_base62(project_id.0));
@@ -414,11 +543,12 @@ async fn collect_template_variables(
         } => {
             let project = DBProject::get_id(
                 DBProjectId(project_id.0 as i64),
-                &mut **exec,
+                &mut *exec,
                 redis,
             )
-            .await?
-            .ok_or_else(|| DatabaseError::Database(sqlx::Error::RowNotFound))?
+            .await
+            .internal_context("fetching email project")?
+            .internal_context("finding email project in database")?
             .inner;
 
             map.insert(PROJECT_ID, to_base62(project_id.0));
@@ -428,13 +558,12 @@ async fn collect_template_variables(
             if let Some(new_owner_user_id) = new_owner_user_id {
                 let user = DBUser::get_id(
                     DBUserId(new_owner_user_id.0 as i64),
-                    &mut **exec,
+                    &mut *exec,
                     redis,
                 )
-                .await?
-                .ok_or_else(|| {
-                    DatabaseError::Database(sqlx::Error::RowNotFound)
-                })?;
+                .await
+                .internal_context("fetching user from database")?
+                .internal_context("finding new owner user in database")?;
 
                 map.insert(NEWOWNER_TYPE, "user".to_string());
                 map.insert(NEWOWNER_TYPE_CAPITALIZED, "User".to_string());
@@ -444,13 +573,14 @@ async fn collect_template_variables(
             {
                 let org = DBOrganization::get_id(
                     DBOrganizationId(new_owner_organization_id.0 as i64),
-                    &mut **exec,
+                    &mut *exec,
                     redis,
                 )
-                .await?
-                .ok_or_else(|| {
-                    DatabaseError::Database(sqlx::Error::RowNotFound)
-                })?;
+                .await
+                .internal_context("fetching organization from database")?
+                .internal_context(
+                    "finding new owner organization in database",
+                )?;
 
                 map.insert(NEWOWNER_TYPE, "organization".to_string());
                 map.insert(
@@ -484,8 +614,11 @@ async fn collect_template_variables(
                 project_id.0 as i64,
                 user_id.0 as i64
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await
+            .internal_context(
+                "querying database for `collect_template_variables`",
+            )?;
 
             map.insert(TEAMINVITE_INVITER_NAME, result.inviter_name);
             map.insert(TEAMINVITE_PROJECT_NAME, result.project_name);
@@ -516,8 +649,11 @@ async fn collect_template_variables(
                 organization_id.0 as i64,
                 user_id.0 as i64
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await
+            .internal_context(
+                "querying database for `collect_template_variables`",
+            )?;
 
             map.insert(ORGINVITE_INVITER_NAME, result.inviter_name);
             map.insert(ORGINVITE_ORG_NAME, result.organization_name);
@@ -544,8 +680,11 @@ async fn collect_template_variables(
                 project_id.0 as i64,
                 user_id.0 as i64,
             )
-            .fetch_one(&mut **exec)
-            .await?;
+            .fetch_one(&mut *exec)
+            .await
+            .internal_context(
+                "querying database for `collect_template_variables`",
+            )?;
 
             map.insert(STATUSCHANGE_PROJECT_NAME, result.project_name);
             map.insert(STATUSCHANGE_OLD_STATUS, old_status.as_str().to_owned());
@@ -557,9 +696,7 @@ async fn collect_template_variables(
         NotificationBody::ResetPassword { flow } => {
             let url = format!(
                 "{}/{}?flow={}",
-                dotenvy::var("SITE_URL")?,
-                dotenvy::var("SITE_RESET_PASSWORD_PATH")?,
-                flow
+                ENV.SITE_URL, ENV.SITE_RESET_PASSWORD_PATH, flow
             );
 
             map.insert(RESETPASSWORD_URL, url);
@@ -570,9 +707,7 @@ async fn collect_template_variables(
         NotificationBody::VerifyEmail { flow } => {
             let url = format!(
                 "{}/{}?flow={}",
-                dotenvy::var("SITE_URL")?,
-                dotenvy::var("SITE_VERIFY_EMAIL_PATH")?,
-                flow
+                ENV.SITE_URL, ENV.SITE_VERIFY_EMAIL_PATH, flow
             );
 
             map.insert(VERIFYEMAIL_URL, url);
@@ -592,21 +727,26 @@ async fn collect_template_variables(
         | NotificationBody::PasswordChanged
         | NotificationBody::PasswordRemoved => Ok(EmailTemplate::Static(map)),
 
+        NotificationBody::DiscordRoleCreatorClub => {
+            map.insert(
+                DISCORD_LINK_URL,
+                format!("{}/discord/link", ENV.SITE_URL.trim_end_matches('/')),
+            );
+
+            Ok(EmailTemplate::Static(map))
+        }
+
         NotificationBody::EmailChanged {
             new_email,
             to_email: _,
         } => {
-            map.insert(EMAILCHANGED_NEW_EMAIL, new_email.clone());
+            map.insert(EMAILCHANGED_NEW_EMAIL, censor_email_address(new_email));
 
             Ok(EmailTemplate::Static(map))
         }
 
         NotificationBody::PaymentFailed { amount, service } => {
-            let url = format!(
-                "{}/{}",
-                dotenvy::var("SITE_URL")?,
-                dotenvy::var("SITE_BILLING_PATH")?,
-            );
+            let url = format!("{}/{}", ENV.SITE_URL, ENV.SITE_BILLING_PATH,);
 
             let mut map = HashMap::new();
             map.insert(PAYMENTFAILED_AMOUNT, amount.clone());
@@ -706,12 +846,12 @@ async fn collect_template_variables(
             // Resolve product metadata via price_id join
             if let Some(info) = crate::database::models::user_subscription_item::DBUserSubscription::get(
                 (*subscription_id).into(),
-                &mut **exec,
+                &mut *exec,
             )
             .await
             .ok()
             .flatten()
-                && let Ok(Some(pinfo)) = crate::database::models::products_tax_identifier_item::product_info_by_product_price_id(info.price_id, &mut **exec).await {
+                && let Ok(Some(pinfo)) = crate::database::models::products_tax_identifier_item::product_info_by_product_price_id(info.price_id, &mut *exec).await {
                     let label = match pinfo.product_metadata {
                         crate::models::billing::ProductMetadata::Pyro { .. } => "server".to_string(),
                         crate::models::billing::ProductMetadata::Medal { .. } => "server".to_string(),
@@ -729,11 +869,37 @@ async fn collect_template_variables(
             key,
         } => Ok(EmailTemplate::Dynamic {
             variables: map,
-            body: dynamic_email_body(redis, title, body_md, key).await?,
+            body: dynamic_email_body(redis, title, body_md, key)
+                .await
+                .api_context("executing `dynamic_email_body`")?,
             title: title.to_string(),
         }),
 
+        NotificationBody::ServerInvite {
+            server_name,
+            invited_by,
+            role,
+            ..
+        } => {
+            let inviter = DBUser::get_id(
+                DBUserId(invited_by.0 as i64),
+                &mut *exec,
+                redis,
+            )
+            .await
+            .internal_context("fetching user from database")?
+            .internal_context("finding server invite sender in database")?;
+
+            map.insert(SERVERINVITE_INVITER_NAME, inviter.username);
+            map.insert(SERVERINVITE_SERVER_NAME, server_name.clone());
+            map.insert(SERVERINVITE_ROLE_NAME, role.clone());
+
+            Ok(EmailTemplate::Static(map))
+        }
+
         NotificationBody::ProjectUpdate { .. }
+        | NotificationBody::SharedInstanceInvite { .. }
+        | NotificationBody::SharedInstanceQuarantined { .. }
         | NotificationBody::ModeratorMessage { .. }
         | NotificationBody::LegacyMarkdown { .. }
         | NotificationBody::Unknown => Ok(EmailTemplate::Static(map)),
@@ -747,8 +913,7 @@ async fn dynamic_email_body(
     key: &str,
 ) -> Result<String, ApiError> {
     get_or_set_cached_dynamic_html(redis, key, || async {
-        let site_url = dotenvy::var("SITE_URL")
-            .wrap_internal_err("SITE_URL is not set")?;
+        let site_url = &ENV.SITE_URL;
         let site_url = site_url.trim_end_matches('/');
 
         let url = format!("{site_url}/_internal/templates/email/dynamic");
@@ -762,15 +927,34 @@ async fn dynamic_email_body(
                 }))
                 .send()
                 .await
-                .and_then(|res| res.error_for_status())?
+                .and_then(|res| res.error_for_status())
+                .internal_context("deserializing HTTP response")?
                 .bytes()
-                .await?
+                .await
+                .internal_context("deserializing HTTP response")?
                 .as_ref(),
         )
-        .wrap_internal_err("email body is not valid UTF-8")
+        .internal_context("email body is not valid UTF-8")
         .map(ToOwned::to_owned)
     })
     .await
+}
+
+fn censor_email_address(email: &str) -> String {
+    const MASK: &str = "***";
+
+    let Some((local, domain)) = email.rsplit_once('@') else {
+        return mask_local_part(email, MASK);
+    };
+
+    format!("{}@{domain}", mask_local_part(local, MASK))
+}
+
+fn mask_local_part(local: &str, mask: &str) -> String {
+    match local.chars().next() {
+        Some(first) => format!("{first}{mask}"),
+        None => mask.to_string(),
+    }
 }
 
 fn date_human_readable(date: chrono::DateTime<chrono::Utc>) -> String {

@@ -10,8 +10,9 @@
 use crate::cas::{CasHash, CasStore, ExpectedDigests, Sha1Hash};
 use crate::manifest::ManifestFile;
 use notify::{RecursiveMode, Watcher};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::fs;
 use tokio_util::sync::CancellationToken;
 
@@ -174,10 +175,20 @@ impl DownloadsWatcher {
         drop(tx);
         let _watchers = watchers;
 
+        let mut rejected_cache: HashMap<PathBuf, (u64, Option<SystemTime>)> =
+            HashMap::new();
+
         // A file may already be present.
         for dir in &self.dirs {
-            self.scan_dir(store, dir, requests, &mut remaining, &mut matched)
-                .await;
+            self.scan_dir(
+                store,
+                dir,
+                requests,
+                &mut remaining,
+                &mut matched,
+                &mut rejected_cache,
+            )
+            .await;
         }
 
         if remaining.is_empty() {
@@ -210,6 +221,8 @@ impl DownloadsWatcher {
                 () = wait_cancelled(cancel) => Wake::Stop,
             };
 
+            let matched_before = matched.len();
+
             match wake {
                 Wake::Event(Some(path)) => {
                     self.try_path(
@@ -218,6 +231,7 @@ impl DownloadsWatcher {
                         requests,
                         &mut remaining,
                         &mut matched,
+                        &mut rejected_cache,
                     )
                     .await;
                 }
@@ -230,6 +244,7 @@ impl DownloadsWatcher {
                             requests,
                             &mut remaining,
                             &mut matched,
+                            &mut rejected_cache,
                         )
                         .await;
                     }
@@ -237,8 +252,8 @@ impl DownloadsWatcher {
                 Wake::Stop => return Ok(matched),
             }
 
-            if !matched.is_empty() {
-                // Reset the timeout on every catch.
+            if matched.len() > matched_before {
+                // Reset the timeout only when a new download matches.
                 deadline = tokio::time::Instant::now() + timeout;
             }
 
@@ -255,6 +270,7 @@ impl DownloadsWatcher {
         requests: &[WatchRequest],
         remaining: &mut Vec<usize>,
         matched: &mut Vec<MatchedDownload>,
+        rejected_cache: &mut HashMap<PathBuf, (u64, Option<SystemTime>)>,
     ) {
         let Ok(mut entries) = fs::read_dir(dir).await else {
             return;
@@ -264,8 +280,15 @@ impl DownloadsWatcher {
             if remaining.is_empty() {
                 return;
             }
-            self.try_path(store, &entry.path(), requests, remaining, matched)
-                .await;
+            self.try_path(
+                store,
+                &entry.path(),
+                requests,
+                remaining,
+                matched,
+                rejected_cache,
+            )
+            .await;
         }
     }
 
@@ -276,6 +299,7 @@ impl DownloadsWatcher {
         requests: &[WatchRequest],
         remaining: &mut Vec<usize>,
         matched: &mut Vec<MatchedDownload>,
+        rejected_cache: &mut HashMap<PathBuf, (u64, Option<SystemTime>)>,
     ) {
         if remaining.is_empty() {
             return;
@@ -287,8 +311,14 @@ impl DownloadsWatcher {
             .map(|index| requests[*index].clone())
             .collect();
 
-        if let Some((position, found)) =
-            match_candidate(store, path, &pending, self.stable_for).await
+        if let Some((position, found)) = match_candidate(
+            store,
+            path,
+            &pending,
+            self.stable_for,
+            rejected_cache,
+        )
+        .await
         {
             let request_index = remaining.remove(position);
             matched.push(MatchedDownload {
@@ -312,6 +342,7 @@ async fn match_candidate(
     path: &Path,
     requests: &[WatchRequest],
     stable_for: Duration,
+    rejected_cache: &mut HashMap<PathBuf, (u64, Option<SystemTime>)>,
 ) -> Option<(usize, FoundDownload)> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     if !ACCEPTED_EXTENSIONS.contains(&extension.as_str()) {
@@ -320,6 +351,11 @@ async fn match_candidate(
 
     let meta = fs::metadata(path).await.ok()?;
     if !meta.is_file() {
+        return None;
+    }
+
+    let fingerprint = (meta.len(), meta.modified().ok());
+    if rejected_cache.get(path) == Some(&fingerprint) {
         return None;
     }
 
@@ -361,6 +397,13 @@ async fn match_candidate(
                 },
             ));
         }
+    }
+
+    if let Ok(post_meta) = fs::metadata(path).await {
+        rejected_cache.insert(
+            path.to_path_buf(),
+            (post_meta.len(), post_meta.modified().ok()),
+        );
     }
 
     None

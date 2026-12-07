@@ -4,9 +4,10 @@ use crate::common::api_v2::ApiV2;
 use actix_http::StatusCode;
 use actix_web::test;
 use futures::StreamExt;
-use labrinth::models::ids::VersionId;
 use labrinth::{
+    models::ids::VersionId,
     models::projects::{Loader, VersionStatus, VersionType},
+    models::v2::projects::{LegacySideType, LegacyVersion},
     routes::v2::version_file::FileUpdateData,
 };
 use serde_json::json;
@@ -15,7 +16,7 @@ use crate::common::api_v2::request_data::get_public_project_creation_data;
 use crate::common::dummy_data::{DummyProjectAlpha, DummyProjectBeta};
 use crate::common::environment::{TestEnvironment, with_test_environment};
 use crate::common::{
-    database::{ENEMY_USER_PAT, USER_USER_PAT},
+    database::{ADMIN_USER_PAT, ENEMY_USER_PAT, MOD_USER_PAT, USER_USER_PAT},
     dummy_data::TestFile,
 };
 
@@ -135,6 +136,115 @@ pub async fn test_patch_version() {
                 vec!["1.20.1", "1.20.2", "1.20.4"]
             ); // From last patch
             assert_eq!(version.loaders, vec![Loader("fabric".to_string())]);
+        },
+    )
+    .await;
+}
+
+#[actix_rt::test]
+async fn update_files_respects_processing_project_visibility() {
+    with_test_environment(
+        None,
+        |test_env: TestEnvironment<ApiV2>| async move {
+            let api = &test_env.api;
+            let project = &test_env.dummy.project_alpha;
+
+            for pat in [ENEMY_USER_PAT, None] {
+                let versions = api
+                    .update_files_deserialized_common(
+                        "sha1",
+                        vec![project.file_hash.clone()],
+                        None,
+                        None,
+                        None,
+                        pat,
+                    )
+                    .await;
+                assert_eq!(versions.len(), 1);
+                assert_eq!(
+                    versions[&project.file_hash].id.to_string(),
+                    project.version_id
+                );
+            }
+
+            let response = api
+                .edit_project(
+                    &project.project_slug,
+                    json!({ "status": "processing" }),
+                    ADMIN_USER_PAT,
+                )
+                .await;
+            assert_status!(&response, StatusCode::NO_CONTENT);
+            let processing_project = api
+                .get_project_deserialized(&project.project_slug, ADMIN_USER_PAT)
+                .await;
+            assert_eq!(
+                processing_project.status,
+                labrinth::models::v2::projects::ProjectStatus::Processing
+            );
+
+            // Entering review does not change the visibility of an approved
+            // project, so everyone can still resolve its files.
+            for pat in [USER_USER_PAT, MOD_USER_PAT, ENEMY_USER_PAT, None] {
+                let versions = api
+                    .update_files_deserialized_common(
+                        "sha1",
+                        vec![project.file_hash.clone()],
+                        None,
+                        None,
+                        None,
+                        pat,
+                    )
+                    .await;
+                assert_eq!(versions.len(), 1);
+                assert_eq!(
+                    versions[&project.file_hash].id.to_string(),
+                    project.version_id
+                );
+            }
+
+            // A project that has never been reviewed is effectively private,
+            // even while it is in review.
+            let beta = &test_env.dummy.project_beta;
+            let response = api
+                .edit_project(
+                    &beta.project_slug,
+                    json!({ "status": "processing" }),
+                    USER_USER_PAT,
+                )
+                .await;
+            assert_status!(&response, StatusCode::NO_CONTENT);
+
+            for pat in [ENEMY_USER_PAT, None] {
+                let versions = api
+                    .update_files_deserialized_common(
+                        "sha1",
+                        vec![beta.file_hash.clone()],
+                        None,
+                        None,
+                        None,
+                        pat,
+                    )
+                    .await;
+                assert!(versions.is_empty());
+            }
+            for pat in [USER_USER_PAT, MOD_USER_PAT] {
+                let versions = api
+                    .update_files_deserialized_common(
+                        "sha1",
+                        vec![beta.file_hash.clone()],
+                        None,
+                        None,
+                        None,
+                        pat,
+                    )
+                    .await;
+                assert_eq!(versions.len(), 1);
+                assert_eq!(
+                    versions[&beta.file_hash].id.to_string(),
+                    beta.version_id
+                );
+            }
         },
     )
     .await;
@@ -510,6 +620,94 @@ async fn add_version_project_types_v2() {
             // When we get the project as v3, it should display 'modpack' as the project_type, and 'mrpack' as the loader
 
             // The project should be a modpack project
+        },
+    )
+    .await;
+}
+
+#[actix_rt::test]
+async fn add_version_accepts_environment_v2() {
+    with_test_environment(
+        None,
+        |test_env: TestEnvironment<ApiV2>| async move {
+            let api = &test_env.api;
+
+            let (test_project, test_versions) = api
+                .add_public_project(
+                    "test-version-environment",
+                    None,
+                    None,
+                    USER_USER_PAT,
+                )
+                .await;
+            assert_eq!(test_versions.len(), 0);
+
+            let patch = json!([{
+                "op": "add",
+                "path": "/environment",
+                "value": "server_only_client_optional"
+            }]);
+
+            let resp = api
+                .add_public_version(
+                    test_project.id,
+                    "1.0.0",
+                    TestFile::build_random_jar(),
+                    None,
+                    Some(serde_json::from_value(patch).unwrap()),
+                    USER_USER_PAT,
+                )
+                .await;
+            assert_status!(&resp, StatusCode::OK);
+            let version: LegacyVersion = test::read_body_json(resp).await;
+            assert_eq!(version.environment, "server_only_client_optional");
+
+            let project = api
+                .get_project_deserialized(
+                    &test_project.slug.unwrap(),
+                    USER_USER_PAT,
+                )
+                .await;
+            assert_eq!(project.client_side, LegacySideType::Optional);
+            assert_eq!(project.server_side, LegacySideType::Required);
+            assert_eq!(
+                project.environment,
+                vec!["server_only_client_optional".to_string()]
+            );
+        },
+    )
+    .await;
+}
+
+#[actix_rt::test]
+async fn create_project_initial_version_accepts_environment_v2() {
+    with_test_environment(
+        None,
+        |test_env: TestEnvironment<ApiV2>| async move {
+            let api = &test_env.api;
+            let slug = "test-project-version-environment";
+            let patch = json!([{
+                "op": "add",
+                "path": "/initial_versions/0/environment",
+                "value": "client_only_server_optional"
+            }]);
+            let creation_data = get_public_project_creation_data(
+                slug,
+                Some(TestFile::build_random_jar()),
+                Some(serde_json::from_value(patch).unwrap()),
+            );
+
+            let resp = api.create_project(creation_data, USER_USER_PAT).await;
+            assert_status!(&resp, StatusCode::OK);
+
+            let project =
+                api.get_project_deserialized(slug, USER_USER_PAT).await;
+            assert_eq!(project.client_side, LegacySideType::Required);
+            assert_eq!(project.server_side, LegacySideType::Optional);
+            assert_eq!(
+                project.environment,
+                vec!["client_only_server_optional".to_string()]
+            );
         },
     )
     .await;

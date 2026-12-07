@@ -51,26 +51,29 @@
 					<SpinnerIcon class="size-8 animate-spin text-contrast" />
 				</div>
 				<template v-else>
-					<ButtonStyled
+					<Button
 						v-for="method in paymentOptions"
 						:key="method.value"
-						:color="withdrawData.selection.method === method.value ? 'green' : 'standard'"
-						:highlighted="withdrawData.selection.method === method.value"
-						type="chip"
+						:type="withdrawData.selection.method === method.value ? 'colored' : 'base'"
+						:color="withdrawData.selection.method === method.value ? 'green' : undefined"
+						class="!justify-start !gap-2 !text-left sm:!h-10"
+						:class="
+							withdrawData.selection.method === method.value
+								? true
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
+						"
+						@click="handleMethodSelection(method)"
 					>
-						<button
-							class="!justify-start !gap-2 !text-left sm:!h-10"
-							@click="handleMethodSelection(method)"
-						>
-							<component :is="method.icon" class="shrink-0" />
-							<span class="flex-1 truncate text-sm sm:text-[1rem]">
-								{{ typeof method.label === 'string' ? method.label : formatMessage(method.label) }}
-							</span>
-							<span class="ml-auto shrink-0 text-xs font-normal text-secondary sm:text-sm">{{
-								method.fee
-							}}</span>
-						</button>
-					</ButtonStyled>
+						<component :is="method.icon" class="shrink-0" />
+						<span class="flex-1 truncate text-sm sm:text-[1rem]">
+							{{ typeof method.label === 'string' ? method.label : formatMessage(method.label) }}
+						</span>
+						<span class="ml-auto shrink-0 text-xs font-normal text-secondary sm:text-sm">{{
+							method.fee
+						}}</span>
+					</Button>
 				</template>
 			</div>
 		</div>
@@ -81,21 +84,27 @@
 import { SpinnerIcon, UnknownIcon } from '@modrinth/assets'
 import {
 	Admonition,
-	ButtonStyled,
+	Button,
 	Combobox,
 	defineMessages,
 	injectNotificationManager,
 	IntlFormatted,
 	normalizeChildren,
 	useDebugLogger,
+	useFormatMoney,
 	useVIntl,
 } from '@modrinth/ui'
-import { formatMoney } from '@modrinth/utils'
 import { useGeolocation } from '@vueuse/core'
 
 import { useCountries, useFormattedCountries, useUserCountry } from '@/composables/country.ts'
-import { type PayoutMethod, useWithdrawContext } from '@/providers/creator-withdraw.ts'
+import {
+	getTaxThreshold,
+	type PayoutMethod,
+	useWithdrawContext,
+} from '@/providers/creator-withdraw.ts'
+import { useGeneratedState } from '~/composables/generated'
 
+const generatedState = useGeneratedState()
 const debug = useDebugLogger('MethodSelectionStage')
 const {
 	withdrawData,
@@ -109,6 +118,7 @@ const userCountry = useUserCountry()
 const allCountries = useCountries()
 const { coords } = useGeolocation()
 const { formatMessage } = useVIntl()
+const formatMoney = useFormatMoney()
 const { addNotification } = injectNotificationManager()
 const auth = await useAuth()
 
@@ -165,7 +175,9 @@ const shouldShowTaxLimitWarning = computed(() => {
 	if (!balanceValue) return false
 
 	const formIncomplete = balanceValue.form_completion_status !== 'complete'
-	const wouldHitLimit = (balanceValue.withdrawn_ytd ?? 0) + (balanceValue.available ?? 0) >= 600
+	const wouldHitLimit =
+		(balanceValue.withdrawn_ytd ?? 0) + (balanceValue.available ?? 0) >=
+		getTaxThreshold(generatedState.value.taxComplianceThresholds)
 
 	return formIncomplete && wouldHitLimit
 })

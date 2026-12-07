@@ -1,6 +1,8 @@
 .light-properties {
 	--surface-1: #ebebeb;
+	--surface-1-5: #ededed;
 	--surface-2: #f5f5f5;
+	--surface-2-5: #eef1f5;
 	--surface-3: #f8f8f8;
 	--surface-4: #ffffff;
 	--surface-5: #dddddd;
@@ -30,6 +32,8 @@
 	--color-orange-900: #6e2d19;
 	--color-orange-950: #3f1509;
 	--color-orange: var(--color-orange-500);
+	--color-yellow: #a16207;
+	--color-yellow-bg: rgba(161, 98, 7, 0.1);
 
 	--color-green-50: #eefff6;
 	--color-green-100: #d7ffeb;
@@ -118,9 +122,9 @@
 	--color-blue-bg: rgba(31, 104, 192, 0.1);
 	--color-purple-bg: rgba(142, 50, 243, 0.1);
 
-	--color-brand: #a16207;
-	--color-brand-highlight: rgba(161, 98, 7, 0.2);
-	--color-brand-shadow: rgba(161, 98, 7, 0.5);
+	--color-brand: #925305;
+	--color-brand-highlight: rgba(146, 83, 5, 0.14);
+	--color-brand-shadow: rgba(146, 83, 5, 0.45);
 
 	--shadow-inset-lg: inset 0px -2px 2px hsla(221, 39%, 91%, 0.1);
 	--shadow-inset: inset 0px -2px 2px hsla(221, 39%, 91%, 0.05);
@@ -149,7 +153,7 @@
 	);
 	--brand-gradient-button: rgba(255, 255, 255, 0.5);
 	--brand-gradient-border: rgba(120, 83, 20, 0.15);
-	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(245, 236, 213, 0), #f3ead8 70%);
+	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(243, 234, 216, 0), #f3ead8 70%);
 
 	--color-button-bg-selected: var(--color-brand);
 	--color-button-text-selected: var(--color-accent-contrast);
@@ -157,6 +161,12 @@
 	--color-gradient-button-bg: linear-gradient(180deg, #f8f9fa 0%, #dce0e6 100%);
 
 	--loading-bar-gradient: linear-gradient(to right, var(--color-brand) 0%, #eab308 100%);
+
+	--splash-tint-top: rgba(245, 166, 35, 0.24);
+	--splash-tint-bottom: rgba(234, 179, 8, 0.16);
+	--splash-overlay: rgba(252, 246, 232, 0.42);
+	--splash-cube-opacity: 0.4;
+	--splash-cube-blend: multiply;
 
 	--color-platform-fabric: #8a7b71;
 	--color-platform-quilt: #8b61b4;
@@ -174,7 +184,6 @@
 	--color-platform-sponge: #c49528;
 	--color-platform-ornithe: #6097ca;
 	--color-platform-bta-babric: #5ba938;
-	--color-platform-legacy-fabric: #6879f6;
 	--color-platform-nilloader: #dd5088;
 
 	--hover-brightness: 0.9;
@@ -198,8 +207,8 @@ html {
 	--radius-xl: 1.25rem;
 	--radius-max: 999999999px;
 
-	--color-tooltip-text: var(--dark-color-contrast);
-	--color-tooltip-bg: #000;
+	--color-tooltip-text: var(--color-contrast);
+	--color-tooltip-bg: var(--surface-3);
 
 	--color-ad: rgba(125, 75, 162, 0.2);
 	--color-ad-raised: rgba(190, 140, 243, 0.5);
@@ -211,6 +220,8 @@ html {
 	--color-link-active: var(--color-blue) !important; // DEPRECATED, use filters in future
 
 	--shadow-button: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.15);
+
+	--color-focus-ring: var(--color-brand);
 }
 
 .light-mode,
@@ -222,7 +233,9 @@ html {
 .dark,
 :root[data-theme='dark'] {
 	--surface-1: #16181c;
+	--surface-1-5: #1a1c20;
 	--surface-2: #1d1f23;
+	--surface-2-5: #222429;
 	--surface-3: #27292e;
 	--surface-4: #34363c;
 	--surface-5: #42444a;
@@ -252,6 +265,8 @@ html {
 	--color-orange-900: #7e3110;
 	--color-orange-950: #441606;
 	--color-orange: var(--color-orange-400);
+	--color-yellow: #facc15;
+	--color-yellow-bg: rgba(250, 204, 21, 0.2);
 
 	--color-green-50: #effef5;
 	--color-green-100: #dafee8;
@@ -317,7 +332,7 @@ html {
 
 	--color-button-bg: var(--surface-4);
 	--color-button-border: rgba(193, 190, 209, 0.12);
-	--color-scrollbar: var(--color-button-bg);
+	--color-scrollbar: var(--surface-5);
 
 	--color-divider: var(--color-button-bg);
 	--color-divider-dark: #646c75;
@@ -341,7 +356,7 @@ html {
 	--color-purple-bg: rgba(199, 138, 255, 0.2);
 
 	--color-brand: #f5a623;
-	--color-brand-highlight: rgba(245, 166, 35, 0.25);
+	--color-brand-highlight: rgba(245, 166, 35, 0.16);
 	--color-brand-shadow: rgba(245, 166, 35, 0.7);
 
 	--shadow-inset-lg: inset 0px -2px 2px hsla(221, 39%, 11%, 0.1);
@@ -373,6 +388,12 @@ html {
 
 	--loading-bar-gradient: linear-gradient(to right, var(--color-brand) 0%, #ffd166 100%);
 
+	--splash-tint-top: rgba(245, 166, 35, 0.2);
+	--splash-tint-bottom: rgba(45, 29, 10, 0.48);
+	--splash-overlay: rgba(22, 24, 28, 0.64);
+	--splash-cube-opacity: 0.8;
+	--splash-cube-blend: normal;
+
 	--color-platform-fabric: #dbb69b;
 	--color-platform-quilt: #c796f9;
 	--color-platform-forge: #959eef;
@@ -389,7 +410,6 @@ html {
 	--color-platform-sponge: #f9e580;
 	--color-platform-ornithe: #87c7ff;
 	--color-platform-bta-babric: #72cc4a;
-	--color-platform-legacy-fabric: #6879f6;
 	--color-platform-nilloader: #f45e9a;
 
 	--hover-brightness: 1.25;
@@ -398,7 +418,9 @@ html {
 .oled-mode {
 	@extend .dark-mode;
 	--surface-1: #000000;
+	--surface-1-5: #050506;
 	--surface-2: #09090a;
+	--surface-2-5: #0c0d11;
 	--surface-3: #101013;
 	--surface-4: #1b1b20;
 	--surface-5: #25262b;
@@ -420,5 +442,43 @@ html {
 }
 
 .retro-mode {
+	@extend .dark-mode;
+	--surface-1: #191917;
+	--surface-2: rgb(22, 22, 21);
+	--surface-2-5: #3a3c3e;
+	--surface-3: #232421;
+	--surface-4: #3a3b38;
+	--surface-5: #5a5c58;
+	--color-button-bg: #3a3b38;
+	--color-base: #c3c4b3;
+	--color-secondary: #9b9e98;
+	--color-contrast: #e6e2d1;
+	--color-text-primary: #e6e2d1;
+	--color-text-default: #c3c4b3;
+	--color-text-tertiary: #9b9e98;
+
+	--color-brand: #d4a234;
+	--color-brand-highlight: #42351b;
+	--color-accent-contrast: #191917;
+	--color-ad: var(--color-brand-highlight);
+	--color-ad-raised: var(--color-brand);
+	--color-ad-contrast: black;
+	--color-ad-highlight: var(--color-brand);
+
+	--color-red: rgb(232, 32, 13);
+	--color-orange: rgb(232, 141, 13);
+	--color-green: rgb(60, 219, 54);
+	--color-blue: rgb(9, 159, 239);
+	--color-purple: rgb(139, 129, 230);
+	--color-gray: #718096;
+
+	--color-red-highlight: rgba(232, 32, 13, 0.25);
+	--color-orange-highlight: rgba(232, 141, 13, 0.25);
+	--color-green-highlight: rgba(60, 219, 54, 0.25);
+	--color-blue-highlight: rgba(9, 159, 239, 0.25);
+	--color-purple-highlight: rgba(139, 129, 230, 0.25);
+	--color-gray-highlight: rgba(113, 128, 150, 0.25);
+
+	--brand-gradient-fade-out-color: linear-gradient(to bottom, rgba(25, 25, 23, 0), #191917 80%);
 	--brand-gradient-strong-bg: #3a3b38;
 }

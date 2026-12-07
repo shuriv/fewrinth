@@ -1,59 +1,87 @@
 use super::ApiError;
-use crate::auth::checks::{filter_visible_versions, is_visible_version};
+use crate::auth::checks::{
+    filter_visible_version_ids, filter_visible_versions, is_visible_version,
+};
 use crate::auth::{filter_visible_projects, get_user_from_headers};
+use crate::database::PgPool;
 use crate::database::ReadOnlyPgPool;
-use crate::database::redis::RedisPool;
 use crate::models::ids::VersionId;
 use crate::models::pats::Scopes;
-use crate::models::projects::VersionType;
+use crate::models::projects::{VersionStatus, VersionType};
 use crate::models::teams::ProjectPermissions;
 use crate::queue::session::AuthQueue;
+use crate::routes::v3::projects::mutation::ProjectMutations;
+use anyhow::anyhow;
+
+use crate::routes::{FileHash, HashAlgorithm};
+use crate::util::error::ApiContext as _;
+use crate::util::error::Context;
 use crate::{database, models};
-use actix_web::{HttpRequest, HttpResponse, web};
-use dashmap::DashMap;
-use futures::TryStreamExt;
+use actix_web::{HttpRequest, HttpResponse, delete, get, post, web};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use std::collections::HashMap;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.service(
-        web::scope("version_file")
-            .route("{version_id}", web::get().to(get_version_from_hash))
-            .route("{version_id}/update", web::post().to(get_update_from_hash))
-            .route("project", web::post().to(get_projects_from_hashes))
-            .route("{version_id}", web::delete().to(delete_file))
-            .route("{version_id}/download", web::get().to(download_version)),
-    );
-    cfg.service(
-        web::scope("version_files")
-            // DEPRECATED - use `update_many` instead
-            // see `fn update_files` comment
-            .route("update", web::post().to(update_files))
-            .route("update_many", web::post().to(update_files_many))
-            .route("update_individual", web::post().to(update_individual_files))
-            .route("", web::post().to(get_versions_from_hashes)),
-    );
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(get_version_from_hash_route)
+        .service(get_update_from_hash_route)
+        .service(get_projects_from_hashes_route)
+        .service(delete_file_route)
+        .service(download_version_route)
+        .service(update_files_route)
+        .service(update_files_many_route)
+        .service(update_individual_files_route)
+        .service(get_versions_from_hashes_route);
+}
+
+/// Get version metadata by file hash.
+#[utoipa::path(
+	tag = "version files",
+    get,
+    operation_id = "v3VersionFromHash",
+    params(
+        ("version_id" = String, Path, description = "The hexadecimal file hash"),
+        ("algorithm" = Option<String>, Query, description = "Hash algorithm to use (sha1 or sha512)"),
+        ("version_id" = Option<VersionId>, Query, description = "Optional version ID when hash maps to multiple files")
+    ),
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = models::projects::Version),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[get("/version_file/{version_id}")]
+pub async fn get_version_from_hash_route(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    hash_query: web::Query<HashQuery>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    get_version_from_hash(req, info, pool, redis, hash_query, session_queue)
+        .await
 }
 
 pub async fn get_version_from_hash(
     req: HttpRequest,
     info: web::Path<(String,)>,
-    pool: web::Data<PgPool>,
+    pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     hash_query: web::Query<HashQuery>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
     let user_option = get_user_from_headers(
         &req,
-        &**pool,
+        &***pool,
         &redis,
         &session_queue,
         Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
     let hash = info.into_inner().0.to_lowercase();
     let algorithm = hash_query.algorithm.clone().unwrap_or_else(|| {
@@ -63,32 +91,35 @@ pub async fn get_version_from_hash(
         algorithm,
         hash,
         hash_query.version_id.map(|x| x.into()),
-        &**pool,
+        &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching version from database")?;
     if let Some(file) = file {
         let version =
-            database::models::DBVersion::get(file.version_id, &**pool, &redis)
-                .await?;
+            database::models::DBVersion::get(file.version_id, &***pool, &redis)
+                .await
+                .internal_context("fetching version from database")?;
         if let Some(version) = version {
             if !is_visible_version(&version.inner, &user_option, &pool, &redis)
-                .await?
+                .await
+                .api_context("checking version visibility")?
             {
-                return Err(ApiError::NotFound);
+                return Err(ApiError::NotFound(anyhow!("resource not found")));
             }
 
             Ok(HttpResponse::Ok()
                 .json(models::projects::Version::from(version)))
         } else {
-            Err(ApiError::NotFound)
+            Err(ApiError::NotFound(anyhow!("resource not found")))
         }
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct HashQuery {
     pub algorithm: Option<String>, // Defaults to calculation based on size of hash
     pub version_id: Option<VersionId>,
@@ -109,7 +140,7 @@ pub fn default_algorithm_from_hashes(hashes: &[String]) -> String {
     "sha1".into()
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UpdateData {
     pub loaders: Option<Vec<String>>,
     pub version_types: Option<Vec<VersionType>>,
@@ -120,6 +151,47 @@ pub struct UpdateData {
        Returns if it matches any of the values
     */
     pub loader_fields: Option<HashMap<String, Vec<serde_json::Value>>>,
+}
+
+/// Get the latest matching version by file hash.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3UpdateFromHash",
+    params(
+        ("version_id" = String, Path, description = "The hexadecimal file hash"),
+        ("algorithm" = Option<String>, Query, description = "Hash algorithm to use (sha1 or sha512)"),
+        ("version_id" = Option<VersionId>, Query, description = "Optional version ID when hash maps to multiple files")
+    ),
+    request_body = UpdateData,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = models::projects::Version),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[post("/version_file/{version_id}/update")]
+pub async fn get_update_from_hash_route(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    hash_query: web::Query<HashQuery>,
+    update_data: web::Json<UpdateData>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    get_update_from_hash(
+        req,
+        info,
+        pool,
+        redis,
+        hash_query,
+        update_data,
+        session_queue,
+    )
+    .await
 }
 
 pub async fn get_update_from_hash(
@@ -139,63 +211,44 @@ pub async fn get_update_from_hash(
         Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
     let hash = info.into_inner().0.to_lowercase();
     if let Some(file) = database::models::DBVersion::get_file_from_hash(
         hash_query.algorithm.clone().unwrap_or_else(|| {
             default_algorithm_from_hashes(std::slice::from_ref(&hash))
         }),
-        hash,
+        hash.clone(),
         hash_query.version_id.map(|x| x.into()),
         &***pool,
         &redis,
     )
-    .await?
-        && let Some(project) = database::models::DBProject::get_id(
-            file.project_id,
-            &***pool,
-            &redis,
-        )
-        .await?
+    .await
+    .internal_context("querying database for `get_update_from_hash`")?
     {
-        let mut versions = database::models::DBVersion::get_many(
-            &project.versions,
-            &***pool,
-            &redis,
+        let latest = get_latest_matching_versions(
+            &[LatestVersionFilter {
+                hash: &hash,
+                project_id: file.project_id.0,
+                loaders: update_data.loaders.as_deref(),
+                version_types: update_data.version_types.as_deref(),
+                loader_fields: update_data.loader_fields.as_ref(),
+            }],
+            &pool,
         )
-        .await?
-        .into_iter()
-        .filter(|x| {
-            let mut bool = true;
-            if let Some(version_types) = &update_data.version_types {
-                bool &= version_types
-                    .iter()
-                    .any(|y| y.as_str() == x.inner.version_type);
-            }
-            if let Some(loaders) = &update_data.loaders {
-                bool &= x.loaders.iter().any(|y| loaders.contains(y));
-            }
-            if let Some(loader_fields) = &update_data.loader_fields {
-                for (key, values) in loader_fields {
-                    bool &= if let Some(x_vf) =
-                        x.version_fields.iter().find(|y| y.field_name == *key)
-                    {
-                        values.iter().any(|v| x_vf.value.contains_json_value(v))
-                    } else {
-                        true
-                    };
-                }
-            }
-            bool
-        })
-        .sorted();
+        .await
+        .api_context("fetching latest matching version")?;
 
-        if let Some(first) = versions.next_back() {
+        if let Some(version_id) = latest.into_values().next()
+            && let Some(first) =
+                database::models::DBVersion::get(version_id, &***pool, &redis)
+                    .await
+                    .internal_context("fetching version from database")?
+        {
             if !is_visible_version(&first.inner, &user_option, &pool, &redis)
-                .await?
+                .await
+                .api_context("checking version visibility")?
             {
-                return Err(ApiError::NotFound);
+                return Err(ApiError::NotFound(anyhow!("resource not found")));
             }
 
             return Ok(
@@ -203,14 +256,42 @@ pub async fn get_update_from_hash(
             );
         }
     }
-    Err(ApiError::NotFound)
+    Err(ApiError::NotFound(anyhow!("resource not found")))
 }
 
 // Requests above with multiple versions below
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct FileHashes {
+    /// Hash algorithm to use (sha1 or sha512)
+    #[schema(value_type = Option<HashAlgorithm>)]
     pub algorithm: Option<String>, // Defaults to calculation based on size of hash
+    #[schema(value_type = Vec<FileHash>)]
     pub hashes: Vec<String>,
+}
+
+/// Get versions by file hashes.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3VersionsFromHashes",
+    request_body = FileHashes,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = HashMap<String, models::projects::Version>),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[post("/version_files")]
+pub async fn get_versions_from_hashes_route(
+    req: HttpRequest,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    file_data: web::Json<FileHashes>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    get_versions_from_hashes(req, pool, redis, file_data, session_queue).await
 }
 
 pub async fn get_versions_from_hashes(
@@ -228,7 +309,6 @@ pub async fn get_versions_from_hashes(
         Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     let algorithm = file_data
@@ -242,17 +322,20 @@ pub async fn get_versions_from_hashes(
         &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching versions from database")?;
 
     let version_ids = files.iter().map(|x| x.version_id).collect::<Vec<_>>();
     let versions_data = filter_visible_versions(
         database::models::DBVersion::get_many(&version_ids, &***pool, &redis)
-            .await?,
+            .await
+            .internal_context("fetching versions from database")?,
         &user_option,
-        &pool,
+        pool.as_ref(),
         &redis,
     )
-    .await?;
+    .await
+    .api_context("filtering visible versions")?;
 
     let mut response = HashMap::new();
 
@@ -265,6 +348,31 @@ pub async fn get_versions_from_hashes(
     }
 
     Ok(HttpResponse::Ok().json(response))
+}
+
+/// Get projects by file hashes.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3ProjectsFromHashes",
+    request_body = FileHashes,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = HashMap<String, models::projects::Project>),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[post("/version_file/project")]
+pub async fn get_projects_from_hashes_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    file_data: web::Json<FileHashes>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    get_projects_from_hashes(req, pool, redis, file_data, session_queue).await
 }
 
 pub async fn get_projects_from_hashes(
@@ -282,7 +390,6 @@ pub async fn get_projects_from_hashes(
         Scopes::PROJECT_READ | Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     let algorithm = file_data
@@ -295,7 +402,8 @@ pub async fn get_projects_from_hashes(
         &**pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching versions from database")?;
 
     let project_ids = files.iter().map(|x| x.project_id).collect::<Vec<_>>();
 
@@ -305,12 +413,14 @@ pub async fn get_projects_from_hashes(
             &**pool,
             &redis,
         )
-        .await?,
+        .await
+        .internal_context("fetching projects for visibility filtering")?,
         &user_option,
         &pool,
         false,
     )
-    .await?;
+    .await
+    .api_context("filtering visible projects")?;
 
     let mut response = HashMap::new();
 
@@ -325,7 +435,7 @@ pub async fn get_projects_from_hashes(
     Ok(HttpResponse::Ok().json(response))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct ManyUpdateData {
     pub algorithm: Option<String>, // Defaults to calculation based on size of hash
     pub hashes: Vec<String>,
@@ -334,13 +444,37 @@ pub struct ManyUpdateData {
     pub version_types: Option<Vec<VersionType>>,
 }
 
-pub async fn update_files_many(
+/// Get latest matching versions by file hashes.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3UpdateFilesMany",
+    request_body = ManyUpdateData,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = HashMap<String, Vec<models::projects::Version>>)
+    )
+)]
+#[post("/version_files/update_many")]
+pub async fn update_files_many_route(
+    req: HttpRequest,
     pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     update_data: web::Json<ManyUpdateData>,
+    session_queue: web::Data<AuthQueue>,
 ) -> Result<web::Json<HashMap<String, Vec<models::projects::Version>>>, ApiError>
 {
-    update_files_internal(pool, redis, update_data)
+    update_files_many(req, pool, redis, update_data, session_queue).await
+}
+
+pub async fn update_files_many(
+    req: HttpRequest,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    update_data: web::Json<ManyUpdateData>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<String, Vec<models::projects::Version>>>, ApiError>
+{
+    update_files_internal(req, pool, redis, update_data, session_queue)
         .await
         .map(web::Json)
 }
@@ -366,13 +500,38 @@ pub async fn update_files_many(
 // This endpoint is kept for backwards compat, since it still works in 99% of
 // cases where H only maps to a single version, and for older clients. This
 // endpoint will only take the first version for each file hash.
-pub async fn update_files(
+/// Get the latest matching version by file hash.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3UpdateFiles",
+    request_body = ManyUpdateData,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = HashMap<String, models::projects::Version>)
+    )
+)]
+#[post("/version_files/update")]
+pub async fn update_files_route(
+    req: HttpRequest,
     pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     update_data: web::Json<ManyUpdateData>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<String, models::projects::Version>>, ApiError> {
+    update_files(req, pool, redis, update_data, session_queue).await
+}
+
+pub async fn update_files(
+    req: HttpRequest,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    update_data: web::Json<ManyUpdateData>,
+    session_queue: web::Data<AuthQueue>,
 ) -> Result<web::Json<HashMap<String, models::projects::Version>>, ApiError> {
     let file_hashes_to_versions =
-        update_files_internal(pool, redis, update_data).await?;
+        update_files_internal(req, pool, redis, update_data, session_queue)
+            .await
+            .api_context("updating files internal")?;
     let resp = file_hashes_to_versions
         .into_iter()
         .filter_map(|(hash, versions)| {
@@ -383,11 +542,30 @@ pub async fn update_files(
     Ok(web::Json(resp))
 }
 
+/// Finds, for each project, the newest version matching the filters that the
+/// user can see.
+///
+/// Visibility mirrors `filter_visible_version_ids`: moderators and members of
+/// the project's team or organization see every version, everyone else only
+/// sees non-hidden versions of non-hidden projects that aren't withheld for
+/// missing attribution (see `get_files_missing_attribution`).
 async fn update_files_internal(
+    req: HttpRequest,
     pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     update_data: web::Json<ManyUpdateData>,
+    session_queue: web::Data<AuthQueue>,
 ) -> Result<HashMap<String, Vec<models::projects::Version>>, ApiError> {
+    let user_option = get_user_from_headers(
+        &req,
+        &***pool,
+        &redis,
+        &session_queue,
+        Scopes::VERSION_READ,
+    )
+    .await
+    .ok();
+
     let algorithm = update_data
         .algorithm
         .clone()
@@ -398,44 +576,121 @@ async fn update_files_internal(
         &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("updating versions in database")?;
 
-    // TODO: de-hardcode this and actually use version fields system
-    let update_version_ids = sqlx::query!(
-        "
-        SELECT v.id version_id, v.mod_id mod_id
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
+
+    // Custom plans for this query cost more to plan than to execute, and the
+    // generic plan executes at least as fast, so skip replanning per call.
+    sqlx::query!("SET LOCAL plan_cache_mode = force_generic_plan")
+        .execute(&mut transaction)
+        .await
+        .internal_context("forcing generic plan for update query")?;
+
+    let latest_version_ids = sqlx::query_scalar!(
+        r#"
+        SELECT latest.id AS "id!"
         FROM mods m
-        INNER JOIN versions v ON m.id = v.mod_id AND (cardinality($4::varchar[]) = 0 OR v.version_type = ANY($4))
-        INNER JOIN version_fields vf ON vf.field_id = 3 AND v.id = vf.version_id
-        INNER JOIN loader_field_enum_values lfev ON vf.enum_value = lfev.id AND (cardinality($2::varchar[]) = 0 OR lfev.value = ANY($2::varchar[]))
-        INNER JOIN loaders_versions lv ON lv.version_id = v.id
-        INNER JOIN loaders l on lv.loader_id = l.id AND (cardinality($3::varchar[]) = 0 OR l.loader = ANY($3::varchar[]))
+        CROSS JOIN LATERAL (
+            SELECT
+                $6::BOOL
+                OR EXISTS (
+                    SELECT 1 FROM team_members tm
+                    WHERE tm.team_id = m.team_id AND tm.user_id = $7::BIGINT
+                )
+                OR EXISTS (
+                    SELECT 1 FROM organizations o
+                    INNER JOIN team_members tm ON tm.team_id = o.team_id
+                    WHERE o.id = m.organization_id AND tm.user_id = $7::BIGINT
+                ) AS full_access
+        ) access
+        CROSS JOIN LATERAL (
+            SELECT v.id
+            FROM versions v
+            WHERE v.mod_id = m.id
+                AND (CARDINALITY($4::VARCHAR[]) = 0 OR v.version_type = ANY($4))
+                AND EXISTS (
+					SELECT 1
+					FROM JSONB_ARRAY_ELEMENTS_TEXT(v.components->'minecraft_mod'->'game_versions') AS gv(value)
+					WHERE CARDINALITY($2::VARCHAR[]) = 0 OR gv.value = ANY($2)
+                )
+                AND EXISTS (
+                    SELECT 1 FROM loaders_versions lv
+                    INNER JOIN loaders l ON l.id = lv.loader_id
+                    WHERE lv.version_id = v.id
+                        AND (CARDINALITY($3::VARCHAR[]) = 0 OR l.loader = ANY($3))
+                )
+                AND (
+                    access.full_access
+                    OR (
+                        v.status = ANY($5::VARCHAR[])
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM project_attribution_groups pag
+                            INNER JOIN project_attribution_files paf ON paf.group_id = pag.id
+                            INNER JOIN override_file_sources ofs ON ofs.sha1 = paf.sha1
+                            INNER JOIN files f ON f.id = ofs.file_id
+                            INNER JOIN attribution_enforced_versions aev ON aev.id = f.version_id
+                            WHERE pag.project_id = v.mod_id
+                                AND f.version_id = v.id
+                                AND (
+                                    pag.attribution IS NULL
+                                    OR pag.attribution->>'kind' = 'no_permission'
+                                    OR COALESCE(pag.attribution->'moderation_status'->>'kind', 'approved') != 'approved'
+                                )
+                        )
+                    )
+                )
+            ORDER BY v.date_published DESC, v.id DESC
+            LIMIT 1
+        ) latest
         WHERE m.id = ANY($1)
-        ORDER BY v.date_published ASC
-        ",
+            AND (access.full_access OR (m.visibility IN ('public', 'unlisted') AND m.review_outcome IN ('approved', 'withheld')))
+        "#,
         &files.iter().map(|x| x.project_id.0).collect::<Vec<_>>(),
         &update_data.game_versions.clone().unwrap_or_default(),
         &update_data.loaders.clone().unwrap_or_default(),
-        &update_data.version_types.clone().unwrap_or_default().iter().map(|x| x.to_string()).collect::<Vec<_>>(),
+        &update_data
+            .version_types
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>(),
+        &VersionStatus::iterator()
+            .filter(|x| !x.is_hidden())
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>(),
+        user_option
+            .as_ref()
+            .is_some_and(|x| x.scopes.contains(Scopes::MODERATION_READ)),
+        user_option
+            .as_ref()
+            .map(|x| database::models::DBUserId::from(x.user.id).0),
     )
-        .fetch(&***pool)
-        .try_fold(DashMap::new(), |acc : DashMap<_,Vec<database::models::ids::DBVersionId>>, m| {
-            acc.entry(database::models::DBProjectId(m.mod_id))
-                .or_default()
-                .push(database::models::DBVersionId(m.version_id));
-            async move { Ok(acc) }
-        })
-        .await?;
+    .fetch_all(&mut transaction)
+    .await
+    .internal_context("fetching latest visible update versions")?;
+
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     let versions = database::models::DBVersion::get_many(
-        &update_version_ids
+        &latest_version_ids
             .into_iter()
-            .filter_map(|x| x.1.last().copied())
+            .map(database::models::DBVersionId)
             .collect::<Vec<_>>(),
         &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching update versions")?;
 
     let mut response = HashMap::<String, Vec<models::projects::Version>>::new();
     for file in files {
@@ -458,7 +713,7 @@ async fn update_files_internal(
     Ok(response)
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FileUpdateData {
     pub hash: String,
     pub loaders: Option<Vec<String>>,
@@ -466,28 +721,48 @@ pub struct FileUpdateData {
     pub version_types: Option<Vec<VersionType>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ManyFileUpdateData {
     pub algorithm: Option<String>, // Defaults to calculation based on size of hash
     pub hashes: Vec<FileUpdateData>,
 }
 
+/// Get latest matching versions by individual file filters.
+#[utoipa::path(
+	tag = "version files",
+    post,
+    operation_id = "v3UpdateIndividualFiles",
+    request_body = ManyFileUpdateData,
+    responses(
+        (status = 200, description = "Expected response to a valid request", body = HashMap<String, models::projects::Version>)
+    )
+)]
+#[post("/version_files/update_individual")]
+pub async fn update_individual_files_route(
+    req: HttpRequest,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    update_data: web::Json<ManyFileUpdateData>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    update_individual_files(req, pool, redis, update_data, session_queue).await
+}
+
 pub async fn update_individual_files(
     req: HttpRequest,
-    pool: web::Data<PgPool>,
+    pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     update_data: web::Json<ManyFileUpdateData>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
     let user_option = get_user_from_headers(
         &req,
-        &**pool,
+        &***pool,
         &redis,
         &session_queue,
         Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     let algorithm = update_data.algorithm.clone().unwrap_or_else(|| {
@@ -506,93 +781,195 @@ pub async fn update_individual_files(
             .iter()
             .map(|x| x.hash.clone())
             .collect::<Vec<_>>(),
-        &**pool,
+        &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("updating versions in database")?;
 
-    let projects = database::models::DBProject::get_many_ids(
-        &files.iter().map(|x| x.project_id).collect::<Vec<_>>(),
-        &**pool,
+    let filters = files
+        .iter()
+        .filter_map(|file| {
+            let hash = file.hashes.get(&algorithm)?;
+            let query_file =
+                update_data.hashes.iter().find(|x| &x.hash == hash)?;
+            Some(LatestVersionFilter {
+                hash,
+                project_id: file.project_id.0,
+                loaders: query_file.loaders.as_deref(),
+                version_types: query_file.version_types.as_deref(),
+                loader_fields: query_file.loader_fields.as_ref(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let latest = get_latest_matching_versions(&filters, &pool)
+        .await
+        .api_context("fetching latest matching versions")?;
+
+    let versions = database::models::DBVersion::get_many(
+        &latest.values().copied().unique().collect::<Vec<_>>(),
+        &***pool,
         &redis,
     )
-    .await?;
-    let all_versions = database::models::DBVersion::get_many(
-        &projects
-            .iter()
-            .flat_map(|x| x.versions.clone())
-            .collect::<Vec<_>>(),
-        &**pool,
+    .await
+    .internal_context("fetching versions from database")?;
+    let visible_version_ids = filter_visible_version_ids(
+        versions.iter().map(|x| &x.inner).collect(),
+        &user_option,
+        &pool,
         &redis,
     )
-    .await?;
+    .await
+    .api_context("filtering visible update versions")?;
 
-    let mut response = HashMap::new();
-
-    for project in projects {
-        for file in files.iter().filter(|x| x.project_id == project.inner.id) {
-            if let Some(hash) = file.hashes.get(&algorithm)
-                && let Some(query_file) =
-                    update_data.hashes.iter().find(|x| &x.hash == hash)
-            {
-                let version = all_versions
-                    .iter()
-                    .filter(|x| x.inner.project_id == file.project_id)
-                    .filter(|x| {
-                        let mut bool = true;
-
-                        if let Some(version_types) = &query_file.version_types {
-                            bool &= version_types
-                                .iter()
-                                .any(|y| y.as_str() == x.inner.version_type);
-                        }
-                        if let Some(loaders) = &query_file.loaders {
-                            bool &=
-                                x.loaders.iter().any(|y| loaders.contains(y));
-                        }
-
-                        if let Some(loader_fields) = &query_file.loader_fields {
-                            for (key, values) in loader_fields {
-                                bool &= if let Some(x_vf) = x
-                                    .version_fields
-                                    .iter()
-                                    .find(|y| y.field_name == *key)
-                                {
-                                    values.iter().any(|v| {
-                                        x_vf.value.contains_json_value(v)
-                                    })
-                                } else {
-                                    true
-                                };
-                            }
-                        }
-                        bool
-                    })
-                    .sorted()
-                    .next_back();
-
-                if let Some(version) = version
-                    && is_visible_version(
-                        &version.inner,
-                        &user_option,
-                        &pool,
-                        &redis,
-                    )
-                    .await?
-                {
-                    response.insert(
-                        hash.clone(),
-                        models::projects::Version::from(version.clone()),
-                    );
-                }
-            }
-        }
-    }
+    let response = latest
+        .into_iter()
+        .filter(|(_, version_id)| visible_version_ids.contains(version_id))
+        .filter_map(|(hash, version_id)| {
+            let version = versions.iter().find(|x| x.inner.id == version_id)?;
+            Some((hash, models::projects::Version::from(version.clone())))
+        })
+        .collect::<HashMap<_, _>>();
 
     Ok(HttpResponse::Ok().json(response))
 }
 
+/// Per-hash filters for [`get_latest_matching_versions`], decoded by Postgres
+/// with `jsonb_to_recordset`.
+#[derive(Serialize)]
+struct LatestVersionFilter<'a> {
+    hash: &'a str,
+    project_id: i64,
+    loaders: Option<&'a [String]>,
+    version_types: Option<&'a [VersionType]>,
+    loader_fields: Option<&'a HashMap<String, Vec<serde_json::Value>>>,
+}
+
+/// Finds, for each filter, the newest listed version of its project matching
+/// its loaders, version types and loader fields, keyed by the filter's hash.
+///
+/// Versions are ordered like `impl Ord for DBVersion`, and visibility is left
+/// to the caller. Unknown fields, missing Minecraft components, and absent or
+/// JSON-null environments are ignored. Present array fields require an overlapping
+/// string value; empty arrays do not match any requested values.
+async fn get_latest_matching_versions(
+    filters: &[LatestVersionFilter<'_>],
+    pool: &PgPool,
+) -> Result<HashMap<String, database::models::DBVersionId>, ApiError> {
+    if filters.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let rows = sqlx::query!(
+        r#"
+        SELECT q.hash AS "hash!", latest.id AS "version_id!"
+        FROM JSONB_TO_RECORDSET($1::JSONB) AS q(
+            hash TEXT,
+            project_id BIGINT,
+            loaders VARCHAR[],
+            version_types VARCHAR[],
+            loader_fields JSONB
+        )
+        CROSS JOIN LATERAL (
+            SELECT v.id
+            FROM versions v
+            WHERE v.mod_id = q.project_id
+                AND v.status = ANY($2::VARCHAR[])
+                AND (q.version_types IS NULL OR v.version_type = ANY(q.version_types))
+                AND (
+                    q.loaders IS NULL
+                    OR EXISTS (
+                        SELECT 1 FROM loaders_versions lv
+                        INNER JOIN loaders l ON l.id = lv.loader_id
+                        WHERE lv.version_id = v.id AND l.loader = ANY(q.loaders)
+                    )
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM JSONB_EACH(q.loader_fields) AS req(field, vals)
+					WHERE req.field IN ('game_versions', 'mrpack_loaders', 'environment')
+						AND v.components->'minecraft_mod' IS NOT NULL
+						AND v.components->'minecraft_mod' <> 'null'::JSONB
+						AND (
+							req.field <> 'environment'
+							OR COALESCE(JSONB_TYPEOF(v.components->'minecraft_mod'->'environment') = 'string', FALSE)
+						)
+						AND NOT EXISTS (
+							SELECT 1
+							FROM JSONB_ARRAY_ELEMENTS(req.vals) AS want(val)
+							WHERE JSONB_TYPEOF(want.val) = 'string'
+								AND CASE WHEN req.field = 'environment' THEN
+									v.components->'minecraft_mod'->'environment' = want.val
+								ELSE
+									COALESCE(v.components->'minecraft_mod'->req.field, '[]'::JSONB) @> JSONB_BUILD_ARRAY(want.val)
+								END
+						)
+                )
+            ORDER BY v.ordering DESC NULLS FIRST, v.date_published DESC, v.id DESC
+            LIMIT 1
+        ) latest
+        "#,
+        sqlx::types::Json(filters) as _,
+        &VersionStatus::iterator()
+            .filter(|x| x.is_listed())
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(pool)
+    .await
+    .internal_context("fetching latest matching versions")?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.hash, database::models::DBVersionId(row.version_id)))
+        .collect())
+}
+
 // under /api/v1/version_file/{hash}
+/// Delete a file by hash.
+#[utoipa::path(
+	tag = "version files",
+    delete,
+    operation_id = "v3DeleteFileFromHash",
+    params(
+        ("version_id" = String, Path, description = "The hexadecimal file hash"),
+        ("algorithm" = Option<String>, Query, description = "Hash algorithm to use (sha1 or sha512)"),
+        ("version_id" = Option<VersionId>, Query, description = "Optional version ID to delete from")
+    ),
+    responses(
+        (status = NO_CONTENT, description = "Expected response to a valid request"),
+        (
+            status = 401,
+            description = "Incorrect token scopes or no authorization to access the requested item(s)"
+        ),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[delete("/version_file/{version_id}")]
+pub async fn delete_file_route(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    hash_query: web::Query<HashQuery>,
+    session_queue: web::Data<AuthQueue>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<HttpResponse, ApiError> {
+    delete_file(
+        req,
+        info,
+        pool,
+        redis,
+        hash_query,
+        session_queue,
+        &mutations,
+    )
+    .await
+}
+
 pub async fn delete_file(
     req: HttpRequest,
     info: web::Path<(String,)>,
@@ -600,6 +977,7 @@ pub async fn delete_file(
     redis: web::Data<RedisPool>,
     hash_query: web::Query<HashQuery>,
     session_queue: web::Data<AuthQueue>,
+    mutations: &ProjectMutations,
 ) -> Result<HttpResponse, ApiError> {
     let user = get_user_from_headers(
         &req,
@@ -608,8 +986,8 @@ pub async fn delete_file(
         &session_queue,
         Scopes::VERSION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let hash = info.into_inner().0.to_lowercase();
     let algorithm = hash_query.algorithm.clone().unwrap_or_else(|| {
@@ -622,18 +1000,19 @@ pub async fn delete_file(
         &**pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching version from database")?;
 
     if let Some(row) = file {
-        if !user.role.is_admin() {
+        if !user.scopes.contains(Scopes::ADMIN_WRITE) {
             let team_member =
                 database::models::DBTeamMember::get_from_user_id_version(
                     row.version_id,
-                    user.id.into(),
+                    user.user.id.into(),
                     &**pool,
                 )
                 .await
-                .map_err(ApiError::Database)?;
+                .internal_context("fetching version team member")?;
 
             let organization =
                 database::models::DBOrganization::get_associated_organization_project_id(
@@ -641,53 +1020,57 @@ pub async fn delete_file(
                     &**pool,
                 )
                 .await
-                .map_err(ApiError::Database)?;
+                .internal_context("fetching project organization")?;
 
             let organization_team_member = if let Some(organization) =
                 &organization
             {
                 database::models::DBTeamMember::get_from_user_id_organization(
                     organization.id,
-                    user.id.into(),
+                    user.user.id.into(),
                     false,
                     &**pool,
                 )
                 .await
-                .map_err(ApiError::Database)?
+                .internal_context("fetching organization team member")?
             } else {
                 None
             };
 
-            let permissions = ProjectPermissions::get_permissions_by_role(
-                &user.role,
+            let permissions = ProjectPermissions::get_permissions_by_scopes(
+                user.scopes,
                 &team_member,
                 &organization_team_member,
             )
             .unwrap_or_default();
 
             if !permissions.contains(ProjectPermissions::DELETE_VERSION) {
-                return Err(ApiError::CustomAuthentication(
-                    "You don't have permission to delete this file!"
-                        .to_string(),
-                ));
+                return Err(ApiError::Auth(anyhow!(
+                    "You don't have permission to delete this file!",
+                )));
             }
         }
 
         let version =
             database::models::DBVersion::get(row.version_id, &**pool, &redis)
-                .await?;
+                .await
+                .internal_context("fetching version from database")?;
         if let Some(version) = version {
             if version.files.len() < 2 {
-                return Err(ApiError::InvalidInput(
-                    "Versions must have at least one file uploaded to them"
-                        .to_string(),
-                ));
+                return Err(ApiError::Request(anyhow!(
+                    "Versions must have at least one file uploaded to them",
+                )));
             }
 
-            database::models::DBVersion::clear_cache(&version, &redis).await?;
+            database::models::DBVersion::clear_cache(&version, &redis)
+                .await
+                .internal_context("clearing cached data from Redis")?;
         }
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         sqlx::query!(
             "
@@ -696,8 +1079,9 @@ pub async fn delete_file(
             ",
             row.id.0
         )
-        .execute(&mut *transaction)
-        .await?;
+        .execute(&mut transaction)
+        .await
+        .internal_context("querying database for `delete_file`")?;
 
         sqlx::query!(
             "
@@ -706,40 +1090,81 @@ pub async fn delete_file(
             ",
             row.id.0,
         )
-        .execute(&mut *transaction)
-        .await?;
+        .execute(&mut transaction)
+        .await
+        .internal_context("querying database for `delete_file`")?;
 
-        transaction.commit().await?;
+        database::models::version_item::cleanup_unused_attribution_files_and_groups(&mut transaction)
+            .await.internal_context("deleting version item from database")?;
+
+        super::projects::mutation::finalize_mutation(
+            row.project_id,
+            transaction,
+            &pool,
+            &redis,
+            Some(&user),
+            mutations,
+        )
+        .await?;
 
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DownloadRedirect {
     pub url: String,
 }
 
 // under /api/v1/version_file/{hash}/download
+/// Download a file by hash.
+#[utoipa::path(
+	tag = "version files",
+    get,
+    operation_id = "v3DownloadVersionFromHash",
+    params(
+        ("version_id" = String, Path, description = "The hexadecimal file hash"),
+        ("algorithm" = Option<String>, Query, description = "Hash algorithm to use (sha1 or sha512)"),
+        ("version_id" = Option<VersionId>, Query, description = "Optional version ID when hash maps to multiple files")
+    ),
+    responses(
+        (status = 302, description = "Temporary redirect to file URL", body = DownloadRedirect),
+        (
+            status = 404,
+            description = "The requested item(s) were not found or no authorization to access the requested item(s)"
+        )
+    )
+)]
+#[get("/version_file/{version_id}/download")]
+pub async fn download_version_route(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    hash_query: web::Query<HashQuery>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    download_version(req, info, pool, redis, hash_query, session_queue).await
+}
+
 pub async fn download_version(
     req: HttpRequest,
     info: web::Path<(String,)>,
-    pool: web::Data<PgPool>,
+    pool: web::Data<ReadOnlyPgPool>,
     redis: web::Data<RedisPool>,
     hash_query: web::Query<HashQuery>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
     let user_option = get_user_from_headers(
         &req,
-        &**pool,
+        &***pool,
         &redis,
         &session_queue,
         Scopes::VERSION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     let hash = info.into_inner().0.to_lowercase();
@@ -750,30 +1175,33 @@ pub async fn download_version(
         algorithm.clone(),
         hash,
         hash_query.version_id.map(|x| x.into()),
-        &**pool,
+        &***pool,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("fetching version from database")?;
 
     if let Some(file) = file {
         let version =
-            database::models::DBVersion::get(file.version_id, &**pool, &redis)
-                .await?;
+            database::models::DBVersion::get(file.version_id, &***pool, &redis)
+                .await
+                .internal_context("fetching version from database")?;
 
         if let Some(version) = version {
             if !is_visible_version(&version.inner, &user_option, &pool, &redis)
-                .await?
+                .await
+                .api_context("checking version visibility")?
             {
-                return Err(ApiError::NotFound);
+                return Err(ApiError::NotFound(anyhow!("resource not found")));
             }
 
             Ok(HttpResponse::TemporaryRedirect()
                 .append_header(("Location", &*file.url))
                 .json(DownloadRedirect { url: file.url }))
         } else {
-            Err(ApiError::NotFound)
+            Err(ApiError::NotFound(anyhow!("resource not found")))
         }
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }

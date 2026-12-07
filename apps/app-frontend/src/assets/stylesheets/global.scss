@@ -9,7 +9,7 @@
 	font-style: normal;
 	font-display: swap;
 	font-weight: 400;
-	src: url('https://cdn-raw.modrinth.com/fonts/minecraft/regular.otf') format('opentype');
+	src: url('@/assets/font/minecraft_font.ttf') format('truetype');
 }
 
 @font-face {
@@ -17,7 +17,7 @@
 	font-style: italic;
 	font-display: swap;
 	font-weight: 400;
-	src: url('https://cdn-raw.modrinth.com/fonts/minecraft/italic.otf') format('opentype');
+	src: url('@/assets/font/minecraft_font.ttf') format('truetype');
 }
 
 @font-face {
@@ -25,7 +25,7 @@
 	font-style: normal;
 	font-display: swap;
 	font-weight: 600;
-	src: url('https://cdn-raw.modrinth.com/fonts/minecraft/bold.otf') format('opentype');
+	src: url('@/assets/font/minecraft_font.ttf') format('truetype');
 }
 
 @font-face {
@@ -33,7 +33,7 @@
 	font-style: italic;
 	font-display: swap;
 	font-weight: 600;
-	src: url('https://cdn-raw.modrinth.com/fonts/minecraft/bold-italic.otf') format('opentype');
+	src: url('@/assets/font/minecraft_font.ttf') format('truetype');
 }
 
 .font-minecraft {
@@ -42,9 +42,22 @@
 
 :root {
 	font-family: var(--font-standard, sans-serif), sans-serif;
+	-webkit-font-smoothing: antialiased;
 	color-scheme: dark;
 	--view-width: calc(100% - 5rem);
 	--expanded-view-width: calc(100% - 13rem);
+	--medal-promotion-bg: #000;
+	--medal-promotion-bg-orange: rgba(208, 246, 255, 0.25);
+	--medal-promotion-text-orange: #42abff;
+	--medal-promotion-bg-gradient: linear-gradient(
+		90deg,
+		rgba(66, 170, 255, 0.15),
+		rgba(0, 0, 0, 0) 100%
+	);
+}
+
+html.light-mode {
+	color-scheme: light;
 }
 
 body {
@@ -77,16 +90,10 @@ body {
 }
 
 a {
-	color: var(--color-link);
+	color: inherit;
 	text-decoration: none;
-
-	&:hover {
-		text-decoration: none;
-	}
-}
-
-input {
-	border: none !important;
+	-webkit-font-smoothing: antialiased;
+	will-change: filter;
 }
 
 .badge {
@@ -111,34 +118,6 @@ input {
 	}
 }
 
-* {
-	scrollbar-width: auto;
-	scrollbar-color: var(--color-scrollbar) var(--color-bg);
-}
-
-/* Chrome, Edge, and Safari */
-*::-webkit-scrollbar {
-	width: 16px;
-	border: 3px solid transparent;
-	opacity: 0.5;
-	transition: opacity 0.2s ease-in-out;
-}
-
-*::-webkit-scrollbar:hover {
-	opacity: 1;
-}
-
-*::-webkit-scrollbar-track {
-	background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-	background-color: var(--color-scrollbar);
-	border-radius: var(--radius-lg);
-	border: 5px solid transparent;
-	background-clip: content-box;
-}
-
 .highlighted {
 	box-shadow: 0 0 1rem var(--color-brand) !important;
 }
@@ -159,4 +138,96 @@ img {
 	box-shadow: var(--shadow-card);
 }
 
+// From the Bootstrap project
+// The MIT License (MIT)
+// Copyright (c) 2011-2023 The Bootstrap Authors
+// https://github.com/twbs/bootstrap/blob/2f617215755b066904248525a8c56ea425dde871/scss/mixins/_visually-hidden.scss#L8
+.visually-hidden {
+	width: 1px !important;
+	height: 1px !important;
+	padding: 0 !important;
+	margin: -1px !important;
+	overflow: hidden !important;
+	clip: rect(0, 0, 0, 0) !important;
+	white-space: nowrap !important;
+	border: 0 !important;
+
+	&:not(caption) {
+		position: absolute !important;
+	}
+}
+
 @import '@modrinth/assets/omorphia.scss';
+
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--color-scrollbar) transparent;
+}
+
+*::-webkit-scrollbar {
+	width: 14px;
+	height: 14px;
+}
+
+*::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+	background-color: var(--color-scrollbar);
+	border-radius: var(--radius-max);
+	border: 4px solid transparent;
+	background-clip: content-box;
+}
+
+input {
+	border-radius: var(--size-rounded-sm);
+	box-sizing: border-box;
+	border: 2px solid transparent;
+	// safari iOS rounds inputs by default
+	// set the appearance to none to prevent this
+	appearance: none !important;
+}
+
+pre {
+	font-weight: var(--font-weight-regular);
+}
+
+input,
+textarea {
+	background: var(--color-button-bg);
+	color: var(--color-text);
+	padding: 0.5rem 1rem;
+	font-weight: var(--font-weight-medium);
+	border: none;
+	outline: 2px solid transparent;
+	box-shadow:
+		var(--shadow-inset-sm),
+		0 0 0 0 transparent;
+	transition: box-shadow 0.1s ease-in-out;
+	min-height: 36px;
+
+	&:focus,
+	&:focus-visible {
+		box-shadow:
+			inset 0 0 0 transparent,
+			0 0 0 0.25rem var(--color-brand-shadow);
+		color: var(--color-button-text-active);
+	}
+
+	&:disabled,
+	&[disabled='true'] {
+		opacity: 0.6;
+		pointer-events: none;
+		cursor: not-allowed;
+	}
+
+	&:focus::placeholder {
+		opacity: 0.8;
+	}
+
+	&::placeholder {
+		color: var(--color-button-text);
+		opacity: 0.6;
+	}
+}

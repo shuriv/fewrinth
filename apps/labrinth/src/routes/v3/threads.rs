@@ -1,48 +1,59 @@
-use std::sync::Arc;
-
-use crate::auth::get_user_from_headers;
+use crate::auth::{UserWithScopes, get_user_from_headers};
 use crate::database;
+use crate::database::PgPool;
 use crate::database::models::image_item;
 use crate::database::models::notification_item::NotificationBuilder;
+use crate::database::models::thread_issue_item::ThreadIssueBuilder;
 use crate::database::models::thread_item::ThreadMessageBuilder;
-use crate::database::redis::RedisPool;
+use crate::env::ENV;
 use crate::file_hosting::{FileHost, FileHostPublicity};
-use crate::models::ids::{ThreadId, ThreadMessageId};
+use crate::models::ids::{
+    ThreadId, ThreadIssueFacetId, ThreadIssueId, ThreadMessageId,
+};
 use crate::models::images::{Image, ImageContext};
 use crate::models::notifications::NotificationBody;
 use crate::models::pats::Scopes;
-use crate::models::projects::ProjectStatus;
+use crate::models::thread_issues::{
+    ThreadIssueAcknowledgement, ThreadIssueTarget,
+};
 use crate::models::threads::{MessageBody, Thread, ThreadType};
 use crate::models::users::User;
 use crate::queue::session::AuthQueue;
 use crate::routes::ApiError;
-use actix_web::{HttpRequest, HttpResponse, web};
+use crate::routes::v3::projects::mutation::ProjectMutations;
+use crate::util::error::ApiContext as _;
+use crate::util::error::Context as _;
+use actix_web::{
+    HttpRequest, HttpResponse, delete, get, patch, post, put, web,
+};
+use anyhow::anyhow;
 use futures::TryStreamExt;
 use serde::Deserialize;
-use sqlx::PgPool;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.service(
-        web::scope("thread")
-            .route("{id}", web::get().to(thread_get))
-            .route("{id}", web::post().to(thread_send_message)),
-    );
-    cfg.service(
-        web::scope("message").route("{id}", web::delete().to(message_delete)),
-    );
-    cfg.route("threads", web::get().to(threads_get));
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(thread_get_route)
+        .service(thread_send_message_route)
+        .service(thread_issues_create)
+        .service(thread_issue_facet_edit)
+        .service(thread_issue_delete)
+        .service(message_delete_route)
+        .service(threads_get_route);
 }
 
+/// Whether `user` may access `thread`, either as a participant or because
+/// their credentials grant `moderation_scope`.
 pub async fn is_authorized_thread(
     thread: &database::models::DBThread,
-    user: &User,
+    user: &UserWithScopes,
+    moderation_scope: Scopes,
     pool: &PgPool,
 ) -> Result<bool, ApiError> {
-    if user.role.is_mod() {
+    if user.scopes.contains(moderation_scope) {
         return Ok(true);
     }
 
-    let user_id: database::models::DBUserId = user.id.into();
+    let user_id: database::models::DBUserId = user.user.id.into();
     Ok(match thread.type_ {
         ThreadType::Report => {
             if let Some(report_id) = thread.report_id {
@@ -52,7 +63,7 @@ pub async fn is_authorized_thread(
                     user_id as database::models::ids::DBUserId,
                 )
                 .fetch_one(pool)
-                .await?
+                .await.internal_context("fetching report exists from database")?
                 .exists;
 
                 report_exists.unwrap_or(false)
@@ -68,7 +79,7 @@ pub async fn is_authorized_thread(
                     user_id as database::models::ids::DBUserId,
                 )
                     .fetch_one(pool)
-                    .await?
+                    .await.internal_context("fetching project exists from database")?
                     .exists;
 
                 if !project_exists.unwrap_or(false) {
@@ -78,7 +89,7 @@ pub async fn is_authorized_thread(
                         user_id as database::models::ids::DBUserId,
                     )
                         .fetch_one(pool)
-                        .await?
+                        .await.internal_context("fetching organization exists from database")?
                         .exists;
 
                     org_exists.unwrap_or(false)
@@ -95,17 +106,18 @@ pub async fn is_authorized_thread(
 
 pub async fn filter_authorized_threads(
     threads: Vec<database::models::DBThread>,
-    user: &User,
+    user: &UserWithScopes,
     pool: &web::Data<PgPool>,
     redis: &RedisPool,
 ) -> Result<Vec<Thread>, ApiError> {
-    let user_id: database::models::DBUserId = user.id.into();
+    let user_id: database::models::DBUserId = user.user.id.into();
+    let is_moderator = user.scopes.contains(Scopes::MODERATION_READ);
 
     let mut return_threads = Vec::new();
     let mut check_threads = Vec::new();
 
     for thread in threads {
-        if user.role.is_mod()
+        if is_moderator
             || (thread.type_ == ThreadType::DirectMessage
                 && thread.members.contains(&user_id))
         {
@@ -145,7 +157,7 @@ pub async fn filter_authorized_threads(
                 });
             })
             .try_collect::<Vec<()>>()
-            .await?;
+            .await.internal_context("fetching query results from database")?;
         }
 
         let mut org_project_thread_ids = check_threads
@@ -177,7 +189,7 @@ pub async fn filter_authorized_threads(
                 });
             })
             .try_collect::<Vec<()>>()
-            .await?;
+            .await.internal_context("fetching query results from database")?;
         }
 
         let report_thread_ids = check_threads
@@ -208,7 +220,8 @@ pub async fn filter_authorized_threads(
                 });
             })
             .try_collect::<Vec<()>>()
-            .await?;
+            .await
+            .internal_context("fetching query results from database")?;
         }
     }
 
@@ -219,18 +232,19 @@ pub async fn filter_authorized_threads(
     user_ids.append(
         &mut return_threads
             .iter()
-            .flat_map(|x| {
-                x.messages
-                    .iter()
-                    .filter_map(|x| x.author_id)
-                    .collect::<Vec<_>>()
-            })
+            .flat_map(|x| x.messages.iter().filter_map(|x| x.author_id))
             .collect::<Vec<database::models::DBUserId>>(),
     );
+    if is_moderator {
+        user_ids.extend(return_threads.iter().flat_map(|thread| {
+            thread.issues.iter().map(|issue| issue.created_by)
+        }));
+    }
 
     let users: Vec<User> =
         database::models::DBUser::get_many_ids(&user_ids, &***pool, redis)
-            .await?
+            .await
+            .internal_context("fetching users from database")?
             .into_iter()
             .map(From::from)
             .collect();
@@ -245,7 +259,7 @@ pub async fn filter_authorized_threads(
                 .messages
                 .iter()
                 .filter_map(|x| {
-                    if x.hide_identity && !user.role.is_mod() {
+                    if x.hide_identity && !is_moderator {
                         None
                     } else {
                         x.author_id
@@ -253,6 +267,9 @@ pub async fn filter_authorized_threads(
                 })
                 .collect::<Vec<_>>(),
         );
+        if is_moderator {
+            authors.extend(thread.issues.iter().map(|issue| issue.created_by));
+        }
 
         final_threads.push(Thread::from(
             thread,
@@ -268,6 +285,18 @@ pub async fn filter_authorized_threads(
     Ok(final_threads)
 }
 
+#[utoipa::path(tag = "threads", responses((status = OK, body = Thread)))]
+#[get("/thread/{id}")]
+pub async fn thread_get_route(
+    req: HttpRequest,
+    info: web::Path<(ThreadId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    thread_get(req, info, pool, redis, session_queue).await
+}
+
 pub async fn thread_get(
     req: HttpRequest,
     info: web::Path<(ThreadId,)>,
@@ -277,7 +306,9 @@ pub async fn thread_get(
 ) -> Result<HttpResponse, ApiError> {
     let string = info.into_inner().0.into();
 
-    let thread_data = database::models::DBThread::get(string, &**pool).await?;
+    let thread_data = database::models::DBThread::get(string, &**pool)
+        .await
+        .internal_context("fetching thread from database")?;
 
     let user = get_user_from_headers(
         &req,
@@ -286,12 +317,15 @@ pub async fn thread_get(
         &session_queue,
         Scopes::THREAD_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     if let Some(mut data) = thread_data
-        && is_authorized_thread(&data, &user, &pool).await?
+        && is_authorized_thread(&data, &user, Scopes::MODERATION_READ, &pool)
+            .await
+            .api_context("checking thread authorization")?
     {
+        let is_moderator = user.scopes.contains(Scopes::MODERATION_READ);
         let authors = &mut data.members;
 
         authors.append(
@@ -299,7 +333,7 @@ pub async fn thread_get(
                 .messages
                 .iter()
                 .filter_map(|x| {
-                    if x.hide_identity && !user.role.is_mod() {
+                    if x.hide_identity && !is_moderator {
                         None
                     } else {
                         x.author_id
@@ -307,22 +341,42 @@ pub async fn thread_get(
                 })
                 .collect::<Vec<_>>(),
         );
+        if is_moderator {
+            authors.extend(data.issues.iter().map(|issue| issue.created_by));
+        }
 
         let users: Vec<User> =
             database::models::DBUser::get_many_ids(authors, &**pool, &redis)
-                .await?
+                .await
+                .internal_context("fetching users from database")?
                 .into_iter()
                 .map(From::from)
                 .collect();
 
         return Ok(HttpResponse::Ok().json(Thread::from(data, users, &user)));
     }
-    Err(ApiError::NotFound)
+    Err(ApiError::NotFound(anyhow!("resource not found")))
 }
 
 #[derive(Deserialize)]
 pub struct ThreadIds {
     pub ids: String,
+}
+
+#[utoipa::path(
+	tag = "threads",
+	params(("ids" = String, Query)),
+	responses((status = OK, body = Vec<Thread>))
+)]
+#[get("/threads")]
+pub async fn threads_get_route(
+    req: HttpRequest,
+    ids: web::Query<ThreadIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    threads_get(req, ids, pool, redis, session_queue).await
 }
 
 pub async fn threads_get(
@@ -339,27 +393,487 @@ pub async fn threads_get(
         &session_queue,
         Scopes::THREAD_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let thread_ids: Vec<database::models::ids::DBThreadId> =
-        serde_json::from_str::<Vec<ThreadId>>(&ids.ids)?
+        serde_json::from_str::<Vec<ThreadId>>(&ids.ids)
+            .request_context("deserializing JSON data")?
             .into_iter()
             .map(|x| x.into())
             .collect();
 
     let threads_data =
-        database::models::DBThread::get_many(&thread_ids, &**pool).await?;
+        database::models::DBThread::get_many(&thread_ids, &**pool)
+            .await
+            .internal_context("fetching threads from database")?;
 
-    let threads =
-        filter_authorized_threads(threads_data, &user, &pool, &redis).await?;
+    let threads = filter_authorized_threads(threads_data, &user, &pool, &redis)
+        .await
+        .api_context("filtering authorized threads")?;
 
     Ok(HttpResponse::Ok().json(threads))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct NewThreadIssueFacet {
+    pub what: ThreadIssueTarget,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct NewThreadIssue {
+    pub facets: Vec<NewThreadIssueFacet>,
+    pub why: serde_json::Value,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct NewThreadIssues {
+    pub issues: Vec<NewThreadIssue>,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct EditThreadIssueFacet {
+    pub user_addressed: Option<bool>,
+    pub moderator_verified: Option<bool>,
+}
+
+async fn thread_project_id(
+    thread_id: database::models::DBThreadId,
+    pool: &PgPool,
+) -> Result<Option<database::models::DBProjectId>, ApiError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT mod_id FROM threads WHERE id = $1",
+        thread_id as database::models::DBThreadId,
+    )
+    .fetch_optional(pool)
+    .await
+    .internal_context("fetching thread project")?
+    .flatten()
+    .map(database::models::DBProjectId))
+}
+
+async fn thread_issue_project_id(
+    issue_id: database::models::DBThreadIssueId,
+    pool: &PgPool,
+) -> Result<Option<database::models::DBProjectId>, ApiError> {
+    Ok(sqlx::query_scalar!(
+        r#"
+        SELECT thread.mod_id
+        FROM threads_issues issue
+        INNER JOIN threads thread ON thread.id = issue.thread_id
+        WHERE issue.id = $1
+        "#,
+        issue_id as database::models::DBThreadIssueId,
+    )
+    .fetch_optional(pool)
+    .await
+    .internal_context("fetching thread issue project")?
+    .flatten()
+    .map(database::models::DBProjectId))
+}
+
+struct ThreadIssueFacetContext {
+    project_id: database::models::DBProjectId,
+    thread_id: database::models::DBThreadId,
+    created_at: chrono::DateTime<chrono::Utc>,
+    what: ThreadIssueTarget,
+}
+
+async fn thread_issue_facet_context(
+    facet_id: database::models::DBThreadIssueFacetId,
+    pool: &PgPool,
+) -> Result<Option<ThreadIssueFacetContext>, ApiError> {
+    Ok(sqlx::query!(
+        r#"
+		SELECT thread.mod_id, issue.thread_id, issue.created_at,
+			facet.what AS "what: sqlx::types::Json<ThreadIssueTarget>"
+		FROM threads_issue_facets facet
+		INNER JOIN threads_issues issue ON issue.id = facet.issue_id
+		INNER JOIN threads thread ON thread.id = issue.thread_id
+		WHERE facet.id = $1
+		"#,
+        facet_id as database::models::DBThreadIssueFacetId,
+    )
+    .fetch_optional(pool)
+    .await
+    .internal_context("fetching thread issue facet context")?
+    .and_then(|row| {
+        row.mod_id.map(|project_id| ThreadIssueFacetContext {
+            project_id: database::models::DBProjectId(project_id),
+            thread_id: database::models::DBThreadId(row.thread_id),
+            created_at: row.created_at,
+            what: row.what.0,
+        })
+    }))
+}
+
+async fn project_exists(
+    project_id: database::models::DBProjectId,
+    pool: &PgPool,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM mods WHERE id = $1) AS "exists!""#,
+        project_id as database::models::DBProjectId,
+    )
+    .fetch_one(pool)
+    .await
+    .internal_context("checking whether thread issue project exists")
+}
+
+async fn is_project_team_member(
+    project_id: database::models::DBProjectId,
+    user_id: database::models::DBUserId,
+    transaction: &mut database::PgTransaction<'_>,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM mods project
+            INNER JOIN team_members member
+                ON member.team_id = project.team_id
+            WHERE
+                project.id = $1
+                AND member.user_id = $2
+                AND member.accepted
+            UNION
+            SELECT 1
+            FROM mods project
+            INNER JOIN organizations organization
+                ON organization.id = project.organization_id
+            INNER JOIN team_members member
+                ON member.team_id = organization.team_id
+            WHERE
+                project.id = $1
+                AND member.user_id = $2
+                AND member.accepted
+        ) AS "exists!"
+        "#,
+        project_id as database::models::DBProjectId,
+        user_id as database::models::DBUserId,
+    )
+    .fetch_one(&mut *transaction)
+    .await
+    .internal_context("checking project team membership")
+}
+
+async fn prepare_thread_issue_mutation(
+    project_id: database::models::DBProjectId,
+    transaction: &mut database::PgTransaction<'_>,
+) -> Result<(), ApiError> {
+    crate::routes::internal::delphi::tech_review_queue::lock_projects(
+        &[project_id],
+        transaction,
+    )
+    .await?;
+
+    sqlx::query!("SELECT pg_advisory_xact_lock($1)", project_id.0)
+        .fetch_one(&mut *transaction)
+        .await
+        .internal_context("locking project thread issues")?;
+
+    Ok(())
+}
+
+#[utoipa::path(
+    tag = "threads",
+    request_body = NewThreadIssues,
+    responses((status = NO_CONTENT))
+)]
+#[put("/thread/{id}/issue")]
+pub async fn thread_issues_create(
+    req: HttpRequest,
+    info: web::Path<(ThreadId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    web::Json(new_issues): web::Json<NewThreadIssues>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<(), ApiError> {
+    let moderator = get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::THREAD_WRITE | Scopes::MODERATION_WRITE,
+    )
+    .await
+    .auth_context("authenticating API request")?
+    .user;
+
+    if new_issues.issues.is_empty() {
+        return Err(ApiError::Request(anyhow!(
+            "must provide at least one thread issue"
+        )));
+    }
+    if new_issues
+        .issues
+        .iter()
+        .any(|issue| issue.facets.is_empty())
+    {
+        return Err(ApiError::Request(anyhow!(
+            "each thread issue must have at least one facet"
+        )));
+    }
+
+    let thread_id: database::models::DBThreadId = info.into_inner().0.into();
+    let project_id = thread_project_id(thread_id, &pool)
+        .await?
+        .not_found_context("resource not found")?;
+    if !project_exists(project_id, &pool).await? {
+        return Err(ApiError::NotFound(anyhow!("resource not found")));
+    }
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
+    prepare_thread_issue_mutation(project_id, &mut transaction).await?;
+
+    database::models::DBThreadIssue::insert_many(
+        thread_id,
+        moderator.id.into(),
+        new_issues
+            .issues
+            .into_iter()
+            .map(|issue| ThreadIssueBuilder {
+                facets: issue
+                    .facets
+                    .into_iter()
+                    .map(|facet| facet.what)
+                    .collect(),
+                why: issue.why,
+            })
+            .collect(),
+        &mut transaction,
+    )
+    .await
+    .internal_context("creating thread issues")?;
+
+    super::projects::mutation::finalize_mutation(
+        project_id,
+        transaction,
+        &pool,
+        &redis,
+        None,
+        &mutations,
+    )
+    .await
+}
+
+#[utoipa::path(
+    tag = "threads",
+    request_body = EditThreadIssueFacet,
+    responses((status = NO_CONTENT))
+)]
+#[patch("/thread/issue/facet/{id}")]
+pub async fn thread_issue_facet_edit(
+    req: HttpRequest,
+    info: web::Path<(ThreadIssueFacetId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    web::Json(edit): web::Json<EditThreadIssueFacet>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<(), ApiError> {
+    if edit.user_addressed.is_none() && edit.moderator_verified.is_none() {
+        return Err(ApiError::Request(anyhow!(
+            "must provide a thread issue field to update"
+        )));
+    }
+    if edit.moderator_verified == Some(false) {
+        return Err(ApiError::Request(anyhow!(
+            "a verified thread issue cannot be unverified"
+        )));
+    }
+
+    let user = get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::THREAD_WRITE,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+    let facet_id: database::models::DBThreadIssueFacetId =
+        info.into_inner().0.into();
+    let facet_context = thread_issue_facet_context(facet_id, &pool)
+        .await?
+        .not_found_context("resource not found")?;
+    let project_id = facet_context.project_id;
+    let project_exists = project_exists(project_id, &pool).await?;
+
+    if edit.moderator_verified.is_some()
+        && !user.scopes.contains(Scopes::MODERATION_WRITE)
+    {
+        return Err(ApiError::Auth(anyhow!(
+            "only moderators can verify thread issues"
+        )));
+    }
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
+    if project_exists {
+        prepare_thread_issue_mutation(project_id, &mut transaction).await?;
+    }
+    if edit.user_addressed.is_some()
+        && !user.scopes.contains(Scopes::MODERATION_WRITE)
+        && !is_project_team_member(
+            project_id,
+            user.user.id.into(),
+            &mut transaction,
+        )
+        .await?
+    {
+        return Err(ApiError::Auth(anyhow!(
+            "only project team members or moderators can address thread issues"
+        )));
+    }
+    if edit.user_addressed == Some(true)
+        && matches!(
+            facet_context.what,
+            ThreadIssueTarget::Acknowledge {
+                mode: ThreadIssueAcknowledgement::Reply
+            }
+        )
+        && !database::models::DBThread::has_project_member_reply(
+            facet_context.thread_id,
+            project_id,
+            facet_context.created_at,
+            &mut transaction,
+        )
+        .await
+        .internal_context("checking project team reply requirement")?
+    {
+        return Err(ApiError::Request(anyhow!(
+            "a project team member must send a message in the thread before addressing this issue"
+        )));
+    }
+    if edit.user_addressed == Some(true) {
+        let state = super::projects::mutation::load_project_state(
+            project_id,
+            &mut transaction,
+            &pool,
+            &redis,
+        )
+        .await?;
+        if !state
+            .can_address_facet(facet_id)
+            .not_found_context("resource not found")?
+        {
+            return Err(ApiError::Request(anyhow!(
+                "moderation issue requirements must be changed before addressing the issue"
+            )));
+        }
+    }
+    let updated = database::models::DBThreadIssue::update_facet_flags(
+        facet_id,
+        edit.user_addressed,
+        edit.moderator_verified,
+        &mut transaction,
+    )
+    .await
+    .internal_context("updating thread issue")?;
+    if !updated {
+        return Err(ApiError::NotFound(anyhow!("resource not found")));
+    }
+
+    if project_exists {
+        let project_editor =
+            (edit.user_addressed == Some(false)).then_some(&user);
+        super::projects::mutation::finalize_mutation(
+            project_id,
+            transaction,
+            &pool,
+            &redis,
+            project_editor,
+            &mutations,
+        )
+        .await
+    } else {
+        transaction
+            .commit()
+            .await
+            .internal_context("committing thread issue update")
+    }
+}
+
+#[utoipa::path(tag = "threads", responses((status = NO_CONTENT)))]
+#[delete("/thread/issue/{id}")]
+pub async fn thread_issue_delete(
+    req: HttpRequest,
+    info: web::Path<(ThreadIssueId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<(), ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::THREAD_WRITE | Scopes::MODERATION_WRITE,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let issue_id: database::models::DBThreadIssueId =
+        info.into_inner().0.into();
+    let project_id = thread_issue_project_id(issue_id, &pool)
+        .await?
+        .not_found_context("resource not found")?;
+    let project_exists = project_exists(project_id, &pool).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
+    if project_exists {
+        prepare_thread_issue_mutation(project_id, &mut transaction).await?;
+    }
+    if !database::models::DBThreadIssue::remove(issue_id, &mut transaction)
+        .await
+        .internal_context("deleting thread issue")?
+    {
+        return Err(ApiError::NotFound(anyhow!("resource not found")));
+    }
+
+    if project_exists {
+        super::projects::mutation::finalize_mutation(
+            project_id,
+            transaction,
+            &pool,
+            &redis,
+            None,
+            &mutations,
+        )
+        .await
+    } else {
+        transaction
+            .commit()
+            .await
+            .internal_context("committing thread issue deletion")
+    }
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewThreadMessage {
     pub body: MessageBody,
+}
+
+#[utoipa::path(tag = "threads", responses((status = NO_CONTENT)))]
+#[post("/thread/{id}")]
+pub async fn thread_send_message_route(
+    req: HttpRequest,
+    info: web::Path<(ThreadId,)>,
+    pool: web::Data<PgPool>,
+    new_message: web::Json<NewThreadMessage>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    thread_send_message(req, info, pool, new_message, redis, session_queue)
+        .await
 }
 
 pub async fn thread_send_message(
@@ -377,8 +891,8 @@ pub async fn thread_send_message(
         &session_queue,
         Scopes::THREAD_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     thread_send_message_internal(
         &user,
@@ -387,12 +901,13 @@ pub async fn thread_send_message(
         new_message.into_inner(),
         &redis,
     )
-    .await?;
+    .await
+    .api_context("sending thread message")?;
     Ok(HttpResponse::NoContent().finish())
 }
 
 pub async fn thread_send_message_internal(
-    user: &User,
+    user: &UserWithScopes,
     thread_id: ThreadId,
     pool: &PgPool,
     new_message: NewThreadMessage,
@@ -410,15 +925,13 @@ pub async fn thread_send_message_internal(
     } = &new_message.body
     {
         if body.len() > 65536 {
-            return Err(ApiError::InvalidInput(
-                "Input body is too long!".to_string(),
-            ));
+            return Err(ApiError::Request(anyhow!("Input body is too long!",)));
         }
 
-        if *private && !user.role.is_mod() {
-            return Err(ApiError::InvalidInput(
-                "You are not allowed to send private messages!".to_string(),
-            ));
+        if *private && !user.scopes.contains(Scopes::MODERATION_WRITE) {
+            return Err(ApiError::Request(anyhow!(
+                "You are not allowed to send private messages!",
+            )));
         }
 
         if let Some(replying_to) = replying_to {
@@ -426,55 +939,67 @@ pub async fn thread_send_message_internal(
                 (*replying_to).into(),
                 pool,
             )
-            .await?;
+            .await
+            .internal_context("fetching thread message from database")?;
 
             if let Some(thread_message) = thread_message {
                 if thread_message.thread_id != string {
-                    return Err(ApiError::InvalidInput(
-                        "Message replied to is from another thread!"
-                            .to_string(),
-                    ));
+                    return Err(ApiError::Request(anyhow!(
+                        "Message replied to is from another thread!",
+                    )));
                 }
             } else {
-                return Err(ApiError::InvalidInput(
-                    "Message replied to does not exist!".to_string(),
-                ));
+                return Err(ApiError::Request(anyhow!(
+                    "Message replied to does not exist!",
+                )));
             }
         }
 
         is_private = *private;
     } else {
-        return Err(ApiError::InvalidInput(
-            "You may only send text messages through this route!".to_string(),
-        ));
+        return Err(ApiError::Request(anyhow!(
+            "You may only send text messages through this route!",
+        )));
     }
 
-    let result = database::models::DBThread::get(string, pool).await?;
+    let result = database::models::DBThread::get(string, pool)
+        .await
+        .internal_context("fetching thread from database")?;
 
     if let Some(thread) = result {
-        if !is_authorized_thread(&thread, user, pool).await? {
-            return Err(ApiError::NotFound);
+        if !is_authorized_thread(&thread, user, Scopes::MODERATION_WRITE, pool)
+            .await
+            .api_context("checking thread authorization")?
+        {
+            return Err(ApiError::NotFound(anyhow!("resource not found")));
         }
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         let id = ThreadMessageBuilder {
-            author_id: Some(user.id.into()),
+            author_id: Some(user.user.id.into()),
             body: new_message.body.clone(),
             thread_id: thread.id,
-            hide_identity: user.role.is_mod(),
+            hide_identity: user.scopes.contains(Scopes::MODERATION_WRITE),
         }
         .insert(&mut transaction)
-        .await?;
+        .await
+        .internal_context(
+            "inserting database records for `thread_send_message_internal`",
+        )?;
 
         if let Some(project_id) = thread.project_id {
             let project =
                 database::models::DBProject::get_id(project_id, pool, redis)
-                    .await?;
+                    .await
+                    .internal_context("fetching thread project")?;
 
             if let Some(project) = project
-                && project.inner.status != ProjectStatus::Processing
-                && user.role.is_mod()
+                && !project.inner.in_review
+                && user.scopes.contains(Scopes::MODERATION_WRITE)
                 && !is_private
             {
                 let members =
@@ -483,7 +1008,8 @@ pub async fn thread_send_message_internal(
                         pool,
                         redis,
                     )
-                    .await?;
+                    .await
+                    .internal_context("fetching team members from database")?;
 
                 NotificationBuilder {
                     body: NotificationBody::ModeratorMessage {
@@ -498,7 +1024,8 @@ pub async fn thread_send_message_internal(
                     &mut transaction,
                     redis,
                 )
-                .await?;
+                .await
+                .internal_context("inserting database records for `thread_send_message_internal`")?;
 
                 NotificationBuilder {
                     body: NotificationBody::ModerationMessageReceived {
@@ -510,21 +1037,25 @@ pub async fn thread_send_message_internal(
                     &mut transaction,
                     redis,
                 )
-                .await?;
+                .await
+                .internal_context("inserting database records for `thread_send_message_internal`")?;
             }
         } else if let Some(report_id) = thread.report_id {
             let report =
                 database::models::report_item::DBReport::get(report_id, pool)
-                    .await?;
+                    .await
+                    .internal_context("fetching report from database")?;
 
             if let Some(report) = report {
-                if report.closed && !user.role.is_mod() {
-                    return Err(ApiError::InvalidInput(
-                        "You may not reply to a closed report".to_string(),
-                    ));
+                if report.closed
+                    && !user.scopes.contains(Scopes::MODERATION_WRITE)
+                {
+                    return Err(ApiError::Request(anyhow!(
+                        "You may not reply to a closed report",
+                    )));
                 }
 
-                if user.id != report.reporter.into() && !is_private {
+                if user.user.id != report.reporter.into() && !is_private {
                     NotificationBuilder {
                         body: NotificationBody::ModeratorMessage {
                             thread_id: thread.id.into(),
@@ -534,7 +1065,8 @@ pub async fn thread_send_message_internal(
                         },
                     }
                     .insert(report.reporter, &mut transaction, redis)
-                    .await?;
+                    .await
+                    .internal_context("inserting database records for `thread_send_message_internal`")?;
                 }
             }
         }
@@ -546,10 +1078,11 @@ pub async fn thread_send_message_internal(
             for image_id in associated_images {
                 if let Some(db_image) = image_item::DBImage::get(
                     (*image_id).into(),
-                    &mut *transaction,
+                    &mut transaction,
                     redis,
                 )
-                .await?
+                .await
+                .internal_context("fetching image from database")?
                 {
                     let image: Image = db_image.into();
                     if !matches!(
@@ -557,9 +1090,9 @@ pub async fn thread_send_message_internal(
                         ImageContext::ThreadMessage { .. }
                     ) || image.context.inner_id().is_some()
                     {
-                        return Err(ApiError::InvalidInput(format!(
+                        return Err(ApiError::Request(anyhow!(format!(
                             "Image {image_id} is not unused and in the 'thread_message' context"
-                        )));
+                        ))));
                     }
 
                     sqlx::query!(
@@ -568,28 +1101,48 @@ pub async fn thread_send_message_internal(
                         SET thread_message_id = $1
                         WHERE id = $2
                         ",
-                        thread.id.0,
+                        id.0,
                         image_id.0 as i64
                     )
-                    .execute(&mut *transaction)
-                    .await?;
+                    .execute(&mut transaction)
+                    .await
+                    .internal_context(
+                        "querying database for `thread_send_message_internal`",
+                    )?;
 
                     image_item::DBImage::clear_cache(image.id.into(), redis)
-                        .await?;
+                        .await
+                        .internal_context("clearing cached data from Redis")?;
                 } else {
-                    return Err(ApiError::InvalidInput(format!(
+                    return Err(ApiError::Request(anyhow!(format!(
                         "Image {image_id} does not exist"
-                    )));
+                    ))));
                 }
             }
         }
 
-        transaction.commit().await?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
 
         Ok(())
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+#[utoipa::path(tag = "threads", responses((status = NO_CONTENT)))]
+#[delete("/message/{id}")]
+pub async fn message_delete_route(
+    req: HttpRequest,
+    info: web::Path<(ThreadMessageId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    file_host: web::Data<dyn FileHost>,
+) -> Result<HttpResponse, ApiError> {
+    message_delete(req, info, pool, redis, session_queue, file_host).await
 }
 
 pub async fn message_delete(
@@ -598,7 +1151,7 @@ pub async fn message_delete(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
-    file_host: web::Data<Arc<dyn FileHost + Send + Sync>>,
+    file_host: web::Data<dyn FileHost>,
 ) -> Result<HttpResponse, ApiError> {
     let user = get_user_from_headers(
         &req,
@@ -607,43 +1160,51 @@ pub async fn message_delete(
         &session_queue,
         Scopes::THREAD_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let result = database::models::DBThreadMessage::get(
         info.into_inner().0.into(),
         &**pool,
     )
-    .await?;
+    .await
+    .internal_context("fetching thread message from database")?;
 
     if let Some(thread) = result {
-        if !user.role.is_mod() && thread.author_id != Some(user.id.into()) {
-            return Err(ApiError::CustomAuthentication(
-                "You cannot delete this message!".to_string(),
-            ));
+        if !user.scopes.contains(Scopes::MODERATION_WRITE)
+            && thread.author_id != Some(user.user.id.into())
+        {
+            return Err(ApiError::Auth(anyhow!(
+                "You cannot delete this message!",
+            )));
         }
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         let context = ImageContext::ThreadMessage {
             thread_message_id: Some(thread.id.into()),
         };
         let images =
             database::DBImage::get_many_contexted(context, &mut transaction)
-                .await?;
-        let cdn_url = dotenvy::var("CDN_URL")?;
+                .await
+                .internal_context("fetching images from database")?;
         for image in images {
-            let name = image.url.split(&format!("{cdn_url}/")).nth(1);
+            let name = image.url.split(&format!("{}/", ENV.CDN_URL)).nth(1);
             if let Some(icon_path) = name {
                 file_host
                     .delete_file(
                         icon_path,
                         FileHostPublicity::Public, // FIXME: Consider using private file storage?
                     )
-                    .await?;
+                    .await
+                    .internal_context("deleting file from file host")?;
             }
             database::DBImage::remove(image.id, &mut transaction, &redis)
-                .await?;
+                .await
+                .internal_context("deleting image from database")?;
         }
 
         let private = thread.body.is_private();
@@ -652,11 +1213,15 @@ pub async fn message_delete(
             private,
             &mut transaction,
         )
-        .await?;
-        transaction.commit().await?;
+        .await
+        .internal_context("deleting thread message from database")?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
 
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }

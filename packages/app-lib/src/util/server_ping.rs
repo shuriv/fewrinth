@@ -1,12 +1,40 @@
-use crate::ErrorKind;
 use crate::error::Result;
 use crate::util::protocol_version::ProtocolVersion;
+use anyhow::{anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::time::Duration;
 use tokio::net::ToSocketAddrs;
 use tokio::select;
 use url::Url;
+
+const MAX_MINECRAFT_STATUS_STRING_LENGTH: usize = 32_767;
+const MAX_MODERN_STATUS_PACKET_LENGTH: usize =
+    MAX_MINECRAFT_STATUS_STRING_LENGTH + 4;
+const MAX_LEGACY_STATUS_UTF16_LENGTH: usize =
+    MAX_MINECRAFT_STATUS_STRING_LENGTH;
+const SERVER_STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Ensures the length of a packet as stated by a server is not longer than a
+/// hard-coded limit.
+///
+/// For example, if we ping a server that says its status packet is 2 billion
+/// bytes long, we don't try to allocate a 2 billion byte buffer, since that
+/// will OOM our machine.
+///
+/// Implemented as a function so that you can easily find callsites and see
+/// where we accept unvalidated input from servers.
+fn cap_length(
+    length: usize,
+    max_length: usize,
+    context: &'static str,
+) -> Result<usize> {
+    if length > max_length {
+        bail!(context);
+    }
+
+    Ok(length)
+}
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +71,7 @@ pub struct ServerGameProfile {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct ServerVersion {
     pub name: String,
-    pub protocol: u32,
+    pub protocol: i32,
     #[serde(skip_deserializing)]
     pub legacy: bool,
 }
@@ -60,16 +88,16 @@ pub async fn get_server_status(
                 protocol => modern::status(address, original_address, protocol.map(|v| v.version)).await,
             }
         } => res,
-        _ = tokio::time::sleep(Duration::from_secs(30)) => Err(ErrorKind::OtherError(
-            format!("Ping of {}:{} timed out", original_address.0, original_address.1)
-        ).into())
+        _ = tokio::time::sleep(SERVER_STATUS_TIMEOUT) => Err(anyhow!(
+            "ping of {}:{} timed out", original_address.0, original_address.1
+        ))
     }
 }
 
 mod modern {
     use super::ServerStatus;
-    use crate::ErrorKind;
-    use chrono::Utc;
+    use anyhow::{Context, bail};
+    use std::time::Instant;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpStream, ToSocketAddrs};
 
@@ -78,9 +106,16 @@ mod modern {
         original_address: (&str, u16),
         protocol_version: Option<u32>,
     ) -> crate::Result<ServerStatus> {
-        let mut stream = TcpStream::connect(address).await?;
-        handshake(&mut stream, original_address, protocol_version).await?;
-        let mut result = status_body(&mut stream).await?;
+        let mut stream = TcpStream::connect(address)
+            .await
+            .context("connecting to server")?;
+        stream.set_nodelay(true)?;
+        handshake(&mut stream, original_address, protocol_version)
+            .await
+            .context("sending handshake")?;
+        let mut result = status_body(&mut stream)
+            .await
+            .context("reading status response")?;
         result.ping = ping(&mut stream).await.ok();
         Ok(result)
     }
@@ -127,37 +162,58 @@ mod modern {
         stream.write_all(&[0x01, 0x00]).await?;
         stream.flush().await?;
 
-        let packet_length = varint::read(stream).await?;
-        if packet_length < 0 {
-            return Err(ErrorKind::InputError(
-                "Invalid status response packet length".to_string(),
-            )
-            .into());
-        }
+        let packet_length = cap_varint_length(
+            varint::read(stream).await?,
+            super::MAX_MODERN_STATUS_PACKET_LENGTH,
+            "invalid status response packet length",
+        )?;
 
         let mut packet_stream = stream.take(packet_length as u64);
         let packet_id = varint::read(&mut packet_stream).await?;
         if packet_id != 0x00 {
-            return Err(ErrorKind::InputError(
-                "Unexpected status response".to_string(),
-            )
-            .into());
+            bail!("unexpected status response packet id {packet_id}");
         }
-        let response_length = varint::read(&mut packet_stream).await?;
-        let mut json_response = vec![0_u8; response_length as usize];
+        let response_length = cap_varint_length(
+            varint::read(&mut packet_stream).await?,
+            super::MAX_MINECRAFT_STATUS_STRING_LENGTH,
+            "invalid status response length",
+        )?;
+        let mut json_response = vec![0_u8; response_length];
         packet_stream.read_exact(&mut json_response).await?;
 
         if packet_stream.limit() > 0 {
             tokio::io::copy(&mut packet_stream, &mut tokio::io::sink()).await?;
         }
 
-        Ok(serde_json::from_slice(&json_response)?)
+        serde_json::from_slice(&json_response)
+            .context("parsing status response json")
+    }
+
+    /// Ensures the length of a varint as stated by a server is not longer than a
+    /// hard-coded limit.
+    ///
+    /// For example, if we ping a server that says its status packet is 2 billion
+    /// bytes long, we don't try to allocate a 2 billion byte buffer, since that
+    /// will OOM our machine.
+    ///
+    /// Implemented as a function so that you can easily find callsites and see
+    /// where we accept unvalidated input from servers.
+    fn cap_varint_length(
+        length: i32,
+        max_length: usize,
+        context: &'static str,
+    ) -> crate::Result<usize> {
+        if length < 0 {
+            bail!(context);
+        }
+
+        super::cap_length(length as usize, max_length, context)
     }
 
     async fn ping(stream: &mut TcpStream) -> crate::Result<i64> {
-        let start_time = Utc::now();
-        let ping_magic = start_time.timestamp_millis();
+        let ping_magic = chrono::Utc::now().timestamp_millis();
 
+        let start_time = Instant::now();
         stream.write_all(&[0x09, 0x01]).await?;
         stream.write_i64(ping_magic).await?;
         stream.flush().await?;
@@ -166,14 +222,10 @@ mod modern {
         stream.read_exact(&mut response_prefix).await?;
         let response_magic = stream.read_i64().await?;
         if response_prefix != [0x09, 0x01] || response_magic != ping_magic {
-            return Err(ErrorKind::InputError(
-                "Unexpected ping response".to_string(),
-            )
-            .into());
+            bail!("unexpected ping response");
         }
 
-        let response_time = Utc::now();
-        Ok((response_time - start_time).num_milliseconds())
+        Ok(start_time.elapsed().as_millis() as i64)
     }
 
     mod varint {
@@ -233,7 +285,7 @@ mod modern {
 mod legacy {
     use super::ServerStatus;
     use crate::worlds::{ServerPlayers, ServerVersion};
-    use crate::{Error, ErrorKind};
+    use anyhow::{Context, bail};
     use serde_json::value::to_raw_value;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpStream, ToSocketAddrs};
@@ -264,20 +316,43 @@ mod legacy {
             );
         }
 
-        let mut stream = TcpStream::connect(address).await?;
-        stream.write_all(&packet).await?;
-        stream.flush().await?;
+        let mut stream = TcpStream::connect(address)
+            .await
+            .context("connecting to server")?;
+        stream
+            .write_all(&packet)
+            .await
+            .context("sending legacy status request")?;
+        stream
+            .flush()
+            .await
+            .context("sending legacy status request")?;
 
-        let packet_id = stream.read_u8().await?;
+        let packet_id = stream
+            .read_u8()
+            .await
+            .context("reading legacy status response")?;
         if packet_id != 0xff {
-            return Err(Error::from(ErrorKind::InputError(
-                "Unexpected legacy status response".to_string(),
-            )));
+            bail!("unexpected legacy status response packet id {packet_id}");
         }
 
-        let data_length = stream.read_u16().await?;
-        let mut data = vec![0u8; data_length as usize * 2];
-        stream.read_exact(&mut data).await?;
+        let data_length = super::cap_length(
+            stream
+                .read_u16()
+                .await
+                .context("reading legacy status response")?
+                as usize,
+            super::MAX_LEGACY_STATUS_UTF16_LENGTH,
+            "invalid legacy status response length",
+        )?;
+        let data_byte_length = data_length
+            .checked_mul(2)
+            .context("invalid legacy status response length")?;
+        let mut data = vec![0u8; data_byte_length];
+        stream
+            .read_exact(&mut data)
+            .await
+            .context("reading legacy status response")?;
 
         drop(stream);
 

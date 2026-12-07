@@ -1,8 +1,8 @@
 use super::ids::*;
-use crate::database::models::DatabaseError;
 use crate::models::v3::notifications::{
     NotificationChannel, NotificationDeliveryStatus,
 };
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 
 pub struct DBNotificationDelivery {
@@ -60,15 +60,16 @@ impl From<NotificationDeliveryQueryResult> for DBNotificationDelivery {
 impl DBNotificationDelivery {
     pub async fn get_all_user(
         user_id: DBUserId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBNotificationDelivery>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBNotificationDelivery>> {
         let user_id = user_id.0;
         let results = select_notification_deliveries_with_predicate!(
             "WHERE user_id = $1",
             user_id
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching notification deliveries for user")?;
 
         Ok(results.into_iter().map(|r| r.into()).collect())
     }
@@ -78,8 +79,8 @@ impl DBNotificationDelivery {
     pub async fn lock_channel_processable(
         channel: NotificationChannel,
         limit: i64,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBNotificationDelivery>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBNotificationDelivery>> {
         // This follows the `idx_notifications_deliveries_composite_queue` index.
         Ok(select_notification_deliveries_with_predicate!(
             "WHERE
@@ -98,7 +99,8 @@ impl DBNotificationDelivery {
             NotificationDeliveryStatus::Pending.as_str()
         )
         .fetch_all(exec)
-        .await?
+        .await
+        .context("locking processable notification deliveries")?
         .into_iter()
         .map(Into::into)
         .collect())
@@ -107,8 +109,8 @@ impl DBNotificationDelivery {
     /// Inserts the row into the table and updates its ID.
     pub async fn insert(
         &mut self,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         let id = sqlx::query_scalar!(
             "
             INSERT INTO notifications_deliveries (
@@ -126,7 +128,8 @@ impl DBNotificationDelivery {
             self.attempt_count,
         )
         .fetch_one(exec)
-        .await?;
+        .await
+        .context("inserting notification delivery")?;
 
         self.id = id;
 
@@ -136,8 +139,8 @@ impl DBNotificationDelivery {
     /// Updates semantically mutable columns of the row.
     pub async fn update(
         &self,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             UPDATE notifications_deliveries
@@ -155,7 +158,8 @@ impl DBNotificationDelivery {
             self.attempt_count,
         )
         .execute(exec)
-        .await?;
+        .await
+        .context("updating notification delivery")?;
 
         Ok(())
     }

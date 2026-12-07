@@ -1,83 +1,88 @@
-use crate::routes::ApiError;
-use crate::util::cors::default_cors;
-use crate::util::guards::admin_key_guard;
-use actix_web::{HttpResponse, get};
-use prometheus::{IntGauge, Registry};
 use std::time::Duration;
 
-pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
-    cfg.service(
-        actix_web::web::scope("/debug")
-            .wrap(default_cors())
-            .service(heap)
-            .service(flame_graph),
-    );
-}
+use actix_web::web;
+use anyhow::Context;
+use anyhow::anyhow;
+use prometheus::IntGauge;
 
-#[get("pprof/heap", guard = "admin_key_guard")]
-pub async fn heap() -> Result<HttpResponse, ApiError> {
-    let mut prof_ctl = jemalloc_pprof::PROF_CTL.as_ref().unwrap().lock().await;
-    require_profiling_activated(&prof_ctl)?;
-    let pprof = prof_ctl
-        .dump_pprof()
-        .map_err(|err| ApiError::InvalidInput(err.to_string()))?;
+#[cfg(target_os = "linux")]
+use super::SecurityAddon;
+use crate::util::cors::default_cors;
 
-    Ok(HttpResponse::Ok()
-        .content_type("application/octet-stream")
-        .body(pprof))
-}
+#[cfg(target_os = "linux")]
+pub(crate) mod pprof;
 
-#[get("pprof/heap/flamegraph", guard = "admin_key_guard")]
-pub async fn flame_graph() -> Result<HttpResponse, ApiError> {
-    let mut prof_ctl = jemalloc_pprof::PROF_CTL.as_ref().unwrap().lock().await;
-    require_profiling_activated(&prof_ctl)?;
-    let svg = prof_ctl
-        .dump_flamegraph()
-        .map_err(|err| ApiError::InvalidInput(err.to_string()))?;
+#[cfg(target_os = "linux")]
+#[derive(utoipa::OpenApi)]
+#[openapi(
+	paths(pprof::heap, pprof::flame_graph),
+	modifiers(&DebugPathModifier, &SecurityAddon)
+)]
+pub struct ApiDoc;
 
-    Ok(HttpResponse::Ok().content_type("image/svg+xml").body(svg))
-}
+#[cfg(target_os = "linux")]
+struct DebugPathModifier;
 
-fn require_profiling_activated(
-    prof_ctl: &jemalloc_pprof::JemallocProfCtl,
-) -> Result<(), ApiError> {
-    if prof_ctl.activated() {
-        Ok(())
-    } else {
-        Err(ApiError::InvalidInput(
-            "Profiling is not activated".to_string(),
-        ))
+#[cfg(target_os = "linux")]
+impl utoipa::Modify for DebugPathModifier {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        super::prefix_openapi_paths(openapi, "/debug", |_| false);
     }
 }
 
-pub fn jemalloc_memory_stats(
-    registry: &Registry,
-) -> Result<(), prometheus::Error> {
-    let allocated_mem = IntGauge::new(
-        "labrinth_memory_allocated",
-        "labrinth allocated memory",
-    )?;
-    let resident_mem =
-        IntGauge::new("labrinth_resident_memory", "labrinth resident memory")?;
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(web::scope("/debug").wrap(default_cors()).configure({
+        #[cfg(target_os = "linux")]
+        {
+            pprof::config
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            |_cfg| ()
+        }
+    }));
+}
 
-    registry.register(Box::new(allocated_mem.clone()))?;
-    registry.register(Box::new(resident_mem.clone()))?;
+pub fn register_and_set_metrics(
+    registry: &prometheus::Registry,
+) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        pprof::register_and_set_metrics(registry)
+            .context("failed to register jemalloc metrics")?;
+    }
+
+    let make_gauge = |key: &str, name: &str| {
+        IntGauge::new(key, name)
+            .with_context(|| anyhow!("failed to create gauge for '{key}'"))
+    };
+
+    let num_workers = make_gauge(
+        "labrinth_tokio_num_workers",
+        "number of Tokio worker threads, excluding Actix HTTP server threads",
+    )?;
+    let num_alive_tasks = make_gauge(
+        "labrinth_tokio_num_alive_tasks",
+        "number of alive Tokio tasks, excluding Actix HTTP server tasks",
+    )?;
+    let global_queue_depth = make_gauge(
+        "labrinth_tokio_global_queue_depth",
+        "number of tasks in the global queue, excluding Actix runtime",
+    )?;
+
+    for gauge in [&num_workers, &num_alive_tasks, &global_queue_depth] {
+        registry
+            .register(Box::new(gauge.clone()))
+            .context("failed to register gauge")?;
+    }
 
     tokio::spawn(async move {
-        let e = tikv_jemalloc_ctl::epoch::mib().unwrap();
-        let allocated = tikv_jemalloc_ctl::stats::allocated::mib().unwrap();
-        let resident = tikv_jemalloc_ctl::stats::resident::mib().unwrap();
+        let metrics = tokio::runtime::Handle::current().metrics();
 
         loop {
-            e.advance().unwrap();
-
-            if let Ok(allocated) = allocated.read() {
-                allocated_mem.set(allocated as i64);
-            }
-
-            if let Ok(resident) = resident.read() {
-                resident_mem.set(resident as i64);
-            }
+            num_workers.set(metrics.num_workers() as i64);
+            num_alive_tasks.set(metrics.num_alive_tasks() as i64);
+            global_queue_depth.set(metrics.global_queue_depth() as i64);
 
             tokio::time::sleep(Duration::from_secs(5)).await;
         }

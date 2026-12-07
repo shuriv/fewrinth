@@ -1,4 +1,7 @@
+use crate::database::PgTransaction;
+
 use super::ids::*;
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 
 pub struct DBReport {
@@ -7,6 +10,9 @@ pub struct DBReport {
     pub project_id: Option<DBProjectId>,
     pub version_id: Option<DBVersionId>,
     pub user_id: Option<DBUserId>,
+    pub organization_id: Option<DBOrganizationId>,
+    pub shared_instance_id: Option<SharedInstanceId>,
+    pub shared_instance_version_id: Option<i32>,
     pub body: String,
     pub reporter: DBUserId,
     pub created: DateTime<Utc>,
@@ -19,6 +25,9 @@ pub struct ReportQueryResult {
     pub project_id: Option<DBProjectId>,
     pub version_id: Option<DBVersionId>,
     pub user_id: Option<DBUserId>,
+    pub organization_id: Option<DBOrganizationId>,
+    pub shared_instance_id: Option<SharedInstanceId>,
+    pub shared_instance_version_id: Option<i32>,
     pub body: String,
     pub reporter: DBUserId,
     pub created: DateTime<Utc>,
@@ -29,17 +38,17 @@ pub struct ReportQueryResult {
 impl DBReport {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        transaction: &mut PgTransaction<'_>,
     ) -> Result<(), sqlx::error::Error> {
         sqlx::query!(
             "
             INSERT INTO reports (
-                id, report_type_id, mod_id, version_id, user_id,
-                body, reporter
+                id, report_type_id, mod_id, version_id, user_id, organization_id,
+                shared_instance_id, shared_instance_version_id, body, reporter
             )
             VALUES (
                 $1, $2, $3, $4, $5,
-                $6, $7
+                $6, $7, $8, $9, $10
             )
             ",
             self.id as DBReportId,
@@ -47,10 +56,13 @@ impl DBReport {
             self.project_id.map(|x| x.0 as i64),
             self.version_id.map(|x| x.0 as i64),
             self.user_id.map(|x| x.0 as i64),
+            self.organization_id.map(|x| x.0 as i64),
+            self.shared_instance_id.map(|x| x.0 as i64),
+            self.shared_instance_version_id,
             self.body,
             self.reporter as DBUserId
         )
-        .execute(&mut **transaction)
+        .execute(&mut *transaction)
         .await?;
 
         Ok(())
@@ -61,7 +73,7 @@ impl DBReport {
         exec: E,
     ) -> Result<Option<ReportQueryResult>, sqlx::Error>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         Self::get_many(&[id], exec)
             .await
@@ -73,7 +85,7 @@ impl DBReport {
         exec: E,
     ) -> Result<Vec<ReportQueryResult>, sqlx::Error>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         use futures::stream::TryStreamExt;
 
@@ -81,7 +93,7 @@ impl DBReport {
             report_ids.iter().map(|x| x.0).collect();
         let reports = sqlx::query!(
             "
-            SELECT r.id, rt.name, r.mod_id, r.version_id, r.user_id, r.body, r.reporter, r.created, t.id thread_id, r.closed
+            SELECT r.id, rt.name, r.mod_id, r.version_id, r.user_id, r.organization_id, r.shared_instance_id, r.shared_instance_version_id, r.body, r.reporter, r.created, t.id thread_id, r.closed
             FROM reports r
             INNER JOIN report_types rt ON rt.id = r.report_type_id
             INNER JOIN threads t ON t.report_id = r.id
@@ -97,6 +109,9 @@ impl DBReport {
             project_id: x.mod_id.map(DBProjectId),
             version_id: x.version_id.map(DBVersionId),
             user_id: x.user_id.map(DBUserId),
+            organization_id: x.organization_id.map(DBOrganizationId),
+            shared_instance_id: x.shared_instance_id.map(SharedInstanceId),
+            shared_instance_version_id: x.shared_instance_version_id,
             body: x.body,
             reporter: DBUserId(x.reporter),
             created: x.created,
@@ -111,16 +126,17 @@ impl DBReport {
 
     pub async fn remove_full(
         id: DBReportId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<()>, sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> anyhow::Result<Option<()>> {
         let result = sqlx::query!(
             "
             SELECT EXISTS(SELECT 1 FROM reports WHERE id = $1)
             ",
             id as DBReportId
         )
-        .fetch_one(&mut **transaction)
-        .await?;
+        .fetch_one(&mut *transaction)
+        .await
+        .context("checking whether report exists")?;
 
         if !result.exists.unwrap_or(false) {
             return Ok(None);
@@ -133,15 +149,17 @@ impl DBReport {
             ",
             id as DBReportId
         )
-        .fetch_optional(&mut **transaction)
-        .await?;
+        .fetch_optional(&mut *transaction)
+        .await
+        .context("fetching report thread")?;
 
         if let Some(thread_id) = thread_id {
             crate::database::models::DBThread::remove_full(
                 DBThreadId(thread_id.id),
                 transaction,
             )
-            .await?;
+            .await
+            .context("removing report thread")?;
         }
 
         sqlx::query!(
@@ -150,8 +168,9 @@ impl DBReport {
             ",
             id as DBReportId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing report")?;
 
         Ok(Some(()))
     }

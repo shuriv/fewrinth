@@ -10,8 +10,7 @@
 			ref="purchaseModal"
 			:publishable-key="config.public.stripePublishableKey"
 			:initiate-payment="
-				async (body) =>
-					await useBaseFetch('billing/payment', { internal: true, method: 'POST', body })
+				async (body) => await client.labrinth.billing_internal.initiatePayment(body)
 			"
 			:available-products="pyroProducts"
 			:on-error="handleError"
@@ -21,12 +20,9 @@
 			:return-url="`${config.public.siteUrl}/hosting/manage`"
 			:server-name="`${auth?.user?.username}'s server`"
 			:out-of-stock-url="outOfStockUrl"
-			:fetch-capacity-statuses="fetchCapacityStatuses"
-			:pings="regionPings"
 			:regions="regions"
 			:refresh-payment-methods="fetchPaymentData"
 			:fetch-stock="fetchStock"
-			:affiliate-code="affiliateCode"
 		/>
 
 		<section
@@ -35,7 +31,7 @@
 			<div class="z-[5] flex w-full flex-col gap-8">
 				<div class="flex flex-col gap-4">
 					<div
-						class="relative h-fit w-fit rounded-full bg-highlight-green px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
+						class="relative h-fit w-fit rounded-full bg-brand-highlight px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
 					>
 						{{ formatMessage(commonMessages.betaRelease) }}
 					</div>
@@ -52,33 +48,35 @@
 					<div
 						class="flex w-full flex-col items-center gap-5 text-center align-middle sm:w-fit sm:flex-row"
 					>
-						<ButtonStyled color="brand" size="large">
-							<nuxt-link class="w-fit" to="#plan">
-								<GameIcon aria-hidden="true" />
-								{{
-									hasServers
-										? formatMessage(messages.startANewServer)
-										: formatMessage(messages.startYourServer)
-								}}
-							</nuxt-link>
-						</ButtonStyled>
-						<ButtonStyled v-if="hasServers" type="outlined" size="large">
-							<nuxt-link class="w-fit" to="/hosting/manage">
-								<BoxIcon aria-hidden="true" /> {{ formatMessage(messages.manageYourServers) }}
-							</nuxt-link>
-						</ButtonStyled>
+						<ButtonLink type="colored" color="brand" size="xl" class="w-fit" to="#plan">
+							<GameIcon aria-hidden="true" />
+							{{
+								hasServers
+									? formatMessage(messages.startANewServer)
+									: formatMessage(messages.startYourServer)
+							}}
+						</ButtonLink>
+						<ButtonLink
+							v-if="hasServers"
+							type="outlined"
+							size="xl"
+							class="w-fit"
+							to="/hosting/manage"
+						>
+							<BoxIcon aria-hidden="true" /> {{ formatMessage(messages.manageYourServers) }}
+						</ButtonLink>
 					</div>
 				</div>
 			</div>
 
 			<div
-				class="absolute left-[55%] top-56 z-[5] hidden h-full max-h-[calc(100vh-10rem)] w-full rotate-1 xl:block"
+				class="top-70 absolute left-[55%] z-[5] hidden h-full max-h-[calc(100vh-25rem)] w-full xl:block"
 			>
 				<img
-					src="https://cdn.modrinth.com/servers/panel-right-dark.webp"
+					src="https://cdn.modrinth.com/hosting-landing/hosting-panel.webp"
 					alt=""
 					aria-hidden="true"
-					class="pointer-events-none h-full w-fit select-none"
+					class="pointer-events-none h-full w-auto select-none"
 				/>
 			</div>
 
@@ -110,7 +108,7 @@
 			<div class="faded-brand-line absolute left-0 top-0 h-[1px] w-full"></div>
 			<div class="relative mx-auto flex w-full max-w-7xl flex-col gap-8">
 				<div
-					class="relative w-fit rounded-full bg-highlight-green px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
+					class="relative w-fit rounded-full bg-brand-highlight px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
 				>
 					{{ formatMessage(messages.whyModrinthHosting) }}
 				</div>
@@ -154,7 +152,7 @@
 					</div>
 
 					<div class="relative flex flex-col gap-4 rounded-2xl bg-bg p-6 text-left md:p-12">
-						<LoaderIcon loader="fabric" class="size-8 text-brand" />
+						<TagIcon tag="fabric" enforce-type="loader" class="size-8 text-brand" />
 						<h2 class="m-0 text-lg font-bold">{{ formatMessage(messages.yourFavoriteMods) }}</h2>
 						<h3 class="m-0 text-base font-normal text-secondary">
 							{{ formatMessage(messages.yourFavoriteModsDescription) }}
@@ -163,7 +161,7 @@
 				</div>
 				<div class="relative">
 					<img
-						src="https://cdn.modrinth.com/servers/installation-dark.webp"
+						src="https://cdn.modrinth.com/hosting-landing/hosting-content.webp"
 						alt=""
 						class="hidden w-full rounded-2xl sm:block"
 					/>
@@ -238,7 +236,7 @@
 			<div class="faded-brand-line absolute left-0 top-0 h-[1px] w-full"></div>
 			<div class="relative mx-auto flex w-full max-w-7xl flex-col gap-8">
 				<div
-					class="relative w-fit rounded-full bg-highlight-green px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
+					class="relative w-fit rounded-full bg-brand-highlight px-3 py-1 text-sm font-bold text-brand backdrop-blur-lg"
 				>
 					{{ formatMessage(messages.includedWithYourServer) }}
 				</div>
@@ -323,17 +321,19 @@
 							border: 1px solid rgba(12, 107, 52, 0.55);
 							box-shadow: 0px 12px 38.1px rgba(27, 217, 106, 0.13);
 						"
-						class="relative flex flex-col gap-4 overflow-hidden rounded-2xl p-6 text-left sm:backdrop-blur-xl md:p-12"
+						class="relative flex flex-col gap-4 overflow-hidden rounded-2xl text-left sm:backdrop-blur-xl"
 					>
-						<h2 class="m-0 text-lg font-bold">{{ formatMessage(messages.fileManager) }}</h2>
-						<h3 class="m-0 text-base font-normal">
-							{{ formatMessage(messages.fileManagerDescription) }}
-						</h3>
+						<div class="flex flex-col gap-4 p-6 pb-0 md:p-12 md:pb-0">
+							<h2 class="m-0 text-lg font-bold">{{ formatMessage(messages.fileManager) }}</h2>
+							<h3 class="m-0 text-base font-normal">
+								{{ formatMessage(messages.fileManagerDescription) }}
+							</h3>
+						</div>
 
 						<img
-							src="https://cdn.modrinth.com/servers/content-dark.webp"
+							src="https://cdn.modrinth.com/hosting-landing/hosting-files.webp"
 							alt=""
-							class="absolute -bottom-12 -right-[15%] hidden max-w-2xl rounded-2xl bg-brand p-4 lg:block"
+							class="ml-6"
 						/>
 					</div>
 				</div>
@@ -540,9 +540,6 @@
 					</template>
 					<span v-else></span>
 				</div>
-
-				<MedalPlanPromotion v-if="flags.enableMedalPromotion" />
-
 				<ul class="m-0 flex w-full grid-cols-3 flex-col gap-8 p-0 lg:grid">
 					<ServerPlanSelector
 						:capacity="capacityStatuses?.small?.available"
@@ -604,19 +601,15 @@
 						</h2>
 					</div>
 
-					<div
-						class="experimental-styles-within flex w-full flex-col-reverse gap-2 md:w-auto md:flex-col md:items-center"
-					>
-						<ButtonStyled color="standard" size="large">
-							<button class="w-full md:w-fit" @click="selectProduct('custom')">
-								{{ formatMessage(messages.getStartedButton) }}
-								<RightArrowIcon class="shrink-0" />
-							</button>
-						</ButtonStyled>
+					<div class="flex w-full flex-col-reverse gap-2 md:w-auto md:flex-col md:items-center">
+						<Button size="xl" class="w-full md:w-fit" @click="selectProduct('custom')">
+							{{ formatMessage(messages.getStartedButton) }}
+							<RightArrowIcon class="shrink-0" />
+						</Button>
 						<p v-if="lowestPrice" class="m-0 text-sm">
 							{{
 								formatMessage(messages.startingAtPrice, {
-									price: formatPrice(locale, lowestPrice, selectedCurrency, true),
+									price: formatPrice(lowestPrice, selectedCurrency, true),
 								})
 							}}
 						</p>
@@ -628,6 +621,7 @@
 </template>
 
 <script setup>
+import { getApiErrorMessage } from '@modrinth/api-client'
 import {
 	BoxIcon,
 	GameIcon,
@@ -638,50 +632,62 @@ import {
 	VersionIcon,
 } from '@modrinth/assets'
 import {
-	ButtonStyled,
+	Button,
+	ButtonLink,
 	commonMessages,
 	defineMessages,
+	injectModrinthClient,
 	injectNotificationManager,
 	IntlFormatted,
 	ModrinthServersPurchaseModal,
+	OptionGroup,
+	TagIcon,
+	useDebugLogger,
+	useFormatPrice,
 	useVIntl,
 } from '@modrinth/ui'
 import { monthsInInterval } from '@modrinth/ui/src/utils/billing.ts'
-import { formatPrice } from '@modrinth/utils'
+import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 
-import { useBaseFetch } from '@/composables/fetch.js'
-import OptionGroup from '~/components/ui/OptionGroup.vue'
-import LoaderIcon from '~/components/ui/servers/icons/LoaderIcon.vue'
-import MedalPlanPromotion from '~/components/ui/servers/marketing/MedalPlanPromotion.vue'
 import ServerPlanSelector from '~/components/ui/servers/marketing/ServerPlanSelector.vue'
-import { useServersFetch } from '~/composables/servers/servers-fetch.ts'
+import { promptAuth } from '~/composables/auth-modal.ts'
 import { products } from '~/generated/state.json'
 
 const route = useRoute()
-const router = useRouter()
-
-const { setAffiliateCode, getAffiliateCode } = useAffiliates()
-
-const affiliateCode = ref(route.query.afl ?? null)
-
-if (affiliateCode.value) {
-	router.replace({
-		query: {
-			...route.query,
-			afl: undefined,
-		},
-	})
-	setAffiliateCode(affiliateCode.value)
-} else {
-	affiliateCode.value = getAffiliateCode()
-}
+const client = injectModrinthClient()
+const debug = useDebugLogger('Hosting')
 
 const { addNotification } = injectNotificationManager()
-const { locale, formatMessage } = useVIntl()
-const flags = useFeatureFlags()
+const { formatMessage } = useVIntl()
+const formatPrice = useFormatPrice()
 
 const messages = defineMessages({
+	errorFetchingPaymentDataTitle: {
+		id: 'hosting-marketing.notification.error-fetching-payment-data-title',
+		defaultMessage: 'Error fetching payment data',
+	},
+	unexpectedErrorText: {
+		id: 'hosting-marketing.notification.unexpected-error-text',
+		defaultMessage: 'An unexpected error occurred',
+	},
+	serverCapacityFullTitle: {
+		id: 'hosting-marketing.notification.server-capacity-full-title',
+		defaultMessage: 'Server Capacity Full',
+	},
+	serverCapacityFullText: {
+		id: 'hosting-marketing.notification.server-capacity-full-text',
+		defaultMessage: 'We are currently at capacity. Please try again later.',
+	},
+	invalidProductTitle: {
+		id: 'hosting-marketing.notification.invalid-product-title',
+		defaultMessage: 'Invalid product',
+	},
+	invalidProductText: {
+		id: 'hosting-marketing.notification.invalid-product-text',
+		defaultMessage:
+			'The selected product was found but lacks necessary data. Please contact support.',
+	},
 	hostWithModrinth: {
 		id: 'hosting-marketing.hero.host-with-modrinth',
 		defaultMessage: 'Host your next server with Modrinth Hosting',
@@ -842,7 +848,7 @@ const messages = defineMessages({
 	faqCpuKindAnswer: {
 		id: 'hosting-marketing.faq.cpu-kind.answer',
 		defaultMessage:
-			'Modrinth Hosting servers are powered by AMD Ryzen 7900 and 7950X3D equivalent CPUs at 5+ GHz, paired with DDR5 memory.',
+			'Modrinth Hosting servers are powered by AMD Ryzen 7950X or 9950X equivalent, paired with DDR5 memory.',
 	},
 	faqBurstThreads: {
 		id: 'hosting-marketing.faq.burst-threads',
@@ -860,7 +866,7 @@ const messages = defineMessages({
 	faqDDOSProtectionAnswer: {
 		id: 'hosting-marketing.faq.ddos-protection.answer',
 		defaultMessage:
-			'Yes. All Modrinth Hosting servers come with DDoS protection, with up to 17Tbps capacity in some locations.',
+			'Yes. All Modrinth Hosting servers come with DDoS protection, with up to 17 Tbps capacity in some locations.',
 	},
 	faqLocation: {
 		id: 'hosting-marketing.faq.location',
@@ -869,7 +875,7 @@ const messages = defineMessages({
 	faqLocationAnswer: {
 		id: 'hosting-marketing.faq.location.answer',
 		defaultMessage:
-			"We have servers available in North America, Europe, and Southeast Asia at the moment that you can choose upon purchase. More regions to come in the future! If you'd like to switch your region, please contact support.",
+			"We have servers available across North America, Europe, Southeast Asia, and Australia at the moment that you can choose upon purchase. More regions to come in the future! If you'd like to switch your region, please contact support.",
 	},
 	faqIncreaseStorage: {
 		id: 'hosting-marketing.faq.increase-storage',
@@ -922,7 +928,8 @@ const messages = defineMessages({
 	},
 	availableLocations: {
 		id: 'hosting-marketing.available-locations',
-		defaultMessage: 'Available in North America, Europe, and Southeast Asia for wide coverage.',
+		defaultMessage:
+			'Available in North America, Europe, Southeast Asia, and Australia for wide coverage.',
 	},
 	payMonthly: {
 		id: 'hosting-marketing.billing.monthly',
@@ -987,7 +994,6 @@ useSeoMeta({
 })
 
 const auth = await useAuth()
-const data = useNuxtApp()
 const config = useRuntimeConfig()
 const purchaseModal = ref(null)
 const country = useUserCountry()
@@ -1010,64 +1016,44 @@ const selectedCurrency = ref('USD')
 const loggedOut = computed(() => !auth.value.user)
 const outOfStockUrl = 'https://discord.modrinth.com'
 
-const { data: hasServers } = await useAsyncData('ServerListCountCheck', async () => {
-	try {
-		if (!auth.value.user) return false
-		const response = await useServersFetch('servers')
-		return response.servers && response.servers.length > 0
-	} catch {
-		return false
-	}
+const { data: hasServers } = useQuery({
+	queryKey: computed(() => ['servers', 'list-count', auth.value?.user?.id]),
+	queryFn: async () => {
+		try {
+			if (!auth.value.user) return false
+			const response = await client.archon.servers_v0.list()
+			return response.servers && response.servers.length > 0
+		} catch {
+			return false
+		}
+	},
+	enabled: computed(() => !!auth.value?.user),
 })
 
-function fetchStock(region, request) {
-	return useServersFetch(`stock?region=${region.shortcode}`, {
-		method: 'POST',
-		body: {
-			...request,
-		},
-		bypassAuth: true,
-	}).then((res) => res.available)
+function fetchStock(memoryMb) {
+	return client.archon.servers_v1.getStock(memoryMb)
 }
 
-async function fetchCapacityStatuses(customProduct = null) {
+async function fetchCapacityStatuses() {
 	try {
-		const productsToCheck = customProduct?.metadata
-			? [customProduct]
-			: [
-					...pyroPlanProducts,
-					pyroProducts.reduce((min, product) =>
-						product.metadata.ram < min.metadata.ram ? product : min,
-					),
-				]
-		const capacityChecks = []
-		for (const product of productsToCheck) {
-			capacityChecks.push(
-				useServersFetch('stock', {
-					method: 'POST',
-					body: {
-						cpu: product.metadata.cpu,
-						memory_mb: product.metadata.ram,
-						swap_mb: product.metadata.swap,
-						storage_mb: product.metadata.storage,
-					},
-					bypassAuth: true,
-				}),
-			)
+		const productsToCheck = {
+			small: pyroPlanProducts[0],
+			medium: pyroPlanProducts[1],
+			large: pyroPlanProducts[2],
+			custom: pyroProducts.reduce((min, product) =>
+				product.metadata.ram < min.metadata.ram ? product : min,
+			),
 		}
+		const stock = await client.archon.servers_v1.getStock(
+			Object.values(productsToCheck).map((product) => product.metadata.ram),
+		)
 
-		if (customProduct?.metadata) {
-			return {
-				custom: await capacityChecks[0],
-			}
-		} else {
-			return {
-				small: await capacityChecks[0],
-				medium: await capacityChecks[1],
-				large: await capacityChecks[2],
-				custom: await capacityChecks[3],
-			}
-		}
+		return Object.fromEntries(
+			Object.entries(productsToCheck).map(([plan, product]) => [
+				plan,
+				{ available: stock.total[product.metadata.ram] ?? 0 },
+			]),
+		)
 	} catch (error) {
 		console.error('Error checking server capacities:', error)
 		return {
@@ -1079,15 +1065,12 @@ async function fetchCapacityStatuses(customProduct = null) {
 	}
 }
 
-const { data: capacityStatuses, refresh: refreshCapacity } = await useAsyncData(
-	'ServerCapacityAll',
-	fetchCapacityStatuses,
-	{
-		getCachedData() {
-			return null // Dont cache stock data.
-		},
-	},
-)
+const { data: capacityStatuses, refetch: refreshCapacity } = useQuery({
+	queryKey: ['server', 'capacity', 'all'],
+	queryFn: fetchCapacityStatuses,
+	staleTime: 0, // Dont cache stock data
+	gcTime: 0,
+})
 
 const isSmallAtCapacity = computed(() => capacityStatuses.value?.small?.available === 0)
 const isMediumAtCapacity = computed(() => capacityStatuses.value?.medium?.available === 0)
@@ -1116,9 +1099,9 @@ const startTyping = () => {
 
 const handleError = (err) => {
 	addNotification({
-		title: 'An error occurred',
+		title: formatMessage(commonMessages.errorNotificationTitle),
 		type: 'error',
-		text: err.message ?? (err.data ? err.data.description : err),
+		text: getApiErrorMessage(err),
 	})
 }
 
@@ -1126,17 +1109,17 @@ async function fetchPaymentData() {
 	if (!auth.value.user) return
 	try {
 		const [customerData, paymentMethodsData] = await Promise.all([
-			useBaseFetch('billing/customer', { internal: true }),
-			useBaseFetch('billing/payment_methods', { internal: true }),
+			client.labrinth.billing_internal.getCustomer(),
+			client.labrinth.billing_internal.getPaymentMethods(),
 		])
 		customer.value = customerData
 		paymentMethods.value = paymentMethodsData
 	} catch (error) {
 		console.error('Error fetching payment data:', error)
 		addNotification({
-			title: 'Error fetching payment data',
+			title: formatMessage(messages.errorFetchingPaymentDataTitle),
 			type: 'error',
-			text: error.message || 'An unexpected error occurred',
+			text: error.message || formatMessage(messages.unexpectedErrorText),
 		})
 	}
 }
@@ -1178,18 +1161,21 @@ const plans = {
 
 const selectProduct = async (product) => {
 	if (loggedOut.value) {
-		data.$router.push(`/auth/sign-in?redirect=${encodeURIComponent('/servers?plan=' + product)}`)
+		void promptAuth({
+			path: '/auth/sign-in',
+			query: { redirect: `/servers?plan=${product}` },
+		})
 		return
 	}
 
 	await refreshCapacity()
-	console.log(capacityStatuses.value)
+	debug(capacityStatuses.value)
 
 	if ((product === 'custom' && isCustomAtCapacity.value) || isAtCapacity.value) {
 		addNotification({
-			title: 'Server Capacity Full',
+			title: formatMessage(messages.serverCapacityFullTitle),
 			type: 'error',
-			text: 'We are currently at capacity. Please try again later.',
+			text: formatMessage(messages.serverCapacityFullText),
 		})
 		return
 	}
@@ -1202,9 +1188,9 @@ const selectProduct = async (product) => {
 		(product !== 'custom' && !selectedPlan.metadata)
 	) {
 		addNotification({
-			title: 'Invalid product',
+			title: formatMessage(messages.invalidProductTitle),
 			type: 'error',
-			text: 'The selected product was found but lacks necessary data. Please contact support.',
+			text: formatMessage(messages.invalidProductText),
 		})
 		return
 	}
@@ -1242,81 +1228,16 @@ const planQuery = async () => {
 }
 
 const regions = ref([])
-const regionPings = ref([])
-
-function pingRegions() {
-	useServersFetch('regions', {
-		method: 'GET',
-		version: 1,
-		bypassAuth: true,
-	}).then((res) => {
+function fetchRegions() {
+	client.archon.servers_v1.getRegions().then((res) => {
 		regions.value = res
-		regions.value.forEach((region) => {
-			runPingTest(region)
-		})
 	})
-}
-
-const PING_COUNT = 20
-const PING_INTERVAL = 200
-const MAX_PING_TIME = 1000
-
-function runPingTest(region, index = 1) {
-	if (index > 10) {
-		regionPings.value.push({
-			region: region.shortcode,
-			ping: -1,
-		})
-		return
-	}
-
-	const wsUrl = `wss://${region.shortcode}${index}.${region.zone}/pingtest`
-	try {
-		const socket = new WebSocket(wsUrl)
-		const pings = []
-
-		socket.onopen = () => {
-			for (let i = 0; i < PING_COUNT; i++) {
-				setTimeout(() => {
-					socket.send(performance.now())
-				}, i * PING_INTERVAL)
-			}
-			setTimeout(
-				() => {
-					socket.close()
-
-					const median = Math.round([...pings].sort((a, b) => a - b)[Math.floor(pings.length / 2)])
-					if (median) {
-						regionPings.value.push({
-							region: region.shortcode,
-							ping: median,
-						})
-					}
-				},
-				PING_COUNT * PING_INTERVAL + MAX_PING_TIME,
-			)
-		}
-
-		socket.onmessage = (event) => {
-			pings.push(performance.now() - event.data)
-		}
-
-		socket.onerror = (event) => {
-			console.error(
-				`Failed to connect pingtest WebSocket with ${wsUrl}, trying index ${index + 1}:`,
-				event,
-			)
-			runPingTest(region, index + 1)
-		}
-	} catch (error) {
-		console.error(`Failed to connect pingtest WebSocket with ${wsUrl}:`, error)
-	}
 }
 
 onMounted(() => {
 	startTyping()
 	planQuery()
-	pingRegions()
+	fetchRegions()
 })
 
 watch(customer, (newCustomer) => {

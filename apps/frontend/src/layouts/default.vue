@@ -1,31 +1,6 @@
 <template>
-	<div class="pointer-events-none fixed inset-0 z-[-1]">
-		<div id="fixed-background-teleport" class="relative"></div>
-	</div>
-	<div class="pointer-events-none absolute inset-0 z-[-1]">
-		<div id="absolute-background-teleport" class="relative"></div>
-	</div>
-	<div class="pointer-events-none absolute inset-0 z-50">
-		<div
-			class="over-the-top-random-animation"
-			:style="{ '--_r-count': rCount }"
-			:class="{ threshold: rCount > 20, 'rings-expand': rCount >= 40 }"
-		>
-			<div>
-				<div
-					class="animation-ring-3 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight opacity-40"
-				></div>
-				<div
-					class="animation-ring-2 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight opacity-60"
-				></div>
-				<div
-					class="animation-ring-1 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight text-9xl font-extrabold text-contrast"
-				>
-					?
-				</div>
-			</div>
-		</div>
-	</div>
+	<TooltipDirective />
+
 	<div
 		ref="main_page"
 		class="layout"
@@ -34,27 +9,73 @@
 			'modrinth-parent__no-modal-blurs': !cosmetics.advancedRendering,
 		}"
 	>
-		<RussiaBanner v-if="isRussia" />
-		<TaxIdMismatchBanner v-if="showTinMismatchBanner" />
-		<TaxComplianceBanner v-if="showTaxComplianceBanner" />
+		<div class="pointer-events-none fixed inset-0 z-[-1]">
+			<div id="fixed-background-teleport" class="relative"></div>
+		</div>
+		<div class="pointer-events-none absolute inset-0 z-[-1]">
+			<div id="absolute-background-teleport" class="relative"></div>
+		</div>
+		<div
+			class="pride-backdrop pointer-events-none absolute inset-0 z-[-1]"
+			:class="{ shown: showPrideBackdrop }"
+		></div>
+		<div class="pointer-events-none absolute inset-0 z-50">
+			<div
+				class="over-the-top-random-animation"
+				:style="{ '--_r-count': rCount }"
+				:class="{ threshold: rCount > 20, 'rings-expand': rCount >= 40 }"
+			>
+				<div>
+					<div
+						class="animation-ring-3 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight opacity-40"
+					></div>
+					<div
+						class="animation-ring-2 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight opacity-60"
+					></div>
+					<div
+						class="animation-ring-1 flex items-center justify-center rounded-full border-4 border-solid border-brand bg-brand-highlight text-9xl font-extrabold text-contrast"
+					>
+						?
+					</div>
+				</div>
+			</div>
+		</div>
+		<RussiaBanner v-if="flags.showAllBanners || isRussia" />
+		<TaxIdMismatchBanner v-if="flags.showAllBanners || showTinMismatchBanner" />
+		<TaxComplianceBanner v-if="flags.showAllBanners || showTaxComplianceBanner" />
 		<VerifyEmailBanner
-			v-if="auth.user && !auth.user.email_verified && route.path !== '/auth/verify-email'"
-			:has-email="auth?.user?.email"
+			v-if="
+				flags.showAllBanners ||
+				(auth.user && !auth.user.email_verified && route.path !== '/auth/verify-email')
+			"
+			:has-email="!!auth?.user?.email"
 		/>
 		<SubscriptionPaymentFailedBanner
 			v-if="
-				user.subscriptions.some((x) => x.status === 'payment-failed') &&
-				route.path !== '/settings/billing'
+				flags.showAllBanners ||
+				(user.subscriptions.some((x) => x.status === 'payment-failed') &&
+					route.path !== '/settings/billing')
 			"
 		/>
-		<PreviewBanner v-if="config.public.buildEnv === 'production' && config.public.preview" />
-		<StagingBanner v-if="config.public.apiBaseUrl.startsWith('https://staging-api.modrinth.com')" />
+		<PreviewBanner
+			v-if="
+				flags.showAllBanners || (config.public.buildEnv === 'production' && config.public.preview)
+			"
+		/>
+		<StagingBanner
+			v-if="
+				flags.showAllBanners ||
+				config.public.apiBaseUrl.startsWith('https://staging-api.modrinth.com')
+			"
+		/>
 		<GeneratedStateErrorsBanner
 			:errors="generatedStateErrors"
 			:api-url="config.public.apiBaseUrl"
 		/>
+
+		<ViewOnModrinthBanner />
 		<header
-			class="experimental-styles-within desktop-only relative z-[5] mx-auto grid max-w-[1280px] grid-cols-[1fr_auto] items-center gap-2 px-6 py-4 lg:grid-cols-[auto_1fr_auto]"
+			class="desktop-only relative z-[5] mx-auto grid max-w-[1280px] grid-cols-[1fr_auto] items-center gap-2 px-6 py-4 lg:grid-cols-[auto_1fr_auto]"
 		>
 			<div>
 				<NuxtLink
@@ -69,428 +90,516 @@
 				</NuxtLink>
 			</div>
 			<div
-				:class="`col-span-2 row-start-2 flex flex-wrap justify-center ${flags.projectTypesPrimaryNav ? 'gap-2' : 'gap-4'} lg:col-span-1 lg:row-start-auto`"
+				class="col-span-2 row-start-2 flex justify-center lg:col-span-1 lg:row-start-auto"
+				:class="{ 'gap-4': !flags.projectTypesPrimaryNav }"
 			>
 				<template v-if="flags.projectTypesPrimaryNav">
-					<ButtonStyled
-						type="transparent"
-						:highlighted="route.name === 'discover-mods' || route.path.startsWith('/mod/')"
-						:highlighted-style="
-							route.name === 'discover-mods' ? 'main-nav-primary' : 'main-nav-secondary'
+					<ButtonLink
+						type="quiet"
+						to="/discover/mods"
+						:class="
+							route.name === 'discover-mods' || route.path.startsWith('/mod/')
+								? (route.name === 'discover-mods' ? 'main-nav-primary' : 'main-nav-secondary') ===
+									'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/discover/mods">
-							<BoxIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.mod) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="
+						<BoxIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.mod) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/resourcepacks"
+						:class="
 							route.name === 'discover-resourcepacks' || route.path.startsWith('/resourcepack/')
-						"
-						:highlighted-style="
-							route.name === 'discover-resourcepacks' ? 'main-nav-primary' : 'main-nav-secondary'
+								? (route.name === 'discover-resourcepacks'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/discover/resourcepacks">
-							<PaintbrushIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.resourcepack) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="
+						<PaintbrushIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.resourcepack) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/datapacks"
+						:class="
 							route.name === 'discover-datapacks' || route.path.startsWith('/datapack/')
-						"
-						:highlighted-style="
-							route.name === 'discover-datapacks' ? 'main-nav-primary' : 'main-nav-secondary'
-						"
-					>
-						<nuxt-link to="/discover/datapacks">
-							<BracesIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.datapack) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="route.name === 'discover-modpacks' || route.path.startsWith('/modpack/')"
-						:highlighted-style="
-							route.name === 'discover-modpacks' ? 'main-nav-primary' : 'main-nav-secondary'
+								? (route.name === 'discover-datapacks'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/discover/modpacks">
-							<PackageOpenIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.modpack) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="route.name === 'discover-shaders' || route.path.startsWith('/shader/')"
-						:highlighted-style="
-							route.name === 'discover-shaders' ? 'main-nav-primary' : 'main-nav-secondary'
+						<BracesIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.datapack) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/shaders"
+						:class="
+							route.name === 'discover-shaders' || route.path.startsWith('/shader/')
+								? (route.name === 'discover-shaders'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/discover/shaders">
-							<GlassesIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.shader) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="route.name === 'discover-plugins' || route.path.startsWith('/plugin/')"
-						:highlighted-style="
-							route.name === 'discover-plugins' ? 'main-nav-primary' : 'main-nav-secondary'
+						<GlassesIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.shader) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/modpacks"
+						:class="
+							route.name === 'discover-modpacks' || route.path.startsWith('/modpack/')
+								? (route.name === 'discover-modpacks'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/discover/plugins">
-							<PlugIcon aria-hidden="true" />
-							{{ formatMessage(commonProjectTypeCategoryMessages.plugin) }}
-						</nuxt-link>
-					</ButtonStyled>
+						<PackageOpenIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.modpack) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/plugins"
+						:class="
+							route.name === 'discover-plugins' || route.path.startsWith('/plugin/')
+								? (route.name === 'discover-plugins'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
+						"
+					>
+						<PlugIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.plugin) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/discover/servers"
+						:class="
+							route.name === 'discover-servers' || route.path.startsWith('/server/')
+								? (route.name === 'discover-servers'
+										? 'main-nav-primary'
+										: 'main-nav-secondary') === 'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
+						"
+					>
+						<ServerIcon aria-hidden="true" />
+						{{ formatMessage(commonProjectTypeCategoryMessages.server) }}
+					</ButtonLink>
 				</template>
 				<template v-else>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="isDiscovering || isDiscoveringSubpage"
-						:highlighted-style="isDiscoveringSubpage ? 'main-nav-secondary' : 'main-nav-primary'"
+					<TeleportOverflowMenu
+						type="quiet"
+						:label="formatMessage(commonMessages.moreOptionsButton)"
+						hoverable
+						:options="[
+							{
+								id: 'mods',
+								label: formatMessage(commonProjectTypeCategoryMessages.mod),
+								type: 'link',
+								to: '/discover/mods',
+							},
+							{
+								id: 'resourcepacks',
+								label: formatMessage(commonProjectTypeCategoryMessages.resourcepack),
+								type: 'link',
+								to: '/discover/resourcepacks',
+							},
+							{
+								id: 'datapacks',
+								label: formatMessage(commonProjectTypeCategoryMessages.datapack),
+								type: 'link',
+								to: '/discover/datapacks',
+							},
+							{
+								id: 'shaders',
+								label: formatMessage(commonProjectTypeCategoryMessages.shader),
+								type: 'link',
+								to: '/discover/shaders',
+							},
+							{
+								id: 'modpacks',
+								label: formatMessage(commonProjectTypeCategoryMessages.modpack),
+								type: 'link',
+								to: '/discover/modpacks',
+							},
+							{
+								id: 'plugins',
+								label: formatMessage(commonProjectTypeCategoryMessages.plugin),
+								type: 'link',
+								to: '/discover/plugins',
+							},
+							{
+								id: 'servers',
+								label: formatMessage(commonProjectTypeCategoryMessages.server),
+								type: 'link',
+								to: '/discover/servers',
+							},
+						]"
+						:class="[
+							'!w-auto !rounded-xl !px-2.5',
+							isDiscovering
+								? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+								: isDiscoveringSubpage
+									? '!bg-[var(--color-button-bg)] !text-contrast'
+									: '',
+						]"
 					>
-						<TeleportOverflowMenu
-							:options="[
-								{
-									id: 'mods',
-									action: '/discover/mods',
-								},
-								{
-									id: 'resourcepacks',
-									action: '/discover/resourcepacks',
-								},
-								{
-									id: 'datapacks',
-									action: '/discover/datapacks',
-								},
-								{
-									id: 'shaders',
-									action: '/discover/shaders',
-								},
-								{
-									id: 'modpacks',
-									action: '/discover/modpacks',
-								},
-								{
-									id: 'plugins',
-									action: '/discover/plugins',
-								},
-								{
-									id: 'servers',
-									action: '/discover/servers',
-									shown: flags.serverDiscovery,
-								},
-							]"
-							hoverable
-						>
-							<BoxIcon
-								v-if="route.name === 'discover-mods' || route.path.startsWith('/mod/')"
-								aria-hidden="true"
-							/>
-							<PaintbrushIcon
-								v-else-if="
-									route.name === 'discover-resourcepacks' || route.path.startsWith('/resourcepack/')
-								"
-								aria-hidden="true"
-							/>
-							<BracesIcon
-								v-else-if="
-									route.name === 'discover-datapacks' || route.path.startsWith('/datapack/')
-								"
-								aria-hidden="true"
-							/>
-							<PackageOpenIcon
-								v-else-if="route.name === 'discover-modpacks' || route.path.startsWith('/modpack/')"
-								aria-hidden="true"
-							/>
-							<GlassesIcon
-								v-else-if="route.name === 'discover-shaders' || route.path.startsWith('/shader/')"
-								aria-hidden="true"
-							/>
-							<PlugIcon
-								v-else-if="route.name === 'discover-plugins' || route.path.startsWith('/plugin/')"
-								aria-hidden="true"
-							/>
-							<ServerIcon
-								v-else-if="route.name === 'discover-servers' || route.path.startsWith('/server/')"
-								aria-hidden="true"
-							/>
-							<CompassIcon v-else aria-hidden="true" />
-							<span class="hidden md:contents">{{
-								formatMessage(navMenuMessages.discoverContent)
-							}}</span>
-							<span class="contents md:hidden">{{ formatMessage(navMenuMessages.discover) }}</span>
-							<DropdownIcon aria-hidden="true" class="h-5 w-5" />
+						<BoxIcon
+							v-if="route.name === 'discover-mods' || route.path.startsWith('/mod/')"
+							aria-hidden="true"
+						/>
+						<PaintbrushIcon
+							v-else-if="
+								route.name === 'discover-resourcepacks' || route.path.startsWith('/resourcepack/')
+							"
+							aria-hidden="true"
+						/>
+						<BracesIcon
+							v-else-if="route.name === 'discover-datapacks' || route.path.startsWith('/datapack/')"
+							aria-hidden="true"
+						/>
+						<PackageOpenIcon
+							v-else-if="route.name === 'discover-modpacks' || route.path.startsWith('/modpack/')"
+							aria-hidden="true"
+						/>
+						<GlassesIcon
+							v-else-if="route.name === 'discover-shaders' || route.path.startsWith('/shader/')"
+							aria-hidden="true"
+						/>
+						<PlugIcon
+							v-else-if="route.name === 'discover-plugins' || route.path.startsWith('/plugin/')"
+							aria-hidden="true"
+						/>
+						<ServerIcon
+							v-else-if="route.name === 'discover-servers' || route.path.startsWith('/server/')"
+							aria-hidden="true"
+						/>
+						<CompassIcon v-else aria-hidden="true" />
+						<span class="hidden md:contents">{{
+							formatMessage(commonMessages.discoverContentLabel)
+						}}</span>
+						<span class="contents md:hidden">{{ formatMessage(navMenuMessages.discover) }}</span>
+						<DropdownIcon aria-hidden="true" class="h-5 w-5" />
 
-							<template #mods>
-								<BoxIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.mod) }}
-							</template>
-							<template #resourcepacks>
-								<PaintbrushIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.resourcepack) }}
-							</template>
-							<template #datapacks>
-								<BracesIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.datapack) }}
-							</template>
-							<template #plugins>
-								<PlugIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.plugin) }}
-							</template>
-							<template #shaders>
-								<GlassesIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.shader) }}
-							</template>
-							<template #modpacks>
-								<PackageOpenIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.modpack) }}
-							</template>
-							<template #servers>
-								<ServerIcon aria-hidden="true" />
-								{{ formatMessage(commonProjectTypeCategoryMessages.server) }}
-							</template>
-						</TeleportOverflowMenu>
-					</ButtonStyled>
-					<ButtonStyled
-						type="transparent"
-						:highlighted="
+						<template #mods>
+							<BoxIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.mod) }}
+						</template>
+						<template #resourcepacks>
+							<PaintbrushIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.resourcepack) }}
+						</template>
+						<template #datapacks>
+							<BracesIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.datapack) }}
+						</template>
+						<template #plugins>
+							<PlugIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.plugin) }}
+						</template>
+						<template #shaders>
+							<GlassesIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.shader) }}
+						</template>
+						<template #modpacks>
+							<PackageOpenIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.modpack) }}
+						</template>
+						<template #servers>
+							<ServerIcon aria-hidden="true" />
+							{{ formatMessage(commonProjectTypeCategoryMessages.server) }}
+						</template>
+					</TeleportOverflowMenu>
+					<ButtonLink
+						type="quiet"
+						to="/hosting"
+						:class="
 							route.name?.startsWith('hosting') ||
 							(route.name?.startsWith('discover-') && !!route.query.sid)
-						"
-						:highlighted-style="
-							route.name === 'hosting' ? 'main-nav-primary' : 'main-nav-secondary'
+								? (route.name === 'hosting' ? 'main-nav-primary' : 'main-nav-secondary') ===
+									'main-nav-primary'
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
 						"
 					>
-						<nuxt-link to="/hosting">
-							<ServerIcon aria-hidden="true" />
-							{{ formatMessage(navMenuMessages.hostAServer) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled type="transparent" :highlighted="route.name === 'app'">
-						<nuxt-link to="/app">
-							<DownloadIcon aria-hidden="true" />
-							<span class="hidden md:contents">{{
-								formatMessage(navMenuMessages.getModrinthApp)
-							}}</span>
-							<span class="contents md:hidden">{{
-								formatMessage(navMenuMessages.modrinthApp)
-							}}</span>
-						</nuxt-link>
-					</ButtonStyled>
+						<ServerStackIcon aria-hidden="true" />
+						{{ formatMessage(navMenuMessages.hostAServer) }}
+					</ButtonLink>
+					<ButtonLink
+						type="quiet"
+						to="/app"
+						:class="
+							route.name === 'app'
+								? true
+									? '!bg-[var(--color-button-bg-selected)] !text-[var(--color-button-text-selected)] [&>svg]:!text-[var(--color-button-text-selected)]'
+									: '!bg-[var(--color-button-bg)] !text-contrast'
+								: ''
+						"
+					>
+						<DownloadIcon aria-hidden="true" />
+						<span class="hidden md:contents">{{
+							formatMessage(navMenuMessages.getModrinthApp)
+						}}</span>
+						<span class="contents md:hidden">{{ formatMessage(navMenuMessages.modrinthApp) }}</span>
+					</ButtonLink>
 				</template>
 			</div>
 			<div class="flex items-center gap-1">
-				<ButtonStyled type="transparent">
-					<OverflowMenu
-						v-if="auth.user && isStaff(auth.user)"
-						class="btn-dropdown-animation flex items-center gap-1 rounded-xl bg-transparent px-2 py-1"
-						position="bottom"
-						direction="left"
-						:dropdown-id="`${basePopoutId}-staff`"
-						:aria-label="formatMessage(messages.createNew)"
-						:options="[
-							{
-								id: 'review-projects',
-								color: 'orange',
-								link: '/moderation/',
-							},
-							{
-								id: 'tech-review',
-								color: 'orange',
-								link: '/moderation/technical-review',
-							},
-							{
-								id: 'review-reports',
-								color: 'orange',
-								link: '/moderation/reports',
-							},
-							{
-								divider: true,
-							},
-							{
-								id: 'file-lookup',
-								link: '/admin/file_lookup',
-							},
-							{
-								divider: true,
-								shown: isAdmin(auth.user),
-							},
-							{
-								id: 'user-lookup',
-								color: 'primary',
-								link: '/admin/user_email',
-								shown: isAdmin(auth.user),
-							},
-							{
-								id: 'affiliates',
-								color: 'primary',
-								link: '/admin/affiliates',
-								shown: isAdmin(auth.user),
-							},
-							{
-								id: 'servers-notices',
-								color: 'primary',
-								link: '/admin/servers/notices',
-								shown: isAdmin(auth.user),
-							},
-							{
-								id: 'servers-transfers',
-								color: 'primary',
-								link: '/admin/servers/transfers',
-								shown: isAdmin(auth.user),
-							},
-							{
-								id: 'servers-nodes',
-								color: 'primary',
-								action: (event) => $refs.modal_batch_credit.show(event),
-								shown: isAdmin(auth.user),
-							},
-						]"
-					>
-						<ModrinthIcon aria-hidden="true" />
-						<DropdownIcon aria-hidden="true" class="h-5 w-5 text-secondary" />
-						<template #review-projects>
-							<ScaleIcon aria-hidden="true" /> {{ formatMessage(messages.reviewProjects) }}
-						</template>
-						<template #tech-review>
-							<ShieldAlertIcon aria-hidden="true" /> {{ formatMessage(messages.techReview) }}
-						</template>
-						<template #review-reports>
-							<ReportIcon aria-hidden="true" /> {{ formatMessage(messages.reports) }}
-						</template>
-						<template #user-lookup>
-							<UserSearchIcon aria-hidden="true" /> {{ formatMessage(messages.lookupByEmail) }}
-						</template>
-						<template #file-lookup>
-							<FileIcon aria-hidden="true" /> {{ formatMessage(messages.fileLookup) }}
-						</template>
-						<template #servers-notices>
-							<IssuesIcon aria-hidden="true" /> {{ formatMessage(messages.manageServerNotices) }}
-						</template>
-						<template #servers-transfers>
-							<TransferIcon aria-hidden="true" /> Server transfers
-						</template>
-						<template #affiliates>
-							<AffiliateIcon aria-hidden="true" /> {{ formatMessage(messages.manageAffiliates) }}
-						</template>
-						<template #servers-nodes>
-							<ServerIcon aria-hidden="true" /> Credit server nodes
-						</template>
-					</OverflowMenu>
-				</ButtonStyled>
-				<ButtonStyled type="transparent">
-					<OverflowMenu
-						v-if="auth.user"
-						class="btn-dropdown-animation flex items-center gap-1 rounded-xl bg-transparent px-2 py-1"
-						position="bottom"
-						direction="left"
-						:dropdown-id="`${basePopoutId}-create`"
-						:aria-label="formatMessage(messages.createNew)"
-						:options="[
-							{
-								id: 'new-project',
-								action: (event) => $refs.modal_creation.show(event),
-							},
-							{
-								id: 'new-collection',
-								action: (event) => $refs.modal_collection_creation.show(event),
-							},
-							{ divider: true },
-							{
-								id: 'new-organization',
-								action: (event) => $refs.modal_organization_creation.show(event),
-							},
-						]"
-					>
-						<PlusIcon aria-hidden="true" />
-						<DropdownIcon aria-hidden="true" class="h-5 w-5 text-secondary" />
-						<template #new-project>
-							<BoxIcon aria-hidden="true" /> {{ formatMessage(messages.newProject) }}
-						</template>
-						<!-- <template #import-project> <BoxImportIcon /> Import project </template>-->
-						<template #new-collection>
-							<CollectionIcon aria-hidden="true" /> {{ formatMessage(messages.newCollection) }}
-						</template>
-						<template #new-organization>
-							<OrganizationIcon aria-hidden="true" /> {{ formatMessage(messages.newOrganization) }}
-						</template>
-					</OverflowMenu>
-				</ButtonStyled>
-				<OverflowMenu
+				<TeleportOverflowMenu
+					v-if="auth.user && isStaff(auth.user)"
+					type="quiet"
+					:icon-only="false"
+					:label="formatMessage(messages.createNew)"
+					class="btn-dropdown-animation !gap-1 !rounded-xl !px-2"
+					:options="[
+						{
+							id: 'review-projects',
+							label: formatMessage(messages.reviewProjects),
+							icon: ScaleIcon,
+							type: 'link',
+							to: '/moderation',
+							tone: 'orange',
+						},
+						{
+							id: 'review-reports',
+							label: formatMessage(messages.reports),
+							icon: ReportIcon,
+							type: 'link',
+							to: '/moderation/reports',
+							tone: 'orange',
+						},
+						{
+							id: 'external-projects',
+							label: formatMessage(messages.externalProjects),
+							icon: GlobeIcon,
+							type: 'link',
+							to: '/moderation/external-projects',
+							tone: 'orange',
+						},
+						{
+							id: 'global-traces',
+							label: 'Global traces',
+							icon: HashIcon,
+							type: 'link',
+							to: '/moderation/global-traces',
+							tone: 'orange',
+						},
+						{
+							id: 'delphi-rules',
+							label: 'Delphi rules',
+							icon: SettingsIcon,
+							type: 'link',
+							to: '/moderation/technical-review/rules',
+							tone: 'orange',
+						},
+						{ type: 'divider' },
+						{
+							id: 'file-lookup',
+							label: 'File lookup',
+							icon: FileSearchCornerIcon,
+							type: 'link',
+							to: '/admin/file_lookup',
+						},
+						{
+							id: 'user-lookup',
+							label: 'User lookup',
+							icon: UserSearchIcon,
+							type: 'link',
+							to: '/admin/user_lookup',
+							shown: isAdmin(auth.user),
+						},
+						{
+							type: 'divider',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'servers-lookup',
+							label: 'Server lookup',
+							icon: ServerSearchIcon,
+							type: 'link',
+							to: '/admin/servers/lookup',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'servers-notices',
+							label: 'Server notices',
+							icon: IssuesIcon,
+							type: 'link',
+							to: '/admin/servers/notices',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'servers-transfers',
+							label: 'Server transfers',
+							icon: TransferIcon,
+							type: 'link',
+							to: '/admin/servers/transfers',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'servers-nodes',
+							label: 'Credit server nodes',
+							icon: ServerIcon,
+							action: (event) => $refs.modal_batch_credit.show(event),
+							shown: isAdmin(auth.user),
+						},
+						{
+							type: 'divider',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'analytics-events',
+							label: 'Analytics events',
+							icon: ChartIcon,
+							type: 'link',
+							to: '/admin/analytics/events',
+							shown: isAdmin(auth.user),
+						},
+						{
+							id: 'copyright-archives',
+							label: 'Copyright archives',
+							icon: ChartIcon,
+							type: 'link',
+							to: '/admin/copyright-archives',
+							shown: isAdmin(auth.user),
+						},
+						{ type: 'divider' },
+						{
+							id: 'email-templates',
+							label: 'Email templates',
+							icon: MailIcon,
+							type: 'link',
+							to: '/admin/emails',
+						},
+						{
+							id: 'document-templates',
+							label: 'Document templates',
+							icon: BookOpenIcon,
+							type: 'link',
+							to: '/admin/docs',
+						},
+					]"
+				>
+					<ModrinthIcon aria-hidden="true" />
+					<DropdownIcon aria-hidden="true" class="h-5 w-5 text-secondary" />
+				</TeleportOverflowMenu>
+				<TeleportOverflowMenu
 					v-if="auth.user"
-					:dropdown-id="`${basePopoutId}-user`"
-					class="btn-dropdown-animation flex items-center gap-1 rounded-xl bg-transparent px-2 py-1"
+					type="quiet"
+					:icon-only="false"
+					:label="formatMessage(messages.createNew)"
+					class="btn-dropdown-animation !gap-1 !rounded-xl !px-2"
+					:options="[
+						{
+							id: 'new-project',
+							label: formatMessage(messages.newProject),
+							icon: BoxPlusIcon,
+							action: (event) => requireVerifiedEmail(() => $refs.modal_creation.show(event)),
+						},
+						{
+							id: 'new-server-project',
+							label: formatMessage(messages.newServerProject),
+							icon: ServerPlusIcon,
+							action: (event) =>
+								requireVerifiedEmail(() => $refs.modal_creation.show(event, { type: 'server' })),
+						},
+						{
+							id: 'new-collection',
+							label: formatMessage(messages.newCollection),
+							icon: CollectionPlusIcon,
+							action: (event) =>
+								requireVerifiedEmail(() => $refs.modal_collection_creation.show(event)),
+						},
+						{ type: 'divider' },
+						{
+							id: 'new-organization',
+							label: formatMessage(messages.newOrganization),
+							icon: OrganizationPlusIcon,
+							action: (event) =>
+								requireVerifiedEmail(() => $refs.modal_organization_creation.show(event)),
+						},
+					]"
+				>
+					<PlusIcon aria-hidden="true" />
+					{{ formatMessage(messages.publish) }}
+				</TeleportOverflowMenu>
+				<TeleportOverflowMenu
+					v-if="auth.user"
+					type="quiet"
+					size="lg"
+					interaction="none"
+					:icon-only="false"
+					:label="formatMessage(commonMessages.moreOptionsButton)"
+					class="btn-dropdown-animation !gap-1 !rounded-xl !px-2 !pr-1"
 					:options="userMenuOptions"
 				>
 					<Avatar :src="auth.user.avatar_url" aria-hidden="true" circle />
 					<DropdownIcon class="h-5 w-5 text-secondary" />
-					<template #profile>
-						<UserIcon aria-hidden="true" /> {{ formatMessage(messages.profile) }}
+					<template
+						v-for="account in accountSwitcherAccounts"
+						:key="account.id"
+						#[account.optionId]
+					>
+						<Avatar :src="account.avatarUrl" size="1.25rem" aria-hidden="true" circle />
+						{{ account.username }}
+						<UserRoleIcon :role="account.role" />
 					</template>
-					<template #notifications>
-						<BellIcon aria-hidden="true" /> {{ formatMessage(commonMessages.notificationsLabel) }}
-					</template>
-					<template #reports>
-						<ReportIcon aria-hidden="true" /> {{ formatMessage(messages.activeReports) }}
-					</template>
-					<template #saved>
-						<LibraryIcon aria-hidden="true" /> {{ formatMessage(commonMessages.collectionsLabel) }}
-					</template>
-					<template #servers>
-						<ServerIcon aria-hidden="true" /> {{ formatMessage(messages.myServers) }}
-					</template>
-					<template #plus>
-						<ArrowBigUpDashIcon aria-hidden="true" />
-						{{ formatMessage(messages.upgradeToModrinthPlus) }}
-					</template>
-					<template #settings>
-						<SettingsIcon aria-hidden="true" /> {{ formatMessage(commonMessages.settingsLabel) }}
-					</template>
-					<template #flags>
-						<ReportIcon aria-hidden="true" /> {{ formatMessage(messages.featureFlags) }}
-					</template>
-					<template #projects>
-						<BoxIcon aria-hidden="true" /> {{ formatMessage(messages.projects) }}
-					</template>
-					<template #organizations>
-						<OrganizationIcon aria-hidden="true" /> {{ formatMessage(messages.organizations) }}
-					</template>
-					<template #affiliate-links>
-						<AffiliateIcon aria-hidden="true" />
-						{{ formatMessage(commonMessages.affiliateLinksButton) }}
-					</template>
-					<template #revenue>
-						<CurrencyIcon aria-hidden="true" /> {{ formatMessage(messages.revenue) }}
-					</template>
-					<template #analytics>
-						<ChartIcon aria-hidden="true" /> {{ formatMessage(messages.analytics) }}
-					</template>
-					<template #moderation>
-						<ScaleIcon aria-hidden="true" /> {{ formatMessage(commonMessages.moderationLabel) }}
-					</template>
-					<template #sign-out>
-						<LogOutIcon aria-hidden="true" /> {{ formatMessage(commonMessages.signOutButton) }}
-					</template>
-				</OverflowMenu>
+				</TeleportOverflowMenu>
 				<template v-else>
-					<ButtonStyled color="brand">
-						<nuxt-link to="/auth/sign-in">
-							<LogInIcon aria-hidden="true" />
-							{{ formatMessage(commonMessages.signInButton) }}
-						</nuxt-link>
-					</ButtonStyled>
-					<ButtonStyled circular>
-						<nuxt-link :v-tooltip="formatMessage(commonMessages.settingsLabel)" to="/settings">
-							<SettingsIcon :aria-label="formatMessage(commonMessages.settingsLabel)" />
-						</nuxt-link>
-					</ButtonStyled>
+					<TeleportOverflowMenu
+						v-if="accountSwitcherAccounts.length > 0"
+						type="colored"
+						color="brand"
+						:icon-only="false"
+						:label="formatMessage(commonMessages.signInButton)"
+						class="btn-dropdown-animation !gap-1 !pr-1"
+						:options="accountSwitcherOptions"
+					>
+						<LogInIcon aria-hidden="true" />
+						{{ formatMessage(commonMessages.signInButton) }}
+						<DropdownIcon class="h-5 w-5" />
+						<template
+							v-for="account in accountSwitcherAccounts"
+							:key="account.id"
+							#[account.optionId]
+						>
+							<Avatar :src="account.avatarUrl" size="1.25rem" aria-hidden="true" circle />
+							{{ account.username }}
+							<UserRoleIcon :role="account.role" />
+						</template>
+					</TeleportOverflowMenu>
+					<Button v-else type="colored" color="brand" @click="openSignIn">
+						<LogInIcon aria-hidden="true" />
+						{{ formatMessage(commonMessages.signInButton) }}
+					</Button>
+					<ButtonLink
+						v-tooltip="formatMessage(commonMessages.settingsLabel)"
+						to="/settings"
+						class="!w-9 !rounded-full !px-0"
+					>
+						<SettingsIcon :aria-label="formatMessage(commonMessages.settingsLabel)" />
+					</ButtonLink>
 				</template>
 			</div>
 		</header>
@@ -502,14 +611,14 @@
 				@focusout="isBrowseMenuOpen = false"
 			>
 				<div class="links cascade-links">
-					<NuxtLink
+					<ButtonLink
 						v-for="navRoute in navRoutes"
 						:key="navRoute.href"
 						:to="navRoute.href"
-						class="iconified-button"
+						class="!h-auto !whitespace-normal"
 					>
 						{{ navRoute.label }}
-					</NuxtLink>
+					</ButtonLink>
 				</div>
 			</div>
 			<div
@@ -519,10 +628,10 @@
 				@focusout="isMobileMenuOpen = false"
 			>
 				<div class="account-container">
-					<NuxtLink
+					<ButtonLink
 						v-if="auth.user"
 						:to="`/user/${auth.user.username}`"
-						class="iconified-button account-button"
+						class="account-button !h-auto !whitespace-normal"
 					>
 						<Avatar
 							:src="auth.user.avatar_url"
@@ -535,66 +644,85 @@
 							<div>@{{ auth.user.username }}</div>
 							<div>{{ formatMessage(commonMessages.visitYourProfile) }}</div>
 						</div>
-					</NuxtLink>
-					<nuxt-link v-else class="iconified-button brand-button" to="/auth/sign-in">
+					</ButtonLink>
+					<Button
+						v-else
+						type="colored"
+						color="brand"
+						class="!h-auto !whitespace-normal"
+						@click="openSignIn"
+					>
 						<LogInIcon aria-hidden="true" /> {{ formatMessage(commonMessages.signInButton) }}
-					</nuxt-link>
+					</Button>
 				</div>
 				<div class="links">
 					<template v-if="auth.user">
-						<button class="iconified-button danger-button" @click="logoutUser()">
+						<Button
+							type="colored"
+							color="red"
+							class="!h-auto !whitespace-normal"
+							@click="logoutUser()"
+						>
 							<LogOutIcon aria-hidden="true" />
 							{{ formatMessage(commonMessages.signOutButton) }}
-						</button>
-						<button class="iconified-button" @click="$refs.modal_creation.show()">
+						</Button>
+						<Button class="!h-auto !whitespace-normal" @click="$refs.modal_creation.show()">
 							<PlusIcon aria-hidden="true" />
 							{{ formatMessage(commonMessages.createAProjectButton) }}
-						</button>
-						<NuxtLink class="iconified-button" to="/dashboard/collections">
+						</Button>
+						<ButtonLink class="!h-auto !whitespace-normal" to="/dashboard/collections">
 							<LibraryIcon class="icon" />
 							{{ formatMessage(commonMessages.collectionsLabel) }}
-						</NuxtLink>
-						<NuxtLink class="iconified-button" to="/hosting/manage">
+						</ButtonLink>
+						<ButtonLink class="!h-auto !whitespace-normal" to="/hosting/manage">
 							<ServerIcon class="icon" />
 							{{ formatMessage(commonMessages.serversLabel) }}
-						</NuxtLink>
-						<NuxtLink
+						</ButtonLink>
+						<ButtonLink
 							v-if="auth.user.role === 'moderator' || auth.user.role === 'admin'"
-							class="iconified-button"
+							class="!h-auto !whitespace-normal"
 							to="/moderation"
 						>
 							<ScaleIcon aria-hidden="true" />
 							{{ formatMessage(commonMessages.moderationLabel) }}
-						</NuxtLink>
-						<NuxtLink v-if="flags.developerMode" class="iconified-button" to="/flags">
-							<ReportIcon aria-hidden="true" />
-							{{ formatMessage(messages.featureFlags) }}
-						</NuxtLink>
+						</ButtonLink>
+						<ButtonLink
+							v-if="flags.developerMode"
+							class="!h-auto !whitespace-normal"
+							to="/settings/flags"
+						>
+							<ToggleRightIcon aria-hidden="true" />
+							{{ formatMessage(commonSettingsMessages.featureFlags) }}
+						</ButtonLink>
 					</template>
-					<NuxtLink class="iconified-button" to="/settings">
+					<ButtonLink class="!h-auto !whitespace-normal" to="/settings">
 						<SettingsIcon aria-hidden="true" />
 						{{ formatMessage(commonMessages.settingsLabel) }}
-					</NuxtLink>
-					<button class="iconified-button" @click="changeTheme">
+					</ButtonLink>
+					<Button class="!h-auto !whitespace-normal" @click="changeTheme">
 						<MoonIcon v-if="$theme.active === 'light'" class="icon" />
 						<SunIcon v-else class="icon" />
 						<span class="dropdown-item__text">
 							{{ formatMessage(messages.changeTheme) }}
 						</span>
-					</button>
+					</Button>
 				</div>
 			</div>
 			<div class="mobile-navbar" :class="{ expanded: isBrowseMenuOpen || isMobileMenuOpen }">
-				<NuxtLink
+				<ButtonLink
 					to="/"
-					class="tab button-animation"
+					type="quiet"
+					interaction="none"
+					class="tab !h-auto !rounded-none !px-0"
 					:title="formatMessage(navMenuMessages.home)"
 					:aria-label="formatMessage(navMenuMessages.home)"
 				>
 					<HomeIcon aria-hidden="true" />
-				</NuxtLink>
-				<button
-					class="tab button-animation"
+				</ButtonLink>
+				<Button
+					type="quiet"
+					interaction="none"
+					class="tab !h-auto !rounded-none !px-0"
 					:class="{ 'router-link-exact-active': isBrowseMenuOpen }"
 					:title="formatMessage(navMenuMessages.search)"
 					:aria-label="formatMessage(navMenuMessages.search)"
@@ -605,13 +733,15 @@
 					</template>
 					<template v-else>
 						<SearchIcon aria-hidden="true" class="smaller" />
-						{{ formatMessage(navMenuMessages.search) }}
+						<span>{{ formatMessage(navMenuMessages.search) }}</span>
 					</template>
-				</button>
+				</Button>
 				<template v-if="auth.user">
-					<NuxtLink
+					<ButtonLink
 						to="/dashboard/notifications"
-						class="tab button-animation"
+						type="quiet"
+						interaction="none"
+						class="tab !h-auto !rounded-none !px-0"
 						:aria-label="formatMessage(commonMessages.notificationsLabel)"
 						:class="{
 							'no-active': isMobileMenuOpen || isBrowseMenuOpen,
@@ -625,18 +755,22 @@
 						"
 					>
 						<BellIcon aria-hidden="true" />
-					</NuxtLink>
-					<NuxtLink
+					</ButtonLink>
+					<ButtonLink
 						to="/dashboard"
-						class="tab button-animation"
+						type="quiet"
+						interaction="none"
+						class="tab !h-auto !rounded-none !px-0"
 						:aria-label="formatMessage(commonMessages.dashboardLabel)"
 						:title="formatMessage(commonMessages.dashboardLabel)"
 					>
 						<ChartIcon aria-hidden="true" />
-					</NuxtLink>
+					</ButtonLink>
 				</template>
-				<button
-					class="tab button-animation"
+				<Button
+					type="quiet"
+					interaction="none"
+					class="tab !h-auto !rounded-none !px-0"
 					:title="formatMessage(messages.toggleMenu)"
 					:aria-label="
 						isMobileMenuOpen ? formatMessage(messages.closeMenu) : formatMessage(messages.openMenu)
@@ -657,7 +791,7 @@
 							circle
 						/>
 					</template>
-				</button>
+				</Button>
 			</div>
 		</header>
 		<main class="min-h-[calc(100vh-4.5rem-310.59px)]">
@@ -672,28 +806,34 @@
 </template>
 <script setup>
 import {
-	AffiliateIcon,
 	ArrowBigUpDashIcon,
+	ArrowLeftRightIcon,
 	BellIcon,
+	BookOpenIcon,
 	BoxIcon,
+	BoxPlusIcon,
 	BracesIcon,
 	ChartIcon,
-	CollectionIcon,
+	CollectionPlusIcon,
 	CompassIcon,
 	CurrencyIcon,
 	DownloadIcon,
 	DropdownIcon,
-	FileIcon,
+	FileSearchCornerIcon,
 	GlassesIcon,
+	GlobeIcon,
 	HamburgerIcon,
+	HashIcon,
 	HomeIcon,
 	IssuesIcon,
 	LibraryIcon,
 	LogInIcon,
 	LogOutIcon,
+	MailIcon,
 	ModrinthIcon,
 	MoonIcon,
 	OrganizationIcon,
+	OrganizationPlusIcon,
 	PackageOpenIcon,
 	PaintbrushIcon,
 	PlugIcon,
@@ -702,25 +842,42 @@ import {
 	ScaleIcon,
 	SearchIcon,
 	ServerIcon,
+	ServerPlusIcon,
+	ServerSearchIcon,
+	ServerStackIcon,
 	SettingsIcon,
-	ShieldAlertIcon,
 	SunIcon,
+	ToggleRightIcon,
 	TransferIcon,
 	UserIcon,
 	UserSearchIcon,
+	UserXIcon,
 	XIcon,
 } from '@modrinth/assets'
 import {
 	Avatar,
-	ButtonStyled,
+	Button,
+	ButtonLink,
 	commonMessages,
 	commonProjectTypeCategoryMessages,
+	commonSettingsMessages,
+	createHostingIntercomIdentityKey,
 	defineMessages,
-	OverflowMenu,
+	injectModrinthClient,
+	injectNotificationManager,
+	injectPageContext,
+	injectUserPreferences,
+	providePageContext,
+	TeleportOverflowMenu,
+	TooltipDirective,
+	useHostingIntercom,
+	UserRoleIcon,
 	useVIntl,
 } from '@modrinth/ui'
-import { isAdmin, isStaff, UserBadge } from '@modrinth/utils'
+import { isAdmin, isStaff } from '@modrinth/utils'
+import { useQuery } from '@tanstack/vue-query'
 
+import { getTaxThreshold } from '@/providers/creator-withdraw.ts'
 import TextLogo from '~/components/brand/TextLogo.vue'
 import BatchCreditModal from '~/components/ui/admin/BatchCreditModal.vue'
 import GeneratedStateErrorsBanner from '~/components/ui/banner/GeneratedStateErrorsBanner.vue'
@@ -731,17 +888,35 @@ import SubscriptionPaymentFailedBanner from '~/components/ui/banner/Subscription
 import TaxComplianceBanner from '~/components/ui/banner/TaxComplianceBanner.vue'
 import TaxIdMismatchBanner from '~/components/ui/banner/TaxIdMismatchBanner.vue'
 import VerifyEmailBanner from '~/components/ui/banner/VerifyEmailBanner.vue'
+import ViewOnModrinthBanner from '~/components/ui/banner/ViewOnModrinthBanner.vue'
 import CollectionCreateModal from '~/components/ui/create/CollectionCreateModal.vue'
 import OrganizationCreateModal from '~/components/ui/create/OrganizationCreateModal.vue'
 import ProjectCreateModal from '~/components/ui/create/ProjectCreateModal.vue'
 import ModrinthFooter from '~/components/ui/ModrinthFooter.vue'
-import TeleportOverflowMenu from '~/components/ui/servers/TeleportOverflowMenu.vue'
-import { errors as generatedStateErrors } from '~/generated/state.json'
+import {
+	browseSignedOut,
+	forgetStoredAccount,
+	switchToSignedOut,
+	switchToStoredAccount,
+	useStoredAccounts,
+} from '~/composables/accounts.ts'
+import { getSignInRouteObj } from '~/composables/auth.ts'
+import { promptAuth } from '~/composables/auth-modal.ts'
+import { logout } from '~/composables/user.js'
+import {
+	errors as generatedStateErrors,
+	prideProjectIds,
+	taxComplianceThresholds,
+} from '~/generated/state.json'
+import { provideCurrentProjectId } from '~/providers/current-project.ts'
 import { getProjectTypeMessage } from '~/utils/i18n-project-type.ts'
+import { hasActiveMidas } from '~/utils/user-membership.ts'
 
 const country = useUserCountry()
 
 const { formatMessage } = useVIntl()
+const { addNotification } = injectNotificationManager()
+const { updatePreferences } = injectUserPreferences()
 
 const auth = await useAuth()
 const user = await useUser()
@@ -752,28 +927,51 @@ const flags = useFeatureFlags()
 const config = useRuntimeConfig()
 const route = useNativeRoute()
 const router = useNativeRouter()
-const link = config.public.siteUrl + route.path.replace(/\/+$/, '')
+const signInRouteObj = computed(() => getSignInRouteObj(route))
 
-const { data: payoutBalance } = await useAsyncData('payout/balance', () => {
-	if (!auth.value.user) return null
-	return useBaseFetch('payout/balance', { apiVersion: 3 })
+function openSignIn() {
+	void promptAuth(signInRouteObj.value)
+}
+
+const storedAccounts = useStoredAccounts()
+const canonicalUrl = computed(() => config.public.siteUrl + route.path.replace(/\/+$/, ''))
+const client = injectModrinthClient()
+const pageContext = injectPageContext()
+const hostingIntercomActive = computed(() => route.path.startsWith('/hosting') && !!auth.value.user)
+const hostingIntercomServerId = computed(() => {
+	const rawId = route.params.id
+	return Array.isArray(rawId) ? rawId[0] : rawId
+})
+const hostingIntercom = useHostingIntercom({
+	enabled: hostingIntercomActive,
+	appId: computed(() => config.public.intercomAppId),
+	fetchToken: fetchIntercomToken,
+	identityKey: computed(() =>
+		createHostingIntercomIdentityKey(auth.value.user, hostingIntercomServerId.value),
+	),
+})
+
+providePageContext({
+	...pageContext,
+	intercomBubble: hostingIntercom.intercomBubble,
+})
+
+const { data: payoutBalance } = useQuery({
+	queryKey: ['payout', 'balance'],
+	queryFn: () => client.labrinth.payout_v3.getBalance(),
+	enabled: computed(() => !!auth.value.user),
 })
 
 const showTaxComplianceBanner = computed(() => {
 	if (flags.value.testTaxForm && auth.value.user) return true
-	const user = auth.value.user
-	if (!user) return false
 	const bal = payoutBalance.value
-	const status = bal?.form_completion_status ?? 'unknown'
+	if (!bal) return false
+	const threshold = getTaxThreshold(taxComplianceThresholds)
+	const thresholdMet = (bal.withdrawn_ytd ?? 0) >= threshold
+	const status = bal.form_completion_status ?? 'unknown'
 	const isComplete = status === 'complete'
 	const isTinMismatch = status === 'tin-mismatch'
-	if (isComplete || isTinMismatch) return false
-	// Show banner if user has the 2025 tax form badge override
-	if (user.badges & UserBadge.TAX_FORM_2025_REQUIRED) return true
-	// Otherwise, show if threshold met
-	if (!bal) return false
-	const thresholdMet = (bal.withdrawn_ytd ?? 0) >= 600
-	return thresholdMet
+	return !!auth.value.user && thresholdMet && !isComplete && !isTinMismatch
 })
 
 const showTinMismatchBanner = computed(() => {
@@ -783,7 +981,42 @@ const showTinMismatchBanner = computed(() => {
 	return !!auth.value.user && status === 'tin-mismatch'
 })
 
-const basePopoutId = useId()
+const PRIDE_COLLECTION_ID = 'M4c3ITvd'
+const PRIDE_ARTICLE_SLUGS = ['pride-campaign-2025', 'pride-campaign-2026', 'proud-of-you-2026']
+
+const prideProjectIdSet = new Set(prideProjectIds)
+
+const currentProjectId = ref()
+provideCurrentProjectId(currentProjectId)
+
+const showPrideBackdrop = computed(() => {
+	if (PRIDE_ARTICLE_SLUGS.includes(route.params.slug)) {
+		return true
+	}
+	if (route.params.collection === PRIDE_COLLECTION_ID) {
+		return true
+	}
+	return !!currentProjectId.value && prideProjectIdSet.has(currentProjectId.value)
+})
+
+async function fetchIntercomToken() {
+	return $fetch('/api/intercom/messenger-jwt', {
+		query: hostingIntercomServerId.value ? { server_id: hostingIntercomServerId.value } : {},
+	})
+}
+
+function requireVerifiedEmail(action) {
+	if (!auth.value.user?.email_verified) {
+		addNotification({
+			title: formatMessage(messages.emailVerificationRequired),
+			text: formatMessage(messages.verifyEmailBeforePublishing),
+			type: 'error',
+		})
+		return
+	}
+
+	action()
+}
 
 const navMenuMessages = defineMessages({
 	home: {
@@ -793,10 +1026,6 @@ const navMenuMessages = defineMessages({
 	search: {
 		id: 'layout.nav.search',
 		defaultMessage: 'Search',
-	},
-	discoverContent: {
-		id: 'layout.nav.discover-content',
-		defaultMessage: 'Discover content',
 	},
 	discover: {
 		id: 'layout.nav.discover',
@@ -837,21 +1066,33 @@ const messages = defineMessages({
 		id: 'layout.action.create-new',
 		defaultMessage: 'Create new...',
 	},
+	publish: {
+		id: 'layout.action.publish',
+		defaultMessage: 'Publish',
+	},
+	emailVerificationRequired: {
+		id: 'layout.publish.email-verification-required.title',
+		defaultMessage: 'Email verification required',
+	},
+	verifyEmailBeforePublishing: {
+		id: 'layout.publish.email-verification-required.description',
+		defaultMessage: 'You must verify your email before publishing on Modrinth.',
+	},
 	reviewProjects: {
 		id: 'layout.action.review-projects',
 		defaultMessage: 'Project review',
-	},
-	techReview: {
-		id: 'layout.action.tech-review',
-		defaultMessage: 'Tech review',
 	},
 	reports: {
 		id: 'layout.action.reports',
 		defaultMessage: 'Review reports',
 	},
-	lookupByEmail: {
-		id: 'layout.action.lookup-by-email',
-		defaultMessage: 'Lookup by email',
+	externalProjects: {
+		id: 'layout.action.external-projects',
+		defaultMessage: 'External projects',
+	},
+	userLookup: {
+		id: 'layout.action.user-lookup',
+		defaultMessage: 'User lookup',
 	},
 	fileLookup: {
 		id: 'layout.action.file-lookup',
@@ -861,13 +1102,17 @@ const messages = defineMessages({
 		id: 'layout.action.manage-server-notices',
 		defaultMessage: 'Manage server notices',
 	},
-	manageAffiliates: {
-		id: 'layout.action.manage-affiliates',
-		defaultMessage: 'Manage affiliate links',
+	analyticsEvents: {
+		id: 'layout.action.analytics-events',
+		defaultMessage: 'Analytics events',
 	},
 	newProject: {
 		id: 'layout.action.new-project',
 		defaultMessage: 'New project',
+	},
+	newServerProject: {
+		id: 'layout.action.new-server-project',
+		defaultMessage: 'New server project',
 	},
 	newCollection: {
 		id: 'layout.action.new-collection',
@@ -889,10 +1134,6 @@ const messages = defineMessages({
 		id: 'layout.nav.upgrade-to-modrinth-plus',
 		defaultMessage: 'Upgrade to Modrinth+',
 	},
-	featureFlags: {
-		id: 'layout.nav.feature-flags',
-		defaultMessage: 'Feature flags',
-	},
 	projects: {
 		id: 'layout.nav.projects',
 		defaultMessage: 'Projects',
@@ -905,10 +1146,6 @@ const messages = defineMessages({
 		id: 'layout.nav.revenue',
 		defaultMessage: 'Revenue',
 	},
-	analytics: {
-		id: 'layout.nav.analytics',
-		defaultMessage: 'Analytics',
-	},
 	activeReports: {
 		id: 'layout.nav.active-reports',
 		defaultMessage: 'Active reports',
@@ -916,6 +1153,26 @@ const messages = defineMessages({
 	myServers: {
 		id: 'layout.nav.my-servers',
 		defaultMessage: 'My servers',
+	},
+	switchAccount: {
+		id: 'layout.nav.switch-account',
+		defaultMessage: 'Switch account',
+	},
+	addAccount: {
+		id: 'layout.nav.add-account',
+		defaultMessage: 'Add account',
+	},
+	removeAccount: {
+		id: 'layout.nav.remove-account',
+		defaultMessage: 'Remove account',
+	},
+	useSignedOut: {
+		id: 'layout.nav.use-signed-out',
+		defaultMessage: 'Use signed out',
+	},
+	accountSwitchFailed: {
+		id: 'layout.nav.switch-account-failed',
+		defaultMessage: "Couldn't switch accounts. Please try again.",
 	},
 	openMenu: {
 		id: 'layout.mobile.open-menu',
@@ -927,11 +1184,13 @@ const messages = defineMessages({
 	},
 })
 
+useFavicon()
 useHead({
 	link: [
 		{
+			key: 'canonical',
 			rel: 'canonical',
-			href: link,
+			href: canonicalUrl,
 		},
 	],
 })
@@ -958,7 +1217,7 @@ useSeoMeta({
 		}),
 	ogType: 'website',
 	ogImage: 'https://cdn.modrinth.com/modrinth-new.png',
-	ogUrl: link,
+	ogUrl: canonicalUrl,
 
 	// Twitter
 	twitterCard: 'summary',
@@ -974,8 +1233,8 @@ const navRoutes = computed(() => [
 		href: '/discover/mods',
 	},
 	{
-		label: formatMessage(getProjectTypeMessage('plugin', true)),
-		href: '/discover/plugins',
+		label: formatMessage(getProjectTypeMessage('resourcepack', true)),
+		href: '/discover/resourcepacks',
 	},
 	{
 		label: formatMessage(getProjectTypeMessage('datapack', true)),
@@ -986,14 +1245,81 @@ const navRoutes = computed(() => [
 		href: '/discover/shaders',
 	},
 	{
-		label: formatMessage(getProjectTypeMessage('resourcepack', true)),
-		href: '/discover/resourcepacks',
-	},
-	{
 		label: formatMessage(getProjectTypeMessage('modpack', true)),
 		href: '/discover/modpacks',
 	},
+	{
+		label: formatMessage(getProjectTypeMessage('plugin', true)),
+		href: '/discover/plugins',
+	},
+	{
+		label: formatMessage(getProjectTypeMessage('server', true)),
+		href: '/discover/servers',
+	},
 ])
+
+const accountSwitcherAccounts = computed(() =>
+	storedAccounts.value.map((account) => ({
+		...account,
+		optionId: `account-${account.id}`,
+		current: account.id === auth.value.user?.id,
+	})),
+)
+
+const accountSwitcherOptions = computed(() => [
+	...accountSwitcherAccounts.value.map((account) => ({
+		id: account.optionId,
+		label: account.username,
+		selected: account.current,
+		action: () => switchAccount(account),
+		trailingAction: {
+			label: formatMessage(messages.removeAccount),
+			icon: XIcon,
+			color: 'red',
+			action: () => removeAccount(account),
+		},
+	})),
+	{
+		id: 'use-signed-out',
+		label: formatMessage(messages.useSignedOut),
+		icon: UserXIcon,
+		selected: !auth.value.user,
+		action: () => browseSignedOut(),
+	},
+	{
+		type: 'divider',
+	},
+	{
+		id: 'add-account',
+		label: formatMessage(messages.addAccount),
+		icon: PlusIcon,
+		action: () => {
+			openSignIn()
+		},
+	},
+])
+
+async function switchAccount(account) {
+	if (account.current) return
+
+	const result = await switchToStoredAccount(account)
+	if (result === 'error') {
+		addNotification({
+			title: formatMessage(commonMessages.errorNotificationTitle),
+			text: formatMessage(messages.accountSwitchFailed),
+			type: 'error',
+		})
+	}
+}
+
+async function removeAccount(account) {
+	if (account.current) {
+		await logout()
+		return
+	}
+
+	forgetStoredAccount(account.id)
+}
 
 const userMenuOptions = computed(() => {
 	const user = auth.value.user
@@ -1002,26 +1328,41 @@ const userMenuOptions = computed(() => {
 	let options = [
 		{
 			id: 'profile',
-			link: `/user/${user.username}`,
+			label: formatMessage(messages.profile),
+			icon: UserIcon,
+			type: 'link',
+			to: `/user/${user.username}`,
 		},
 		{
 			id: 'plus',
-			link: '/plus',
-			color: 'purple',
-			shown: !flags.value.hidePlusPromoInUserMenu && !isPermission(user.badges, 1 << 0),
+			label: formatMessage(messages.upgradeToModrinthPlus),
+			icon: ArrowBigUpDashIcon,
+			type: 'link',
+			to: '/plus',
+			tone: 'purple',
+			shown: !flags.value.hidePlusPromoInUserMenu && !hasActiveMidas(user),
 		},
 		{
 			id: 'servers',
-			link: '/hosting/manage',
+			label: formatMessage(messages.myServers),
+			icon: ServerStackIcon,
+			type: 'link',
+			to: '/hosting/manage',
 		},
 		{
 			id: 'flags',
-			link: '/flags',
+			label: formatMessage(commonSettingsMessages.featureFlags),
+			icon: ToggleRightIcon,
+			type: 'link',
+			to: '/settings/flags',
 			shown: flags.value.developerMode,
 		},
 		{
 			id: 'settings',
-			link: '/settings',
+			label: formatMessage(commonMessages.settingsLabel),
+			icon: SettingsIcon,
+			type: 'link',
+			to: '/settings',
 		},
 	]
 
@@ -1029,56 +1370,81 @@ const userMenuOptions = computed(() => {
 	options = [
 		...options,
 		{
-			divider: true,
+			type: 'divider',
 		},
 		{
 			id: 'notifications',
-			link: '/dashboard/notifications',
+			label: formatMessage(commonMessages.notificationsLabel),
+			icon: BellIcon,
+			type: 'link',
+			to: '/dashboard/notifications',
 		},
 		{
 			id: 'reports',
-			link: '/dashboard/reports',
+			label: formatMessage(messages.activeReports),
+			icon: ReportIcon,
+			type: 'link',
+			to: '/dashboard/reports',
 		},
 		{
 			id: 'saved',
-			link: '/dashboard/collections',
+			label: formatMessage(commonMessages.collectionsLabel),
+			icon: LibraryIcon,
+			type: 'link',
+			to: '/dashboard/collections',
 		},
 		{
-			divider: true,
+			type: 'divider',
 		},
 		{
 			id: 'projects',
-			link: '/dashboard/projects',
+			label: formatMessage(messages.projects),
+			icon: BoxIcon,
+			type: 'link',
+			to: '/dashboard/projects',
 		},
 		{
 			id: 'organizations',
-			link: '/dashboard/organizations',
+			label: formatMessage(messages.organizations),
+			icon: OrganizationIcon,
+			type: 'link',
+			to: '/dashboard/organizations',
 		},
 		{
 			id: 'analytics',
-			link: '/dashboard/analytics',
-		},
-		{
-			id: 'affiliate-links',
-			link: '/dashboard/affiliate-links',
-			shown: user.badges & UserBadge.AFFILIATE,
+			label: formatMessage(commonMessages.analyticsButton),
+			icon: ChartIcon,
+			type: 'link',
+			to: '/dashboard/analytics',
 		},
 		{
 			id: 'revenue',
-			link: '/dashboard/revenue',
+			label: formatMessage(messages.revenue),
+			icon: CurrencyIcon,
+			type: 'link',
+			to: '/dashboard/revenue',
 		},
 	]
 
 	options = [
 		...options,
 		{
-			divider: true,
+			type: 'divider',
+		},
+		{
+			id: 'switch-account',
+			label: formatMessage(messages.switchAccount),
+			icon: ArrowLeftRightIcon,
+			type: 'submenu',
+			options: accountSwitcherOptions.value,
 		},
 		{
 			id: 'sign-out',
-			color: 'danger',
-			action: () => logoutUser(),
+			label: formatMessage(commonMessages.signOutButton),
+			icon: LogOutIcon,
+			tone: 'red',
 			hoverFilled: true,
+			action: () => logoutUser(),
 		},
 	]
 	return options
@@ -1089,7 +1455,7 @@ const isDiscovering = computed(
 )
 
 const isDiscoveringSubpage = computed(
-	() => route.name && route.name.startsWith('type-id') && !route.query.sid,
+	() => route.name && route.name.startsWith('type-project') && !route.query.sid,
 )
 
 const isRussia = computed(() => country.value === 'ru')
@@ -1115,7 +1481,7 @@ async function onKeyDown(event) {
 		rCount.value++
 
 		if (randomProjects.value.length < 3) {
-			randomProjects.value = await useBaseFetch('projects_random?count=50').catch((err) => {
+			randomProjects.value = await client.labrinth.projects_v2.getRandom(50).catch((err) => {
 				console.error(err)
 				return []
 			})
@@ -1164,10 +1530,14 @@ watch(
 )
 
 async function logoutUser() {
-	await logout()
+	await switchToSignedOut(client)
 }
 
 function runAnalytics() {
+	if (import.meta.dev) {
+		return
+	}
+
 	const config = useRuntimeConfig()
 	const replacedUrl = config.public.apiBaseUrl.replace('v2/', '')
 
@@ -1203,7 +1573,19 @@ function toggleBrowseMenu() {
 	}
 }
 
-const { cycle: changeTheme } = useTheme()
+const theme = useTheme()
+
+function changeTheme() {
+	const selectedTheme = theme.cycle()
+	if (!theme.syncAcrossDevices) return
+
+	void updatePreferences({
+		appearance: {
+			auto: false,
+			theme: selectedTheme,
+		},
+	}).catch(() => undefined)
+}
 </script>
 
 <style lang="scss">
@@ -1254,7 +1636,7 @@ const { cycle: changeTheme } = useTheme()
 		left: 0;
 		background-color: var(--color-raised-bg);
 		z-index: 11; // 20 = modals, 10 = svg icons
-		transform: translateY(100%);
+		transform: translateY(calc(100% + env(safe-area-inset-bottom)));
 		transition: transform 0.4s cubic-bezier(0.54, 0.84, 0.42, 1);
 		border-radius: var(--size-rounded-card) var(--size-rounded-card) 0 0;
 		box-shadow: 0 0 20px 2px rgba(0, 0, 0, 0);
@@ -1267,7 +1649,8 @@ const { cycle: changeTheme } = useTheme()
 			justify-content: center;
 			padding: 1rem;
 
-			.iconified-button {
+			> button,
+			> a {
 				width: 100%;
 				max-width: 500px;
 				padding: 0.75rem;
@@ -1297,7 +1680,11 @@ const { cycle: changeTheme } = useTheme()
 
 		&-mobile {
 			.account-container {
+				opacity: 0;
 				padding-bottom: 0;
+				pointer-events: none;
+				transition: opacity 0.15s ease-in-out;
+				visibility: hidden;
 
 				.account-button {
 					padding: var(--spacing-card-md);
@@ -1320,6 +1707,12 @@ const { cycle: changeTheme } = useTheme()
 			&.expanded {
 				transform: translateY(0);
 				box-shadow: 0 0 20px 2px rgba(0, 0, 0, 0.3);
+
+				.account-container {
+					opacity: 1;
+					pointer-events: auto;
+					visibility: visible;
+				}
 			}
 		}
 	}
@@ -1341,6 +1734,17 @@ const { cycle: changeTheme } = useTheme()
 		transition: border-radius 0.3s ease-out;
 		border-top: 2px solid rgba(0, 0, 0, 0);
 		box-sizing: border-box;
+
+		&::after {
+			content: '';
+			position: absolute;
+			bottom: 2px;
+			left: 0;
+			width: 100%;
+			height: 300px;
+			background-color: var(--color-raised-bg);
+			transform: translateY(100%);
+		}
 
 		&.expanded {
 			box-shadow: none;
@@ -1432,13 +1836,13 @@ const { cycle: changeTheme } = useTheme()
 	}
 }
 
-@media (any-hover: none) and (max-width: 640px) {
+@media (pointer: coarse) and (max-width: 640px) {
 	.desktop-only {
 		display: none;
 	}
 }
 
-@media (any-hover: none) and (max-width: 640px) {
+@media (pointer: coarse) and (max-width: 640px) {
 	.mobile-navigation {
 		display: flex;
 	}
@@ -1567,5 +1971,21 @@ const { cycle: changeTheme } = useTheme()
 		transform: translateY(0);
 	}
 }
+
+.pride-backdrop {
+	background-image: linear-gradient(to right, #c20732, #f57203, #ffd632, #21ca8b, #2f9ff2, #e420fc);
+	mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0) 80%);
+	height: 30rem;
+	opacity: 0;
+	transition: opacity 1s ease;
+}
+
+.pride-backdrop.shown {
+	opacity: 0.08;
+}
+
+.light-mode .pride-backdrop.shown,
+.light .pride-backdrop.shown {
+	opacity: 0.15;
+}
 </style>
-<style src="vue-multiselect/dist/vue-multiselect.css"></style>

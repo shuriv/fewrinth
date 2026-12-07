@@ -1,49 +1,75 @@
+use crate::routes::v3::projects::mutation::ProjectMutations;
+use crate::util::error::ApiContext as _;
 use std::{collections::HashMap, fmt};
+use xredis::RedisPool;
 
-use actix_web::{HttpRequest, get, patch, post, put, web};
+use crate::database::PgPool;
+use actix_web::{HttpRequest, get, patch, post, web};
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 
 use super::ownership::get_projects_ownership;
+use crate::database::models::{DBOrganization, DBOrganizationId};
+use crate::models::ids::OrganizationId;
+use crate::models::projects::AutoApprovalCause;
+use crate::routes::v3::organizations::OrganizationIds;
+use crate::routes::v3::users::UserIds;
 use crate::{
-    auth::check_is_moderator_from_headers,
+    auth::get_user_from_headers,
     database::{
         DBProject,
         models::{
-            DBFileId, DBProjectId, DBThread, DBThreadId, DBUser, DBVersion,
-            DBVersionId, DelphiReportId, DelphiReportIssueDetailsId,
-            DelphiReportIssueId, ProjectTypeId,
+            DBFileId, DBProjectId, DBThread, DBThreadId, DBUser, DBUserId,
+            DBVersion, DBVersionId, DelphiReportId, DelphiReportIssueDetailsId,
+            DelphiReportIssueId,
             delphi_report_item::{
-                DBDelphiReport, DelphiSeverity, DelphiStatus, DelphiVerdict,
-                ReportIssueDetail,
+                DelphiSeverity, DelphiStatus, DelphiVerdict, ReportIssueDetail,
             },
             thread_item::ThreadMessageBuilder,
             version_item::VersionQueryResult,
         },
-        redis::RedisPool,
     },
     models::{
-        ids::{FileId, ProjectId, ThreadId, VersionId},
+        ids::{FileId, ProjectId, ThreadId, ThreadMessageId, VersionId},
         pats::Scopes,
-        projects::{Project, ProjectStatus},
+        projects::{
+            LegacyProjectStatus, Project, ProjectDelta, ProjectVisibility,
+            ReviewOutcome,
+        },
         threads::{MessageBody, Thread},
     },
     queue::session::AuthQueue,
-    routes::{ApiError, internal::moderation::Ownership},
+    routes::{
+        ApiError,
+        internal::{delphi::tech_review_queue, moderation::Ownership},
+    },
+    search::SearchState,
     util::error::Context,
 };
-use eyre::eyre;
+use anyhow::anyhow;
+use ariadne::ids::UserId;
+use futures_util::future::try_join_all;
 
-pub fn config(cfg: &mut utoipa_actix_web::service_config::ServiceConfig) {
+pub mod global;
+pub mod rules;
+pub mod rules_scan;
+
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
     cfg.service(search_projects)
+        .configure(global::config)
+        .configure(rules::config)
+        .configure(rules_scan::config)
         .service(get_project_report)
         .service(get_report)
         .service(get_issue)
         .service(submit_report)
-        .service(update_issue_detail)
-        .service(add_report);
+        .service(update_issue_details)
+        .service(update_global_issue_details)
+        .service(get_user_flagged_projects)
+        .service(get_users_flagged_projects)
+        .service(get_organization_flagged_projects)
+        .service(get_organizations_flagged_projects);
 }
 
 /// Arguments for searching project technical reviews.
@@ -72,11 +98,11 @@ fn default_sort_by() -> SearchProjectsSort {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SearchProjectsFilter {
     #[serde(default)]
-    pub project_type: Vec<ProjectTypeId>,
+    pub project_type: Vec<String>,
     #[serde(default)]
     pub replied_to: Option<RepliedTo>,
     #[serde(default)]
-    pub project_status: Vec<ProjectStatus>,
+    pub review_outcome: Vec<ReviewOutcome>,
     #[serde(default)]
     pub issue_type: Vec<String>,
 }
@@ -192,27 +218,38 @@ pub enum FlagReason {
     Delphi,
 }
 
-/// Get info on an issue in a Delphi report.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct GetIssue {
+    #[serde(default)]
+    pub include_hidden: bool,
+}
+
+/// Get a Delphi report issue.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
+    params(GetIssue),
     responses((status = OK, body = inline(FileIssue)))
 )]
 #[get("/issue/{issue_id}")]
-async fn get_issue(
+pub async fn get_issue(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(DelphiReportIssueId,)>,
+    query: web::Query<GetIssue>,
 ) -> Result<web::Json<FileIssue>, ApiError> {
-    check_is_moderator_from_headers(
+    get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
     let (issue_id,) = path.into_inner();
     let row = sqlx::query!(
@@ -231,47 +268,55 @@ async fn get_issue(
                             'decompiled_source', didws.decompiled_source,
                             'data', didws.data,
                             'severity', didws.severity,
+                            'local_status', didws.local_status,
+                            'global_status', didws.global_status,
                             'status', didws.status
                         )
                     ), '[]'::jsonb)
                     FROM delphi_issue_details_with_statuses didws
-                    WHERE didws.issue_id = dri.id
+                    WHERE
+                        didws.issue_id = dri.id
+                        AND ($2 OR didws.severity != 'hidden')
                 )
             ) AS "data!: sqlx::types::Json<FileIssue>"
         FROM delphi_report_issues dri
         WHERE dri.id = $1
         "#,
         issue_id as DelphiReportIssueId,
+        query.include_hidden,
     )
     .fetch_optional(&**pool)
     .await
-    .wrap_internal_err("failed to fetch issue from database")?
-    .ok_or(ApiError::NotFound)?;
+    .internal_context("failed to fetch issue from database")?
+    .not_found_context("resource not found")?;
 
     Ok(web::Json(row.data.0))
 }
 
-/// Get info on a specific report for a project.
+/// Get a project technical report.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
     responses((status = OK, body = inline(FileReport)))
 )]
 #[get("/report/{id}")]
-async fn get_report(
+pub async fn get_report(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(DelphiReportId,)>,
 ) -> Result<web::Json<FileReport>, ApiError> {
-    check_is_moderator_from_headers(
+    get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
     let (report_id,) = path.into_inner();
 
@@ -288,14 +333,23 @@ async fn get_report(
                 'file_size', f.size,
                 'flag_reason', 'delphi',
                 'download_url', f.url,
+                'severity', COALESCE((
+                    SELECT MAX(didws.severity)
+                    FROM delphi_report_issues severity_issue
+                    INNER JOIN delphi_issue_details_with_statuses didws
+                        ON didws.issue_id = severity_issue.id
+                    WHERE
+                        severity_issue.report_id = dr.id
+                        AND didws.severity != 'hidden'
+                ), 'low'::delphi_severity),
                 -- TODO: replace with `json_array` in Postgres 16
-                'issues', (
-                    SELECT json_agg(
-                        to_jsonb(dri)
-                        || jsonb_build_object(
-                            -- TODO: replace with `json_array` in Postgres 16
-                            'details', (
-                                SELECT coalesce(jsonb_agg(
+				'issues', (
+					SELECT coalesce(json_agg(
+						to_jsonb(dri)
+						|| jsonb_build_object(
+							-- TODO: replace with `json_array` in Postgres 16
+							'details', (
+								SELECT coalesce(jsonb_agg(
                                     jsonb_build_object(
                                         'id', didws.id,
                                         'issue_id', didws.issue_id,
@@ -304,19 +358,28 @@ async fn get_report(
                                         'decompiled_source', didws.decompiled_source,
                                         'data', didws.data,
                                         'severity', didws.severity,
+                                        'local_status', didws.local_status,
+                                        'global_status', didws.global_status,
                                         'status', didws.status
                                     )
                                 ), '[]'::jsonb)
                                 FROM delphi_issue_details_with_statuses didws
-                                WHERE didws.issue_id = dri.id
+                                WHERE
+                                    didws.issue_id = dri.id
+                                    AND didws.severity != 'hidden'
                             )
-                        )
-                    )
-                    FROM delphi_report_issues dri
-                    WHERE
+						)
+					), '[]'::json)
+					FROM delphi_report_issues dri
+					WHERE
                         dri.report_id = dr.id
-                        -- see delphi.rs todo comment
-                        AND dri.issue_type != '__dummy'
+                        AND EXISTS (
+                            SELECT 1
+                            FROM delphi_issue_details_with_statuses visible_detail
+                            WHERE
+                                visible_detail.issue_id = dri.id
+                                AND visible_detail.severity != 'hidden'
+                        )
                 )
             ) AS "data!: sqlx::types::Json<FileReport>"
         FROM delphi_reports dr
@@ -328,8 +391,8 @@ async fn get_report(
     )
     .fetch_optional(&**pool)
     .await
-    .wrap_internal_err("failed to fetch report from database")?
-    .ok_or(ApiError::NotFound)?;
+    .internal_context("failed to fetch report from database")?
+    .not_found_context("resource not found")?;
 
     Ok(web::Json(row.data.0))
 }
@@ -352,6 +415,8 @@ pub struct SearchResponse {
 pub struct ProjectReportResponse {
     /// The project's technical review report.
     pub project_report: Option<ProjectReport>,
+    /// Whether the project is currently in the technical review queue.
+    pub in_tech_review: bool,
     /// The moderation thread for this project.
     pub thread: Thread,
 }
@@ -374,6 +439,8 @@ pub struct ProjectReport {
 pub struct VersionReport {
     /// ID of the project version this report is for.
     pub version_id: VersionId,
+    /// Version number of the project version this report is for.
+    pub version_number: String,
     /// Reports for this version's files.
     #[serde(default)]
     pub files: Vec<FileReport>,
@@ -388,6 +455,11 @@ pub struct ProjectModerationInfo {
     pub thread_id: ThreadId,
     /// Project name.
     pub name: String,
+    /// Creator-selected visibility.
+    pub visibility: ProjectVisibility,
+    pub in_review: bool,
+    pub review_outcome: ReviewOutcome,
+    pub effective_visibility: ProjectVisibility,
     /// The aggregated project typos of the versions of this project
     #[serde(default)]
     pub project_types: Vec<String>,
@@ -399,6 +471,7 @@ async fn fetch_project_reports(
     project_ids: &[DBProjectId],
     pool: &PgPool,
     redis: &RedisPool,
+    include_hidden: bool,
 ) -> Result<Vec<ProjectReport>, ApiError> {
     struct FileRow {
         file_id: DBFileId,
@@ -422,12 +495,12 @@ async fn fetch_project_reports(
     }
 
     let version_id_rows = sqlx::query!(
-        "SELECT id FROM versions WHERE mod_id = ANY($1::bigint[])",
+        "SELECT id FROM versions WHERE mod_id = ANY($1::bigint[]) ORDER BY id",
         &project_ids.iter().map(|id| id.0).collect::<Vec<_>>()
     )
     .fetch_all(pool)
     .await
-    .wrap_internal_err("failed to fetch version ids")?;
+    .internal_context("failed to fetch version ids")?;
 
     let version_ids: Vec<DBVersionId> = version_id_rows
         .into_iter()
@@ -436,7 +509,7 @@ async fn fetch_project_reports(
 
     let versions = DBVersion::get_many(&version_ids, pool, redis)
         .await
-        .wrap_internal_err("failed to fetch versions")?;
+        .internal_context("failed to fetch versions")?;
 
     let file_rows = sqlx::query!(
         r#"
@@ -448,28 +521,32 @@ async fn fetch_project_reports(
             size
         FROM files
         WHERE version_id = ANY($1::bigint[])
+        ORDER BY version_id, id
         "#,
         &version_ids.iter().map(|id| id.0).collect::<Vec<_>>()
     )
     .fetch_all(pool)
     .await
-    .wrap_internal_err("failed to fetch files")?;
+    .internal_context("failed to fetch files")?;
 
     let report_rows = sqlx::query!(
         r#"
-        SELECT
+        SELECT DISTINCT ON (file_id)
             id AS "report_id!: DelphiReportId",
             file_id AS "file_id!: DBFileId",
             created,
             severity AS "severity!: DelphiSeverity"
         FROM delphi_reports
-        WHERE file_id = ANY($1::bigint[])
+        WHERE
+            file_id IS NOT NULL
+            AND file_id = ANY($1::bigint[])
+        ORDER BY file_id, delphi_version DESC
         "#,
         &file_rows.iter().map(|f| f.file_id.0).collect::<Vec<_>>()
     )
     .fetch_all(pool)
     .await
-    .wrap_internal_err("failed to fetch delphi reports")?;
+    .internal_context("failed to fetch delphi reports")?;
 
     let issue_rows = sqlx::query!(
         r#"
@@ -479,6 +556,7 @@ async fn fetch_project_reports(
             issue_type
         FROM delphi_report_issues
         WHERE report_id = ANY($1::bigint[])
+        ORDER BY report_id, id
         "#,
         &report_rows
             .iter()
@@ -487,7 +565,7 @@ async fn fetch_project_reports(
     )
     .fetch_all(pool)
     .await
-    .wrap_internal_err("failed to fetch delphi report issues")?;
+    .internal_context("failed to fetch delphi report issues")?;
 
     let issue_ids: Vec<DelphiReportIssueId> =
         issue_rows.iter().map(|i| i.id).collect();
@@ -495,28 +573,28 @@ async fn fetch_project_reports(
     let detail_rows = sqlx::query!(
         r#"
         SELECT
-            drid.id AS "id!: DelphiReportIssueDetailsId",
-            drid.issue_id AS "issue_id!: DelphiReportIssueId",
-            drid.key AS "key!: String",
-            drid.file_path AS "file_path!: String",
-            drid.data AS "data!: sqlx::types::Json<HashMap<String, serde_json::Value>>",
-            drid.severity AS "severity!: DelphiSeverity",
-            COALESCE(didv.verdict, 'pending'::delphi_report_issue_status) AS "status!: DelphiStatus"
-        FROM delphi_report_issue_details drid
-        INNER JOIN delphi_report_issues dri ON dri.id = drid.issue_id
-        INNER JOIN delphi_reports dr ON dr.id = dri.report_id
-        INNER JOIN files f ON f.id = dr.file_id
-        INNER JOIN versions v ON v.id = f.version_id
-        INNER JOIN mods m ON m.id = v.mod_id
-        LEFT JOIN delphi_issue_detail_verdicts didv
-            ON m.id = didv.project_id AND drid.key = didv.detail_key
-        WHERE drid.issue_id = ANY($1::bigint[])
+            didws.id AS "id!: DelphiReportIssueDetailsId",
+            didws.issue_id AS "issue_id!: DelphiReportIssueId",
+            didws.key AS "key!: String",
+            didws.jar AS "jar?: String",
+            didws.file_path AS "file_path!: String",
+            didws.data AS "data!: sqlx::types::Json<HashMap<String, serde_json::Value>>",
+            didws.severity AS "severity!: DelphiSeverity",
+            didws.local_status AS "local_status?: DelphiStatus",
+            didws.global_status AS "global_status?: DelphiStatus",
+            didws.status AS "status!: DelphiStatus"
+        FROM delphi_issue_details_with_statuses didws
+        WHERE
+            didws.issue_id = ANY($1::bigint[])
+            AND ($2 OR didws.severity != 'hidden')
+        ORDER BY didws.issue_id, didws.id
         "#,
-        &issue_ids.iter().map(|i| i.0).collect::<Vec<_>>()
+        &issue_ids.iter().map(|i| i.0).collect::<Vec<_>>(),
+        include_hidden
     )
     .fetch_all(pool)
     .await
-    .wrap_internal_err("failed to fetch delphi issue details")?;
+    .internal_context("failed to fetch delphi issue details")?;
 
     let versions_by_project: HashMap<DBProjectId, Vec<VersionQueryResult>> =
         versions
@@ -561,10 +639,13 @@ async fn fetch_project_reports(
                 id: d.id,
                 issue_id: d.issue_id,
                 key: d.key,
+                jar: d.jar,
                 file_path: d.file_path,
                 decompiled_source: None,
                 data: d.data.0,
                 severity: d.severity,
+                local_status: d.local_status,
+                global_status: d.global_status,
                 status: d.status,
             })
             .into_group_map_by(|d| d.issue_id);
@@ -604,13 +685,13 @@ async fn fetch_project_reports(
                     let mut file_issues = Vec::new();
 
                     for issue_row in report_issues {
-                        if issue_row.issue_type == "__dummy" {
-                            continue;
-                        }
-
                         let issue_details = details_by_issue
                             .get(&issue_row.id)
                             .unwrap_or(&empty_details);
+
+                        if issue_details.is_empty() {
+                            continue;
+                        }
 
                         file_issues.push(FileIssue {
                             id: issue_row.id,
@@ -620,12 +701,23 @@ async fn fetch_project_reports(
                         });
                     }
 
+                    if file_issues.is_empty() {
+                        continue;
+                    }
+
+                    let severity = file_issues
+                        .iter()
+                        .flat_map(|issue| issue.details.iter())
+                        .map(|detail| detail.severity)
+                        .max()
+                        .unwrap_or(report_row.severity);
+
                     file_reports.push(FileReport {
                         report_id: report_row.report_id,
                         file_id: FileId::from(file_row.file_id),
                         created: report_row.created,
                         flag_reason: FlagReason::Delphi,
-                        severity: report_row.severity,
+                        severity,
                         file_name: file_row.filename.clone(),
                         file_size: file_row.size,
                         download_url: file_row.url.clone(),
@@ -636,6 +728,7 @@ async fn fetch_project_reports(
 
             version_reports.push(VersionReport {
                 version_id: VersionId::from(version_query.inner.id),
+                version_number: version_query.inner.version_number.clone(),
                 files: file_reports,
             });
         }
@@ -657,36 +750,39 @@ async fn fetch_project_reports(
     Ok(project_reports)
 }
 
-/// Searches all projects which are awaiting technical review.
+/// Search projects awaiting technical review.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
-    responses((status = OK, body = inline(Vec<SearchResponse>)))
+	responses((status = OK, body = SearchResponse))
 )]
 #[post("/search")]
-async fn search_projects(
+pub async fn search_projects(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     search_req: web::Json<SearchProjects>,
 ) -> Result<web::Json<SearchResponse>, ApiError> {
-    let user = check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
     let sort_by = search_req.sort_by.to_string();
     let limit = search_req.limit.max(50);
     let offset = limit.saturating_mul(search_req.page);
 
     let limit =
-        i64::try_from(limit).wrap_request_err("limit cannot fit into `i64`")?;
+        i64::try_from(limit).request_context("limit cannot fit into `i64`")?;
     let offset = i64::try_from(offset)
-        .wrap_request_err("offset cannot fit into `i64`")?;
+        .request_context("offset cannot fit into `i64`")?;
 
     let replied_to_filter = search_req.filter.replied_to.map(|r| match r {
         RepliedTo::Replied => "replied",
@@ -698,21 +794,27 @@ async fn search_projects(
 
     let rows = sqlx::query!(
         r#"
-        SELECT DISTINCT ON (m.id)
+        SELECT
             m.id AS "project_id: DBProjectId",
-            t.id AS "thread_id: DBThreadId"
+            MIN(t.id) AS "thread_id!: DBThreadId"
         FROM mods m
+        INNER JOIN delphi_tech_review_queue trq ON trq.project_id = m.id
         INNER JOIN threads t ON t.mod_id = m.id
-        INNER JOIN versions v ON v.mod_id = m.id
-        INNER JOIN files f ON f.version_id = v.id
-        INNER JOIN delphi_reports dr ON dr.file_id = f.id
-        INNER JOIN delphi_report_issues dri ON dri.report_id = dr.id
-        INNER JOIN delphi_report_issue_details drid
-            ON drid.issue_id = dri.id
-        LEFT JOIN delphi_issue_detail_verdicts didv
-            ON m.id = didv.project_id AND drid.key = didv.detail_key
-        LEFT JOIN mods_categories mc ON mc.joining_mod_id = m.id
-        LEFT JOIN categories c ON c.id = mc.joining_category_id
+        LEFT JOIN versions v ON v.mod_id = m.id
+        LEFT JOIN files f ON f.version_id = v.id
+        LEFT JOIN delphi_reports dr
+            ON dr.file_id = f.id
+            AND NOT EXISTS (
+                SELECT 1
+                FROM delphi_reports newer_dr
+                WHERE
+                    newer_dr.file_id = dr.file_id
+                    AND newer_dr.delphi_version > dr.delphi_version
+            )
+        LEFT JOIN delphi_report_issues dri ON dri.report_id = dr.id
+        LEFT JOIN delphi_issue_details_with_statuses didws
+            ON didws.issue_id = dri.id
+            AND didws.severity != 'hidden'
         LEFT JOIN threads_messages tm_last
             ON tm_last.thread_id = t.id
             AND tm_last.id = (
@@ -724,37 +826,87 @@ async fn search_projects(
         LEFT JOIN users u_last
             ON u_last.id = tm_last.author_id
         WHERE
-            (cardinality($4::int[]) = 0 OR c.project_type = ANY($4::int[]))
-            AND m.status NOT IN ('draft', 'rejected', 'withheld')
-            AND (cardinality($6::text[]) = 0 OR m.status = ANY($6::text[]))
-            AND (cardinality($7::text[]) = 0 OR dri.issue_type = ANY($7::text[]))
-            AND (didv.verdict IS NULL OR didv.verdict = 'pending'::delphi_report_issue_status)
+            (
+                cardinality($4::text[]) = 0
+                OR (
+                    'minecraft_java_server' = ANY($4::text[])
+                    AND (
+                        m.components ? 'minecraft_server'
+                        OR m.components ? 'minecraft_java_server'
+                    )
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM versions type_v
+                    INNER JOIN loaders_versions type_lv
+                        ON type_lv.version_id = type_v.id
+                    INNER JOIN loaders_project_types type_lpt
+                        ON type_lpt.joining_loader_id = type_lv.loader_id
+                    INNER JOIN project_types type_pt
+                        ON type_pt.id = type_lpt.joining_project_type_id
+                    WHERE
+                        type_v.mod_id = m.id
+                        AND type_pt.name = ANY($4::text[])
+                        AND (
+                            type_pt.name != 'modpack'
+                            OR NOT (
+                                m.components ? 'minecraft_server'
+                                OR m.components ? 'minecraft_java_server'
+                            )
+                        )
+                )
+            )
+            AND (m.in_review OR m.review_outcome = 'approved')
+            AND (cardinality($6::text[]) = 0 OR m.review_outcome = ANY($6::text[]))
+            AND (
+                cardinality($7::text[]) = 0
+                OR EXISTS (
+                    SELECT 1
+                    FROM versions issue_version
+                    INNER JOIN files issue_file
+                        ON issue_file.version_id = issue_version.id
+                    INNER JOIN delphi_reports issue_report
+                        ON issue_report.file_id = issue_file.id
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM delphi_reports newer_issue_report
+                            WHERE
+                                newer_issue_report.file_id = issue_report.file_id
+                                AND newer_issue_report.delphi_version > issue_report.delphi_version
+                        )
+                    INNER JOIN delphi_report_issues issue
+                        ON issue.report_id = issue_report.id
+                    INNER JOIN delphi_issue_details_with_statuses detail
+                        ON detail.issue_id = issue.id
+                    WHERE
+                        issue_version.mod_id = m.id
+                        AND issue.issue_type = ANY($7::text[])
+                        AND detail.severity != 'hidden'
+                )
+            )
             AND (
                 $5::text IS NULL
                 OR ($5::text = 'unreplied' AND (tm_last.id IS NULL OR u_last.role IS NULL OR u_last.role NOT IN ('moderator', 'admin')))
                 OR ($5::text = 'replied' AND tm_last.id IS NOT NULL AND u_last.role IS NOT NULL AND u_last.role IN ('moderator', 'admin'))
             )
-        GROUP BY m.id, t.id
-        ORDER BY m.id,
-            CASE WHEN $3 = 'created_asc'   THEN MIN(dr.created) ELSE TO_TIMESTAMP(0)        END ASC,
-            CASE WHEN $3 = 'created_desc'  THEN MAX(dr.created)   ELSE TO_TIMESTAMP(0)        END DESC,
-            CASE WHEN $3 = 'severity_asc'  THEN MAX(dr.severity)  ELSE 'low'::delphi_severity END ASC,
-            CASE WHEN $3 = 'severity_desc' THEN MAX(dr.severity)  ELSE 'low'::delphi_severity END DESC
+        GROUP BY m.id
+        ORDER BY
+            CASE WHEN $3 = 'created_asc'   THEN MIN(dr.created)  ELSE TO_TIMESTAMP(0)        END ASC,
+            CASE WHEN $3 = 'created_desc'  THEN MIN(dr.created)  ELSE TO_TIMESTAMP(0)        END DESC,
+            CASE WHEN $3 = 'severity_asc'  THEN COALESCE(MAX(didws.severity), 'low'::delphi_severity) ELSE 'low'::delphi_severity END ASC,
+            CASE WHEN $3 = 'severity_desc' THEN COALESCE(MAX(didws.severity), 'low'::delphi_severity) ELSE 'low'::delphi_severity END DESC,
+            -- tie-breaker: oldest reports
+            MIN(dr.created) ASC
         LIMIT $1 OFFSET $2
         "#,
         limit,
         offset,
         &sort_by,
-        &search_req
-            .filter
-            .project_type
-            .iter()
-            .map(|ty| ty.0)
-            .collect::<Vec<_>>(),
+        &search_req.filter.project_type,
         replied_to_filter.as_deref(),
         &search_req
             .filter
-            .project_status
+            .review_outcome
             .iter()
             .map(|status| status.to_string())
             .collect::<Vec<_>>(),
@@ -764,7 +916,7 @@ async fn search_projects(
     )
     .fetch_all(&**pool)
     .await
-    .wrap_internal_err("failed to fetch projects")?;
+    .internal_context("failed to fetch projects")?;
 
     for row in rows {
         project_ids.push(row.project_id);
@@ -772,19 +924,24 @@ async fn search_projects(
     }
 
     let project_reports =
-        fetch_project_reports(&project_ids, &pool, &redis).await?;
+        fetch_project_reports(&project_ids, &pool, &redis, false)
+            .await
+            .api_context("fetching project reports")?;
 
     let projects = DBProject::get_many_ids(&project_ids, &**pool, &redis)
         .await
-        .wrap_internal_err("failed to fetch projects")?
+        .internal_context("failed to fetch projects")?
         .into_iter()
         .map(|project| {
-            (ProjectId::from(project.inner.id), Project::from(project))
+            (
+                ProjectId::from(project.inner.id),
+                Project::from_db_unredacted(project),
+            )
         })
         .collect::<HashMap<_, _>>();
     let db_threads = DBThread::get_many(&thread_ids, &**pool)
         .await
-        .wrap_internal_err("failed to fetch threads")?;
+        .internal_context("failed to fetch threads")?;
     let thread_author_ids = db_threads
         .iter()
         .flat_map(|thread| {
@@ -792,12 +949,13 @@ async fn search_projects(
                 .messages
                 .iter()
                 .filter_map(|message| message.author_id)
+                .chain(thread.issues.iter().map(|issue| issue.created_by))
         })
         .collect::<Vec<_>>();
     let thread_authors =
         DBUser::get_many_ids(&thread_author_ids, &**pool, &redis)
             .await
-            .wrap_internal_err("failed to fetch thread authors")?
+            .internal_context("failed to fetch thread authors")?
             .into_iter()
             .map(From::from)
             .collect::<Vec<_>>();
@@ -813,7 +971,7 @@ async fn search_projects(
 
     let ownerships = get_projects_ownership(&project_list, &pool, &redis)
         .await
-        .wrap_internal_err("failed to fetch project ownerships")?;
+        .internal_context("failed to fetch project ownerships")?;
     let ownership = projects
         .keys()
         .copied()
@@ -825,12 +983,17 @@ async fn search_projects(
         projects: projects
             .into_iter()
             .map(|(id, project)| {
+                let effective_visibility = project.effective_visibility();
                 (
                     id,
                     ProjectModerationInfo {
                         id,
                         thread_id: project.thread_id,
                         name: project.name,
+                        visibility: project.visibility,
+                        in_review: project.in_review,
+                        review_outcome: project.review_outcome,
+                        effective_visibility,
                         project_types: project.project_types,
                         icon_url: project.icon_url,
                     },
@@ -842,27 +1005,30 @@ async fn search_projects(
     }))
 }
 
-/// Gets the technical review report for a specific project.
+/// Get a project technical review report.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
     responses((status = OK, body = inline(ProjectReportResponse)))
 )]
 #[get("/project/{id}")]
-async fn get_project_report(
+pub async fn get_project_report(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(ProjectId,)>,
 ) -> Result<web::Json<ProjectReportResponse>, ApiError> {
-    let user = check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
     let (project_id,) = path.into_inner();
     let db_project_id = DBProjectId::from(project_id);
@@ -877,17 +1043,33 @@ async fn get_project_report(
     )
     .fetch_optional(&**pool)
     .await
-    .wrap_internal_err("failed to fetch thread")?
-    .ok_or(ApiError::NotFound)?;
+    .internal_context("failed to fetch thread")?
+    .not_found_context("resource not found")?;
 
     let project_reports =
-        fetch_project_reports(&[db_project_id], &pool, &redis).await?;
+        fetch_project_reports(&[db_project_id], &pool, &redis, true)
+            .await
+            .api_context("fetching project reports")?;
 
     let project_report = project_reports.into_iter().next();
 
+    let in_tech_review = sqlx::query_scalar!(
+        r#"
+		SELECT EXISTS (
+			SELECT 1
+			FROM delphi_tech_review_queue
+			WHERE project_id = $1
+		) AS "exists!"
+		"#,
+        db_project_id.0,
+    )
+    .fetch_one(&**pool)
+    .await
+    .internal_context("fetching project technical review membership")?;
+
     let db_threads = DBThread::get_many(&[row.thread_id], &**pool)
         .await
-        .wrap_internal_err("failed to fetch thread")?;
+        .internal_context("failed to fetch thread")?;
     let thread_author_ids = db_threads
         .iter()
         .flat_map(|thread| {
@@ -895,12 +1077,13 @@ async fn get_project_report(
                 .messages
                 .iter()
                 .filter_map(|message| message.author_id)
+                .chain(thread.issues.iter().map(|issue| issue.created_by))
         })
         .collect::<Vec<_>>();
     let thread_authors =
         DBUser::get_many_ids(&thread_author_ids, &**pool, &redis)
             .await
-            .wrap_internal_err("failed to fetch thread authors")?
+            .internal_context("failed to fetch thread authors")?
             .into_iter()
             .map(From::from)
             .collect::<Vec<_>>();
@@ -915,10 +1098,11 @@ async fn get_project_report(
     let thread = threads
         .get(&row.thread_id.into())
         .cloned()
-        .ok_or(ApiError::NotFound)?;
+        .not_found_context("resource not found")?;
 
     Ok(web::Json(ProjectReportResponse {
         project_report,
+        in_tech_review,
         thread,
     }))
 }
@@ -933,92 +1117,106 @@ pub struct SubmitReport {
     pub message: Option<String>,
 }
 
-/// Submits a verdict for a project based on its technical reports.
+/// Submit a technical review verdict.
 ///
 /// Before this is called, all issues for this project's reports must have been
 /// marked as either safe or unsafe. Otherwise, this will error with
-/// [`ApiError::TechReviewIssuesWithNoVerdict`], providing the issue IDs which
-/// are still unmarked.
+/// A request error is returned with the issue detail IDs which are still
+/// unmarked.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
     responses((status = NO_CONTENT))
 )]
 #[post("/submit/{project_id}")]
-async fn submit_report(
+pub async fn submit_report(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
+    search_state: web::Data<SearchState>,
     web::Json(submit_report): web::Json<SubmitReport>,
     path: web::Path<(ProjectId,)>,
+    mutations: web::Data<ProjectMutations>,
 ) -> Result<(), ApiError> {
-    let user = check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_WRITE,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
     let (project_id,) = path.into_inner();
     let project_id = DBProjectId::from(project_id);
 
     let mut txn = pool
         .begin()
         .await
-        .wrap_internal_err("failed to begin transaction")?;
+        .internal_context("failed to begin transaction")?;
 
-    let pending_issue_details = sqlx::query!(
+    sqlx::query!(
         r#"
+        SELECT id
+        FROM mods
+        WHERE id = $1
+        FOR UPDATE
+        "#,
+        project_id as DBProjectId,
+    )
+    .fetch_optional(&mut txn)
+    .await
+    .internal_context("locking project for technical review submission")?
+    .not_found_context("project not found")?;
+
+    let issue_details = sqlx::query!(
+        r#"
+        WITH delphi_versions AS (
+            SELECT files.id, MAX(reports.delphi_version) AS version FROM delphi_reports reports
+            JOIN files ON files.id = reports.file_id
+            JOIN versions ON versions.id = files.version_id
+            WHERE versions.mod_id = $1
+            GROUP BY files.id
+        )
         SELECT
-            didws.id AS "issue_detail_id!"
-        FROM mods m
-        INNER JOIN versions v ON v.mod_id = m.id
-        INNER JOIN files f ON f.version_id = v.id
-        INNER JOIN delphi_reports dr ON dr.file_id = f.id
-        INNER JOIN delphi_report_issues dri ON dri.report_id = dr.id
-        INNER JOIN delphi_issue_details_with_statuses didws ON didws.issue_id = dri.id
+            statuses.id AS "issue_detail_id!",
+            statuses.status AS "status!: DelphiStatus"
+        FROM delphi_issue_details_with_statuses statuses
+        JOIN delphi_report_issues issues ON issues.id = statuses.issue_id
+        JOIN delphi_reports reports ON reports.id = issues.report_id
+        JOIN delphi_versions versions ON versions.id = reports.file_id
         WHERE
-            m.id = $1
-            AND didws.status = 'pending'
-            -- see delphi.rs todo comment
-            AND dri.issue_type != '__dummy'
+            statuses.project_id = $1 AND
+            statuses.severity != 'hidden' AND
+            versions.version = reports.delphi_version
         "#,
         project_id as _,
     )
-    .fetch_all(&mut *txn)
+    .fetch_all(&mut txn)
     .await
-    .wrap_internal_err("failed to fetch pending issues")?;
+    .internal_context("failed to fetch issue verdicts")?;
 
+    let pending_issue_details = issue_details
+        .iter()
+        .filter(|detail| detail.status == DelphiStatus::Pending)
+        .map(|detail| DelphiReportIssueDetailsId(detail.issue_detail_id))
+        .collect_vec();
     if !pending_issue_details.is_empty() {
-        return Err(ApiError::TechReviewDetailsWithNoVerdict {
-            details: pending_issue_details
-                .into_iter()
-                .map(|record| {
-                    DelphiReportIssueDetailsId(record.issue_detail_id)
-                })
-                .collect(),
-        });
+        return Err(ApiError::Request(anyhow!(
+            "report still has issue details with no verdict: {pending_issue_details:?}"
+        )));
     }
 
-    sqlx::query!(
-        "
-        DELETE FROM delphi_report_issue_details drid
-        WHERE issue_id IN (
-            SELECT dri.id
-            FROM mods m
-            INNER JOIN versions v ON v.mod_id = m.id
-            INNER JOIN files f ON f.version_id = v.id
-            INNER JOIN delphi_reports dr ON dr.file_id = f.id
-            INNER JOIN delphi_report_issues dri ON dri.report_id = dr.id
-            WHERE m.id = $1 AND dri.issue_type = '__dummy'
-        )
-        ",
-        project_id as _,
-    )
-    .execute(&mut *txn)
-    .await
-    .wrap_internal_err("failed to delete dummy issue")?;
+    let safe_issues = issue_details
+        .iter()
+        .filter(|detail| detail.status == DelphiStatus::Safe)
+        .count() as u64;
+    let unsafe_issues = issue_details
+        .iter()
+        .filter(|detail| detail.status == DelphiStatus::Unsafe)
+        .count() as u64;
 
     let record = sqlx::query!(
         r#"
@@ -1029,13 +1227,13 @@ async fn submit_report(
         "#,
         project_id as _,
     )
-    .fetch_one(&mut *txn)
+    .fetch_one(&mut txn)
     .await
-    .wrap_internal_err("failed to update reports")?;
+    .internal_context("failed to update reports")?;
 
     if let Some(body) = submit_report.message {
         ThreadMessageBuilder {
-            author_id: Some(user.id.into()),
+            author_id: Some(user.user.id.into()),
             body: MessageBody::Text {
                 body,
                 private: true,
@@ -1043,35 +1241,39 @@ async fn submit_report(
                 associated_images: Vec::new(),
             },
             thread_id: record.thread_id,
-            hide_identity: user.role.is_mod(),
+            hide_identity: user.scopes.contains(Scopes::MODERATION_WRITE),
         }
         .insert(&mut txn)
         .await
-        .wrap_internal_err("failed to add moderator message")?;
+        .internal_context("failed to add moderator message")?;
     }
 
     let verdict = submit_report.verdict;
     ThreadMessageBuilder {
-        author_id: Some(user.id.into()),
-        body: MessageBody::TechReview { verdict },
+        author_id: Some(user.user.id.into()),
+        body: MessageBody::TechReview {
+            verdict,
+            safe_issues: Some(safe_issues),
+            unsafe_issues: Some(unsafe_issues),
+        },
         thread_id: record.thread_id,
-        hide_identity: user.role.is_mod(),
+        hide_identity: user.scopes.contains(Scopes::MODERATION_WRITE),
     }
     .insert(&mut txn)
     .await
-    .wrap_internal_err("failed to add tech review message")?;
+    .internal_context("failed to add tech review message")?;
 
     if verdict == DelphiVerdict::Unsafe {
         let record = sqlx::query!(
             r#"
             WITH old AS (
-              SELECT id, status
+              SELECT id, visibility, in_review, review_outcome
               FROM mods
               WHERE id = $2
             ),
             updated AS (
               UPDATE mods
-              SET status = $1
+              SET review_outcome = $1, in_review = FALSE
               FROM threads t
               WHERE
                 mods.id = $2
@@ -1080,38 +1282,120 @@ async fn submit_report(
             )
             SELECT
               updated.thread_id AS "thread_id: DBThreadId",
-              old.status AS "old_status!"
+              old.visibility AS "old_visibility!",
+              old.in_review AS "old_in_review!",
+              old.review_outcome AS "old_review_outcome!"
             FROM updated
             INNER JOIN old ON old.id = updated.id
             "#,
-            ProjectStatus::Rejected.as_str(),
+            ReviewOutcome::Rejected.as_str(),
             project_id as _,
         )
-        .fetch_one(&mut *txn)
+        .fetch_one(&mut txn)
         .await
-        .wrap_internal_err("failed to mark project as rejected")?;
+        .internal_context("failed to mark project as rejected")?;
+
+        if record.old_in_review {
+            DBProject::record_history(
+                project_id,
+                Some(user.user.id.into()),
+                ProjectDelta::ChangeInReview {
+                    from: true,
+                    to: false,
+                },
+                &mut txn,
+            )
+            .await
+            .internal_context("recording technical review in-review history")?;
+        }
+
+        let old_review_outcome =
+            ReviewOutcome::from_string(&record.old_review_outcome);
+        if old_review_outcome != ReviewOutcome::Rejected {
+            DBProject::record_history(
+                project_id,
+                Some(user.user.id.into()),
+                ProjectDelta::ChangeReviewOutcome {
+                    from: old_review_outcome,
+                    to: ReviewOutcome::Rejected,
+                    reason: None,
+                },
+                &mut txn,
+            )
+            .await
+            .internal_context("recording technical review outcome history")?;
+        }
 
         ThreadMessageBuilder {
-            author_id: Some(user.id.into()),
+            author_id: Some(user.user.id.into()),
             body: MessageBody::StatusChange {
-                new_status: ProjectStatus::Rejected,
-                old_status: ProjectStatus::from_string(&record.old_status),
+                new_status: LegacyProjectStatus::Rejected,
+                old_status:
+                    crate::routes::v3::projects::mutation::legacy_status(
+                        ProjectVisibility::from_string(&record.old_visibility),
+                        record.old_in_review,
+                        ReviewOutcome::from_string(&record.old_review_outcome),
+                    ),
             },
             thread_id: record.thread_id,
-            hide_identity: user.role.is_mod(),
+            hide_identity: user.scopes.contains(Scopes::MODERATION_WRITE),
         }
         .insert(&mut txn)
         .await
-        .wrap_internal_err("failed to add tech review message")?;
-
-        DBProject::clear_cache(project_id, None, None, &redis)
-            .await
-            .wrap_internal_err("failed to clear project cache")?;
+        .internal_context("failed to add tech review message")?;
     }
 
-    txn.commit()
-        .await
-        .wrap_internal_err("failed to commit transaction")?;
+    let mut prepared = if verdict == DelphiVerdict::Unsafe {
+        Some(
+            crate::routes::v3::projects::mutation::prepare_mutations(
+                &[project_id],
+                &mut txn,
+                &pool,
+                &redis,
+                Some(&user),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+
+    let removed = sqlx::query!(
+        r#"
+        DELETE FROM delphi_tech_review_queue
+        WHERE project_id = $1
+        "#,
+        project_id as DBProjectId,
+    )
+    .execute(&mut txn)
+    .await
+    .internal_context("failed to remove project from technical review queue")?;
+
+    if prepared.is_none() && removed.rows_affected() > 0 {
+        prepared = Some(crate::routes::v3::projects::mutation::prepare_technical_review_exits(
+            &[project_id],
+            AutoApprovalCause::ModeratorTechnicalReviewPass {
+                user_id: user.user.id,
+            },
+            &mut txn,
+            &pool,
+            &redis,
+		).await?);
+    }
+
+    if let Some(prepared) = prepared {
+        prepared.commit(txn, &redis, &mutations).await?;
+        if verdict == DelphiVerdict::Unsafe {
+            search_state
+                .queue
+                .push_project_change(project_id.into())
+                .await;
+        }
+    } else {
+        txn.commit()
+            .await
+            .internal_context("failed to commit transaction")?;
+    }
 
     Ok(())
 }
@@ -1119,150 +1403,665 @@ async fn submit_report(
 /// See [`update_issue`].
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UpdateIssue {
+    /// ID of the issue detail to update.
+    pub detail_id: DelphiReportIssueDetailsId,
     /// What the moderator has decided the outcome of this issue is.
-    pub verdict: DelphiVerdict,
+    ///
+    /// `pending` removes the project-local verdict for this issue detail.
+    pub verdict: DelphiStatus,
 }
 
-/// Updates the state of a technical review issue detail.
+/// See [`update_global_issue_details`].
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UpdateGlobalIssue {
+    /// Key of the issue detail to update globally.
+    pub detail_key: String,
+    /// What the moderator has decided the outcome of this issue is globally.
+    ///
+    /// `pending` removes the global verdict for this issue detail key.
+    pub verdict: DelphiStatus,
+}
+
+/// Update technical review issue details.
 ///
 /// This will not automatically reject the project for malware, but just flag
 /// this issue with a verdict.
 #[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
     security(("bearer_auth" = [])),
     responses((status = NO_CONTENT))
 )]
-#[patch("/issue-detail/{id}")]
-async fn update_issue_detail(
+#[patch("/issue-detail")]
+pub async fn update_issue_details(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
-    update_req: web::Json<UpdateIssue>,
-    path: web::Path<(DelphiReportIssueDetailsId,)>,
+    update_reqs: web::Json<Vec<UpdateIssue>>,
+    mutations: web::Data<ProjectMutations>,
 ) -> Result<(), ApiError> {
-    check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_WRITE,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
-    let (issue_detail_id,) = path.into_inner();
+    .await
+    .auth_context("updating database records for `update_issue_details`")?;
 
     let mut txn = pool
         .begin()
         .await
-        .wrap_internal_err("failed to start transaction")?;
+        .internal_context("failed to start transaction")?;
 
-    let status = match update_req.verdict {
-        DelphiVerdict::Safe => DelphiStatus::Safe,
-        DelphiVerdict::Unsafe => DelphiStatus::Unsafe,
-    };
-    let results = sqlx::query!(
+    let updates = update_reqs.into_inner();
+    let detail_ids = updates.iter().map(|u| u.detail_id.0).collect::<Vec<_>>();
+    let verdicts = updates
+        .iter()
+        .map(|u| match u.verdict {
+            DelphiStatus::Safe => "safe".to_string(),
+            DelphiStatus::Unsafe => "unsafe".to_string(),
+            DelphiStatus::Pending => "pending".to_string(),
+        })
+        .collect::<Vec<_>>();
+
+    let record = sqlx::query!(
         r#"
-        INSERT INTO delphi_issue_detail_verdicts (
-            project_id,
-            detail_key,
-            verdict
+        WITH incoming AS (
+            SELECT *
+            FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY
+                AS u(detail_id, verdict, ord)
+        ),
+        incoming_details AS (
+            SELECT *
+            FROM delphi_issue_details_with_statuses didws
+            WHERE didws.id = ANY($1::bigint[])
+        ),
+        resolved AS (
+            SELECT
+                i.ord,
+                didws.project_id,
+                didws.key AS detail_key,
+                i.verdict
+            FROM incoming i
+            INNER JOIN incoming_details didws ON didws.id = i.detail_id
+        ),
+        validated AS (
+            SELECT
+                (SELECT COUNT(*) FROM incoming) AS incoming_count,
+                (SELECT COUNT(*) FROM resolved) AS resolved_count
+        ),
+        latest AS (
+            SELECT DISTINCT ON (project_id, detail_key)
+                project_id,
+                detail_key,
+                verdict
+            FROM resolved
+            ORDER BY project_id, detail_key, ord DESC
+        ),
+        deleted AS (
+            DELETE FROM delphi_issue_detail_verdicts didv
+            USING latest
+            WHERE
+                didv.project_id = latest.project_id
+                AND didv.detail_key = latest.detail_key
+                AND latest.verdict = 'pending'
+            RETURNING 1
+        ),
+        upserted AS (
+            INSERT INTO delphi_issue_detail_verdicts (
+                project_id,
+                detail_key,
+                verdict,
+                updated_at
+            )
+            SELECT
+                project_id,
+                detail_key,
+                verdict::delphi_report_issue_status,
+                NOW()
+            FROM latest
+            WHERE verdict != 'pending'
+            ON CONFLICT (project_id, detail_key)
+            DO UPDATE SET
+                verdict = EXCLUDED.verdict,
+                updated_at = EXCLUDED.updated_at
+            RETURNING 1
         )
         SELECT
-            didws.project_id,
-            didws.key,
-            $1
-        FROM delphi_issue_details_with_statuses didws
-        INNER JOIN delphi_report_issues dri ON dri.id = didws.issue_id
-        WHERE
-            didws.id = $2
-            -- see delphi.rs todo comment
-            AND dri.issue_type != '__dummy'
-        ON CONFLICT (project_id, detail_key)
-        DO UPDATE SET verdict = EXCLUDED.verdict
+            (v.incoming_count = v.resolved_count) AS "all_found!",
+            (SELECT COUNT(*) FROM upserted) AS "upserted_count!"
+        FROM validated v
         "#,
-        status as _,
-        issue_detail_id as _,
+        &detail_ids,
+        &verdicts,
     )
-    .execute(&mut *txn)
+    .fetch_one(&mut txn)
     .await
-    .wrap_internal_err("failed to update issue detail")?;
-    if results.rows_affected() == 0 {
-        return Err(ApiError::Request(eyre!("issue detail does not exist")));
+    .internal_context("failed to update issue details")?;
+
+    if !record.all_found {
+        return Err(ApiError::Request(anyhow!("issue detail does not exist")));
     }
 
-    txn.commit()
-        .await
-        .wrap_internal_err("failed to commit transaction")?;
+    let affected_projects = sqlx::query!(
+        r#"
+        SELECT DISTINCT didws.project_id AS "project_id!: DBProjectId"
+        FROM delphi_issue_details_with_statuses didws
+        WHERE didws.id = ANY($1::bigint[])
+        "#,
+        &detail_ids,
+    )
+    .fetch_all(&mut txn)
+    .await
+    .internal_context(
+        "failed to fetch projects affected by issue detail updates",
+    )?;
+
+    let affected_project_ids = affected_projects
+        .into_iter()
+        .map(|row| row.project_id)
+        .collect::<Vec<_>>();
+
+    let exited_projects = tech_review_queue::sync_projects(
+        &affected_project_ids,
+        tech_review_queue::TechReviewRemovalReason::RulesChanged,
+        &mut txn,
+    )
+    .await
+    .api_context("executing `tech_review_queue::sync_projects`")?;
+
+    let prepared =
+        crate::routes::v3::projects::mutation::prepare_technical_review_exits(
+            &exited_projects,
+            AutoApprovalCause::LocalVerdictsUpdated {
+                user_id: user.user.id,
+            },
+            &mut txn,
+            &pool,
+            &redis,
+        )
+        .await?;
+    prepared.commit(txn, &redis, &mutations).await?;
 
     Ok(())
 }
 
-/// See [`add_report`].
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
-pub struct AddReport {
-    pub file_id: FileId,
-}
-
-/// Adds a file to the technical review queue by adding an empty report, if one
-/// does not already exist for it.
-#[utoipa::path]
-#[put("/report")]
-async fn add_report(
+/// Update global technical review issue detail verdicts.
+///
+/// This marks every issue detail with a matching key as safe or unsafe, or
+/// unsets the global verdict with `pending`.
+#[utoipa::path(
+	context_path = "/moderation/tech-review",
+	tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = NO_CONTENT))
+)]
+#[post("/global-traces")]
+pub async fn update_global_issue_details(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
-    web::Json(add_report): web::Json<AddReport>,
-) -> Result<web::Json<DelphiReportId>, ApiError> {
-    check_is_moderator_from_headers(
+    update_reqs: web::Json<Vec<UpdateGlobalIssue>>,
+    mutations: web::Data<ProjectMutations>,
+) -> Result<(), ApiError> {
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_WRITE,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
-    let file_id = add_report.file_id;
+    .await
+    .auth_context(
+        "updating database records for `update_global_issue_details`",
+    )?;
+
+    let updates = update_reqs.into_inner();
+
+    if updates.iter().any(|u| {
+        u.detail_key.is_empty() || u.detail_key.starts_with("<no-key-")
+    }) {
+        return Err(ApiError::Request(anyhow!(
+            "detail key cannot be empty or generated fallback key"
+        )));
+    }
+
+    let detail_keys = updates
+        .iter()
+        .map(|u| u.detail_key.clone())
+        .collect::<Vec<_>>();
+    let verdicts = updates
+        .iter()
+        .map(|u| match u.verdict {
+            DelphiStatus::Safe => "safe".to_string(),
+            DelphiStatus::Unsafe => "unsafe".to_string(),
+            DelphiStatus::Pending => "pending".to_string(),
+        })
+        .collect::<Vec<_>>();
 
     let mut txn = pool
         .begin()
         .await
-        .wrap_internal_err("failed to begin transaction")?;
+        .internal_context("failed to start transaction")?;
 
-    let record = sqlx::query!(
+    sqlx::query!(
         r#"
+        WITH incoming AS (
+            SELECT *
+            FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                AS u(detail_key, verdict, ord)
+        ),
+        latest AS (
+            SELECT DISTINCT ON (detail_key)
+                detail_key,
+                verdict
+            FROM incoming
+            ORDER BY detail_key, ord DESC
+        ),
+        deleted AS (
+            DELETE FROM delphi_global_detail_verdicts dgdv
+            USING latest
+            WHERE
+                dgdv.detail_key = latest.detail_key
+                AND latest.verdict = 'pending'
+            RETURNING 1
+        )
+        INSERT INTO delphi_global_detail_verdicts (
+            detail_key,
+            verdict,
+            updated_at
+        )
         SELECT
-            f.url,
-            COUNT(dr.id) AS "report_count!"
-        FROM files f
-        LEFT JOIN delphi_reports dr ON dr.file_id = f.id
-        WHERE f.id = $1
-        GROUP BY f.url
+            detail_key,
+            verdict::delphi_report_issue_status,
+            NOW()
+        FROM latest
+        WHERE verdict != 'pending'
+        ON CONFLICT (detail_key)
+        DO UPDATE SET
+            verdict = EXCLUDED.verdict,
+            updated_at = EXCLUDED.updated_at
         "#,
-        DBFileId::from(file_id) as _,
+        &detail_keys,
+        &verdicts,
     )
-    .fetch_one(&mut *txn)
+    .execute(&mut txn)
     .await
-    .wrap_internal_err("failed to fetch file")?;
+    .internal_context("failed to update global issue details")?;
 
-    if record.report_count > 0 {
-        return Err(ApiError::Request(eyre!("file already has reports")));
-    }
-
-    let report_id = DBDelphiReport {
-        id: DelphiReportId(0),
-        file_id: Some(file_id.into()),
-        delphi_version: -1, // TODO
-        artifact_url: record.url,
-        created: Utc::now(),
-        severity: DelphiSeverity::Low, // TODO
-    }
-    .upsert(&mut txn)
+    let affected_projects = sqlx::query!(
+        r#"
+        SELECT DISTINCT detail.project_id AS "project_id!: DBProjectId"
+        FROM delphi_issue_details_with_statuses detail
+        WHERE detail.key = ANY($1::text[])
+        "#,
+        &detail_keys,
+    )
+    .fetch_all(&mut txn)
     .await
-    .wrap_internal_err("failed to insert report")?;
+    .internal_context(
+        "failed to fetch projects affected by global detail updates",
+    )?;
 
-    txn.commit()
+    let exited_projects = tech_review_queue::sync_projects(
+        &affected_projects
+            .into_iter()
+            .map(|row| row.project_id)
+            .collect::<Vec<_>>(),
+        tech_review_queue::TechReviewRemovalReason::RulesChanged,
+        &mut txn,
+    )
+    .await
+    .api_context("executing `tech_review_queue::sync_projects`")?;
+
+    let prepared =
+        crate::routes::v3::projects::mutation::prepare_technical_review_exits(
+            &exited_projects,
+            AutoApprovalCause::GlobalVerdictsUpdated {
+                user_id: user.user.id,
+            },
+            &mut txn,
+            &pool,
+            &redis,
+        )
+        .await?;
+    prepared.commit(txn, &redis, &mutations).await?;
+
+    Ok(())
+}
+
+/// A user's project that is in review or rejected because the
+/// most recent technical review verdict posted to its thread was `unsafe`.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct FlaggedProject {
+    pub project_id: ProjectId,
+    pub thread_id: ThreadId,
+    pub visibility: ProjectVisibility,
+    pub in_review: bool,
+    pub review_outcome: ReviewOutcome,
+    pub effective_visibility: ProjectVisibility,
+    /// The `tech_review` message that carried the `unsafe` verdict.
+    pub message_id: ThreadMessageId,
+    /// When that verdict was posted.
+    pub reviewed: DateTime<Utc>,
+}
+
+/// Get all of a user's in-review or rejected projects whose most recent
+/// `tech_review` thread message was an `unsafe` verdict.
+#[utoipa::path(
+    context_path = "/moderation/tech-review",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = OK, body = Vec<FlaggedProject>))
+)]
+#[get("/user/{user_id}/flagged-projects")]
+pub async fn get_user_flagged_projects(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<Vec<FlaggedProject>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let target_user = DBUser::get(&info.into_inner().0, &**pool, &redis)
         .await
-        .wrap_internal_err("failed to commit transaction")?;
+        .internal_context("fetching user from database")?
+        .not_found_context("resource not found")?;
 
-    Ok(web::Json(report_id))
+    let flagged =
+        user_flagged_projects(target_user.id, &**pool, &redis).await?;
+
+    Ok(web::Json(flagged))
+}
+
+/// Get all of multiple users' in-review or rejected projects whose most
+/// recent `tech_review` thread message was an `unsafe` verdict. Users that
+/// don't exist are silently omitted from the response; users that exist
+/// but have no matching projects are included with an empty list.
+#[utoipa::path(
+    context_path = "/moderation/tech-review",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("ids" = String, Query)),
+    responses((status = OK, body = HashMap<UserId, Vec<FlaggedProject>>))
+)]
+#[get("/users/flagged-projects")]
+pub async fn get_users_flagged_projects(
+    req: HttpRequest,
+    ids: web::Query<UserIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<UserId, Vec<FlaggedProject>>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let user_ids = serde_json::from_str::<Vec<String>>(&ids.ids)
+        .request_context("deserializing JSON data")?;
+
+    if user_ids.is_empty() {
+        return Ok(web::Json(HashMap::new()));
+    }
+
+    let target_users = DBUser::get_many(&user_ids, &**pool, &redis)
+        .await
+        .internal_context("fetching users from database")?;
+
+    let pool_ref = &**pool;
+    let redis_ref = &*redis;
+
+    let flagged_by_user =
+        try_join_all(target_users.into_iter().map(|target_user| async move {
+            let flagged =
+                user_flagged_projects(target_user.id, pool_ref, redis_ref)
+                    .await?;
+
+            Ok::<_, ApiError>((UserId::from(target_user.id), flagged))
+        }))
+        .await?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
+
+    Ok(web::Json(flagged_by_user))
+}
+
+/// Get all of an organization's in-review or rejected projects whose most
+/// recent `tech_review` thread message was an `unsafe` verdict.
+#[utoipa::path(
+    context_path = "/moderation/tech-review",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = OK, body = Vec<FlaggedProject>))
+)]
+#[get("/organization/{organization_id}/flagged-projects")]
+pub async fn get_organization_flagged_projects(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<Vec<FlaggedProject>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let target_org = DBOrganization::get(&info.into_inner().0, &**pool, &redis)
+        .await
+        .internal_context("fetching organization from database")?
+        .not_found_context("resource not found")?;
+
+    let flagged =
+        organization_flagged_projects(target_org.id, &**pool, &redis).await?;
+
+    Ok(web::Json(flagged))
+}
+
+/// Get all of multiple organizations' in-review or rejected projects
+/// whose most recent `tech_review` thread message was an `unsafe` verdict.
+/// Organizations that don't exist are silently omitted from the response;
+/// organizations that exist but have no matching projects are included
+/// with an empty list.
+#[utoipa::path(
+    context_path = "/moderation/tech-review",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("ids" = String, Query)),
+    responses((status = OK, body = HashMap<OrganizationId, Vec<FlaggedProject>>))
+)]
+#[get("/organizations/flagged-projects")]
+pub async fn get_organizations_flagged_projects(
+    req: HttpRequest,
+    ids: web::Query<OrganizationIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<OrganizationId, Vec<FlaggedProject>>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let organization_ids = serde_json::from_str::<Vec<String>>(&ids.ids)
+        .request_context("deserializing JSON data")?;
+
+    if organization_ids.is_empty() {
+        return Ok(web::Json(HashMap::new()));
+    }
+
+    let target_orgs =
+        DBOrganization::get_many(&organization_ids, &**pool, &redis)
+            .await
+            .internal_context("fetching organizations from database")?;
+
+    let pool_ref = &**pool;
+    let redis_ref = &*redis;
+
+    let flagged_by_org =
+        try_join_all(target_orgs.into_iter().map(|target_org| async move {
+            let flagged = organization_flagged_projects(
+                target_org.id,
+                pool_ref,
+                redis_ref,
+            )
+            .await?;
+
+            Ok::<_, ApiError>((OrganizationId::from(target_org.id), flagged))
+        }))
+        .await?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
+
+    Ok(web::Json(flagged_by_org))
+}
+
+/// Finds a single user's in-review or rejected projects whose most recent
+/// `tech_review` thread message was an `unsafe` verdict. Shared by the
+/// single- and multi-user flagged-projects endpoints.
+async fn user_flagged_projects<'a, E>(
+    user_id: DBUserId,
+    pool: E,
+    redis: &RedisPool,
+) -> Result<Vec<FlaggedProject>, ApiError>
+where
+    E: crate::database::Executor<'a, Database = sqlx::Postgres>
+        + crate::database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    let project_ids = DBUser::get_projects(user_id, pool, redis)
+        .await
+        .internal_context("fetching user's projects from database")?;
+
+    flagged_projects_among(&project_ids, pool, redis).await
+}
+
+/// Finds a single organization's in-review or rejected projects whose
+/// most recent `tech_review` thread message was an `unsafe` verdict.
+/// Shared by the single- and multi-organization flagged-projects
+/// endpoints.
+async fn organization_flagged_projects<'a, E>(
+    organization_id: DBOrganizationId,
+    pool: E,
+    redis: &RedisPool,
+) -> Result<Vec<FlaggedProject>, ApiError>
+where
+    E: crate::database::Executor<'a, Database = sqlx::Postgres>
+        + crate::database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    let project_ids = DBOrganization::get_projects(organization_id, pool)
+        .await
+        .internal_context("fetching project IDs from database")?;
+
+    flagged_projects_among(&project_ids, pool, redis).await
+}
+
+/// Finds in-review or rejected projects (from the given ids) whose most
+/// recent `tech_review` thread message was an `unsafe` verdict. Shared by
+/// the user- and organization-scoped flagged-projects helpers above.
+async fn flagged_projects_among<'a, E>(
+    project_ids: &[DBProjectId],
+    pool: E,
+    redis: &RedisPool,
+) -> Result<Vec<FlaggedProject>, ApiError>
+where
+    E: crate::database::Executor<'a, Database = sqlx::Postgres>
+        + crate::database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    if project_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Only in-review or rejected projects are relevant, so narrow down
+    // before pulling any thread data.
+    let candidate_projects = DBProject::get_many_ids(project_ids, pool, redis)
+        .await
+        .internal_context("fetching projects from database")?
+        .into_iter()
+        .filter(|project| {
+            project.inner.in_review
+                || project.inner.review_outcome == ReviewOutcome::Rejected
+        })
+        .collect::<Vec<_>>();
+
+    if candidate_projects.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let thread_ids = candidate_projects
+        .iter()
+        .map(|project| project.thread_id)
+        .collect::<Vec<_>>();
+
+    let threads = DBThread::get_many(&thread_ids, pool)
+        .await
+        .internal_context("fetching threads from database")?
+        .into_iter()
+        .map(|thread| (thread.id, thread))
+        .collect::<HashMap<_, _>>();
+
+    Ok(candidate_projects
+        .into_iter()
+        .filter_map(|project| {
+            let thread = threads.get(&project.thread_id)?;
+
+            // `DBThread::get_many` returns messages sorted oldest-first, so
+            // walking backwards finds the most recent `tech_review` entry
+            // regardless of what (if anything) was posted after it.
+            let last_review = thread.messages.iter().rev().find(|message| {
+                matches!(message.body, MessageBody::TechReview { .. })
+            })?;
+
+            let verdict = match &last_review.body {
+                MessageBody::TechReview { verdict, .. } => *verdict,
+                _ => return None,
+            };
+
+            if verdict != DelphiVerdict::Unsafe {
+                return None;
+            }
+
+            Some(FlaggedProject {
+                project_id: project.inner.id.into(),
+                thread_id: project.thread_id.into(),
+                visibility: project.inner.visibility,
+                in_review: project.inner.in_review,
+                review_outcome: project.inner.review_outcome,
+                effective_visibility: project.inner.effective_visibility(),
+                message_id: last_review.id.into(),
+                reviewed: last_review.created,
+            })
+        })
+        .collect())
 }

@@ -453,6 +453,12 @@ impl CasStore {
             // length-based check below.
         }
 
+        #[cfg(not(unix))]
+        if !verify && same_file::is_same_file(&source, target).unwrap_or(false)
+        {
+            return Ok(true);
+        }
+
         if verify {
             return Ok(&hash_file(target).await? == hash);
         }
@@ -504,7 +510,7 @@ impl CasStore {
         // staged file behind in the instance directory.
         let _staged_guard = TmpGuard::new(staged.clone());
 
-        let method = match std::fs::hard_link(&source, &staged) {
+        let method = match fs::hard_link(&source, &staged).await {
             Ok(()) => MaterializeMethod::HardLink,
             Err(error) => {
                 if is_cross_device(&error) {
@@ -535,9 +541,25 @@ impl CasStore {
             }
         };
 
-        fs::rename(&staged, target).await.map_err(|error| {
-            fs_error("Failed to replace target file", target, error)
-        })?;
+        if let Err(error) = fs::rename(&staged, target).await {
+            if error.kind() == std::io::ErrorKind::PermissionDenied
+                && let Ok(meta) = fs::metadata(target).await
+                && meta.permissions().readonly()
+            {
+                let mut perms = meta.permissions();
+                perms.set_readonly(false);
+                let _ = fs::set_permissions(target, perms).await;
+                fs::rename(&staged, target).await.map_err(|err| {
+                    fs_error("Failed to replace target file", target, err)
+                })?;
+            } else {
+                return Err(fs_error(
+                    "Failed to replace target file",
+                    target,
+                    error,
+                ));
+            }
+        }
 
         Ok(method)
     }

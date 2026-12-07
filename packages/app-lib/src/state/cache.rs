@@ -1,5 +1,9 @@
-use crate::state::ProjectType;
-use crate::util::fetch::{FetchSemaphore, fetch_json, sha1_async};
+use crate::ErrorKind;
+use crate::state::{
+    EmbeddedContentMetadata, ModLoader, ProjectType, SharedInstanceRole,
+};
+use crate::util::fetch::{FetchSemaphore, fetch_json};
+use anyhow::{Context, bail};
 use chrono::{DateTime, Utc};
 use dashmap::DashSet;
 use reqwest::Method;
@@ -15,81 +19,15 @@ use std::path::{Path, PathBuf};
 // 1 day
 const DEFAULT_ID: &str = "0";
 
-/// The manifest format version the launcher-meta server exposes for a loader.
-///
-/// Most loaders are published under `v0`, but the server serves Quilt's
-/// manifest under `v1`. Requesting the wrong version returns 404 and leaves the
-/// loader version picker empty.
-fn loader_format_version(loader: &str) -> usize {
-    match loader {
-        "quilt" => daedalus::modded::CURRENT_QUILT_FORMAT_VERSION,
-        "neo" => daedalus::modded::CURRENT_NEOFORGE_FORMAT_VERSION,
-        "forge" => daedalus::modded::CURRENT_FORGE_FORMAT_VERSION,
-        "fabric" => daedalus::modded::CURRENT_FABRIC_FORMAT_VERSION,
-        _ => 0,
-    }
-}
+const EXPIRED_CACHE_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QuiltManifestV1 {
-    game_versions: Vec<QuiltGameVersionV1>,
-    version_groups: Vec<QuiltVersionGroupV1>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QuiltGameVersionV1 {
-    id: String,
-    stable: bool,
-    version_group: String,
-}
-
-#[derive(Deserialize)]
-struct QuiltVersionGroupV1 {
-    id: String,
-    loaders: Vec<daedalus::modded::LoaderVersion>,
-}
-
-/// Quilt's v1 manifest keeps loader versions in top-level `versionGroups`,
-/// referenced by each game version's `versionGroup`, instead of inline
-/// `loaders`. Normalize it to the shape daedalus and the UI expect.
-fn normalize_loader_manifest(
-    loader: &str,
-    raw: serde_json::Value,
-) -> crate::Result<daedalus::modded::Manifest> {
-    if loader == "quilt"
-        && let Ok(v1) = serde_json::from_value::<QuiltManifestV1>(raw.clone())
-    {
-        let mut groups = HashMap::new();
-        for group in v1.version_groups {
-            groups.insert(group.id, group.loaders);
-        }
-
-        let game_versions = v1
-            .game_versions
-            .into_iter()
-            .map(|game| daedalus::modded::Version {
-                id: game.id,
-                stable: game.stable,
-                loaders: groups
-                    .get(&game.version_group)
-                    .cloned()
-                    .unwrap_or_default(),
-            })
-            .collect();
-
-        return Ok(daedalus::modded::Manifest { game_versions });
-    }
-
-    Ok(serde_json::from_value::<daedalus::modded::Manifest>(raw)?)
-}
-
-#[derive(Serialize, Deserialize, Copy, Clone, Debug)]
+#[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheValueType {
     Project,
+    ProjectV3,
     Version,
+    VersionV3,
     User,
     Team,
     Organization,
@@ -104,13 +42,22 @@ pub enum CacheValueType {
     FileHash,
     FileUpdate,
     SearchResults,
+    SearchResultsV3,
+    ModpackFiles,
+    EmbeddedContentMetadata,
+    /// Cached list of versions for a project (without changelogs for fast loading)
+    ProjectVersions,
+    /// Shared instances the user can access, for showing uninstalled ones in the library
+    SharedInstanceLibrary,
 }
 
 impl CacheValueType {
     pub fn as_str(&self) -> &'static str {
         match self {
             CacheValueType::Project => "project",
+            CacheValueType::ProjectV3 => "project_v3",
             CacheValueType::Version => "version",
+            CacheValueType::VersionV3 => "version_v3",
             CacheValueType::User => "user",
             CacheValueType::Team => "team",
             CacheValueType::Organization => "organization",
@@ -125,13 +72,22 @@ impl CacheValueType {
             CacheValueType::FileHash => "file_hash",
             CacheValueType::FileUpdate => "file_update",
             CacheValueType::SearchResults => "search_results",
+            CacheValueType::SearchResultsV3 => "search_results_v3",
+            CacheValueType::ModpackFiles => "modpack_files",
+            CacheValueType::EmbeddedContentMetadata => {
+                "embedded_content_metadata"
+            }
+            CacheValueType::ProjectVersions => "project_versions",
+            CacheValueType::SharedInstanceLibrary => "shared_instance_library",
         }
     }
 
     pub fn from_string(val: &str) -> CacheValueType {
         match val {
             "project" => CacheValueType::Project,
+            "project_v3" => CacheValueType::ProjectV3,
             "version" => CacheValueType::Version,
+            "version_v3" => CacheValueType::VersionV3,
             "user" => CacheValueType::User,
             "team" => CacheValueType::Team,
             "organization" => CacheValueType::Organization,
@@ -146,6 +102,13 @@ impl CacheValueType {
             "file_hash" => CacheValueType::FileHash,
             "file_update" => CacheValueType::FileUpdate,
             "search_results" => CacheValueType::SearchResults,
+            "search_results_v3" => CacheValueType::SearchResultsV3,
+            "modpack_files" => CacheValueType::ModpackFiles,
+            "embedded_content_metadata" => {
+                CacheValueType::EmbeddedContentMetadata
+            }
+            "project_versions" => CacheValueType::ProjectVersions,
+            "shared_instance_library" => CacheValueType::SharedInstanceLibrary,
             _ => CacheValueType::Project,
         }
     }
@@ -155,7 +118,17 @@ impl CacheValueType {
         match self {
             CacheValueType::File => 30 * 24 * 60 * 60, // 30 days
             CacheValueType::FileHash => 30 * 24 * 60 * 60, // 30 days
-            _ => 30 * 60,                              // 30 minutes
+            // ModpackFiles never expire - version_id is immutable so hashes never change
+            // TODO: There has to be a way to exclude this from the "Purge cache" stuff?
+            CacheValueType::ModpackFiles
+            | CacheValueType::EmbeddedContentMetadata
+            | CacheValueType::SharedInstanceLibrary => {
+                100 * 365 * 24 * 60 * 60 // 100 years (effectively never)
+            }
+            CacheValueType::SearchResults | CacheValueType::SearchResultsV3 => {
+                10 * 60 // 10 minutes
+            }
+            _ => 30 * 60, // 30 minutes
         }
     }
 
@@ -172,6 +145,7 @@ impl CacheValueType {
     pub fn case_sensitive_alias(&self) -> Option<bool> {
         match self {
             CacheValueType::Project
+            | CacheValueType::ProjectV3
             | CacheValueType::User
             | CacheValueType::Organization => Some(false),
 
@@ -184,43 +158,103 @@ impl CacheValueType {
             | CacheValueType::GameVersions
             | CacheValueType::DonationPlatforms
             | CacheValueType::Version
+            | CacheValueType::VersionV3
             | CacheValueType::Team
             | CacheValueType::File
             | CacheValueType::LoaderManifest
             | CacheValueType::FileUpdate
-            | CacheValueType::SearchResults => None,
+            | CacheValueType::SearchResults
+            | CacheValueType::SearchResultsV3
+            | CacheValueType::ModpackFiles
+            | CacheValueType::EmbeddedContentMetadata
+            | CacheValueType::ProjectVersions
+            | CacheValueType::SharedInstanceLibrary => None,
         }
     }
 }
 
+/// Cached modpack file hashes for filtering content
 #[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(untagged)]
+pub struct CachedModpackFiles {
+    pub version_id: String,
+    pub file_hashes: Vec<String>,
+    #[serde(default)]
+    pub project_ids: Vec<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+/// Cached list of versions for a project (without changelogs for fast loading)
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CachedProjectVersions {
+    pub project_id: String,
+    pub versions: Vec<Version>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CachedSharedInstanceLibrary {
+    pub user_id: String,
+    pub instances: Vec<CachedSharedInstanceSummary>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CachedSharedInstanceSummary {
+    pub shared_instance_id: String,
+    pub role: SharedInstanceRole,
+    pub manager_id: Option<String>,
+    pub name: String,
+    pub icon_url: Option<String>,
+    pub game_version: String,
+    pub loader: ModLoader,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CachedEmbeddedContentMetadata {
+    pub cache_key: String,
+    pub hash: String,
+    pub metadata: Option<EmbeddedContentMetadata>,
+}
+
+// De/serialization strategy:
+// - on serialize:
+//   - in the `cache` table, save the `data_type` (variant of this value) alongside
+//     the data
+//   - data column contains the serialized form of the INNER value (i.e. for a
+//     `CacheValue::Project`, we serialize it as a `Project,` NOT as a `CacheValue`)
+//   - this way, we do not tag the data using serde in any way
+// - on deserialize:
+//   - use the `data_type` to figure out what type of value to deser as
+//   - then wrap that in a `CacheValue`
+//
+// do NOT use `#[serde(untagged)]` here, since then a value of one variant can be
+// deser'd as a value of another variant, if it comes before it in the enum
+// definition list.
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum CacheValue {
     Project(Project),
-
     Version(Version),
-
+    VersionV3(VersionV3),
     User(User),
-
     Team(Vec<TeamMember>),
-
     Organization(Organization),
-
     File(CachedFile),
-
     LoaderManifest(CachedLoaderManifest),
-    MinecraftManifest(daedalus::minecraft::VersionManifest),
-
+    MinecraftManifest(minecraft_meta_manifest::minecraft::Catalog),
     Categories(Vec<Category>),
     ReportTypes(Vec<String>),
     Loaders(Vec<Loader>),
     GameVersions(Vec<GameVersion>),
     DonationPlatforms(Vec<DonationPlatform>),
-
     FileHash(CachedFileHash),
     FileUpdate(CachedFileUpdate),
     SearchResults(SearchResults),
+    SearchResultsV3(SearchResultsV3),
+    ModpackFiles(CachedModpackFiles),
+    EmbeddedContentMetadata(CachedEmbeddedContentMetadata),
+    ProjectVersions(CachedProjectVersions),
+    ProjectV3(ProjectV3),
+    SharedInstanceLibrary(CachedSharedInstanceLibrary),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -263,25 +297,196 @@ pub struct SearchEntry {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SearchResultsV3 {
+    pub search: String,
+    pub result: SearchResultV3,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SearchResultV3 {
+    pub hits: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default, alias = "limit")]
+    pub hits_per_page: u32,
+    #[serde(default)]
+    pub total_hits: u32,
+}
+
+#[derive(Serialize, Clone, Debug)]
 pub struct CachedFileUpdate {
     pub hash: String,
     pub game_version: String,
     pub loaders: Vec<String>,
+    pub channel_policy: String,
     pub update_version_id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseChannel {
+    Release,
+    Beta,
+    Alpha,
+}
+
+impl ReleaseChannel {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Beta => "beta",
+            Self::Alpha => "alpha",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "alpha" => Self::Alpha,
+            "all" => Self::Alpha,
+            "beta" => Self::Beta,
+            _ => Self::Release,
+        }
+    }
+
+    pub fn from_version_type(version_type: &str) -> Self {
+        match version_type {
+            "alpha" => Self::Alpha,
+            "beta" => Self::Beta,
+            _ => Self::Release,
+        }
+    }
+
+    pub fn least_stable(self, other: Self) -> Self {
+        if self.instability_rank() >= other.instability_rank() {
+            self
+        } else {
+            other
+        }
+    }
+
+    fn instability_rank(self) -> u8 {
+        match self {
+            Self::Release => 0,
+            Self::Beta => 1,
+            Self::Alpha => 2,
+        }
+    }
+
+    pub fn version_type_fallbacks(self) -> Vec<Vec<&'static str>> {
+        match self {
+            Self::Release => {
+                vec![vec!["release"], vec!["beta"], vec!["alpha"]]
+            }
+            Self::Beta => {
+                vec![vec!["release", "beta"], vec!["alpha"]]
+            }
+            Self::Alpha => vec![vec!["release", "beta", "alpha"]],
+        }
+    }
+}
+
+fn default_file_update_channel_policy() -> String {
+    ReleaseChannel::Alpha.key().to_string()
+}
+
+/// Migrates old cache entries that stored `"loader": "forge"` (singular string)
+/// to the current `"loaders": ["forge"]` (array) format.
+/// SEE: https://github.com/modrinth/code/issues/5562
+impl<'de> serde::Deserialize<'de> for CachedFileUpdate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct Helper {
+            hash: String,
+            game_version: String,
+            #[serde(default)]
+            loaders: Option<Vec<String>>,
+            #[serde(default)]
+            loader: Option<String>,
+            #[serde(default = "default_file_update_channel_policy")]
+            channel_policy: String,
+            update_version_id: String,
+        }
+
+        let helper = Helper::deserialize(deserializer)?;
+        let loaders = helper.loaders.unwrap_or_else(|| {
+            helper.loader.map(|l| vec![l]).unwrap_or_default()
+        });
+
+        Ok(CachedFileUpdate {
+            hash: helper.hash,
+            game_version: helper.game_version,
+            loaders,
+            channel_policy: helper.channel_policy,
+            update_version_id: helper.update_version_id,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct CachedFileHash {
     pub path: String,
     pub size: u64,
+    #[serde(default)]
+    pub modified_at_ns: u64,
     pub hash: String,
     pub project_type: Option<ProjectType>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub version_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct KnownModrinthFile<'a> {
+    pub project_id: &'a str,
+    pub version_id: &'a str,
+}
+
+/// Returns the file's modification time as signed nanoseconds since the Unix
+/// epoch, reinterpreted as `u64` so pre-1970 timestamps stay distinct from one
+/// another and cast back to the correct negative `i64`.
+pub(crate) fn file_modified_at_ns(
+    metadata: &std::fs::Metadata,
+) -> std::io::Result<u64> {
+    let signed_ns = match metadata
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+    {
+        Ok(since_epoch) => {
+            i64::try_from(since_epoch.as_nanos()).unwrap_or(i64::MAX)
+        }
+        Err(before_epoch) => i64::try_from(before_epoch.duration().as_nanos())
+            .map(|ns| -ns)
+            .unwrap_or(i64::MIN),
+    };
+
+    Ok(signed_ns as u64)
+}
+
+pub(crate) fn file_hash_cache_key(
+    size: u64,
+    modified_at_ns: u64,
+    path: &str,
+) -> String {
+    format!("v2-{size}-{modified_at_ns}-{path}")
+}
+
+fn file_hash_path_from_cache_key(key: &str) -> Option<&str> {
+    let mut parts = key.splitn(4, '-');
+    (parts.next()? == "v2").then_some(())?;
+    parts.next()?.parse::<u64>().ok()?;
+    parts.next()?.parse::<u64>().ok()?;
+    let path = parts.next()?;
+    (!path.is_empty()).then_some(path)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct CachedLoaderManifest {
     pub loader: String,
-    pub manifest: daedalus::modded::Manifest,
+    pub manifest: minecraft_meta_manifest::fabriclike::Manifest,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -324,6 +529,8 @@ pub struct Project {
     pub versions: Vec<String>,
 
     pub icon_url: Option<String>,
+    #[serde(default)]
+    pub raw_icon_url: Option<String>,
 
     pub issues_url: Option<String>,
     pub source_url: Option<String>,
@@ -332,6 +539,15 @@ pub struct Project {
     pub donation_urls: Option<Vec<DonationLink>>,
     pub gallery: Vec<GalleryItem>,
     pub color: Option<u32>,
+}
+
+/// Uses serde_json::Value for flexibility since the v3. properly typed in frontend
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ProjectV3 {
+    pub id: String,
+    pub slug: Option<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Value,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -378,7 +594,8 @@ pub struct Version {
 
     pub name: String,
     pub version_number: String,
-    pub changelog: String,
+    #[serde(default)]
+    pub changelog: Option<String>,
     pub changelog_url: Option<String>,
 
     pub date_published: DateTime<Utc>,
@@ -389,6 +606,30 @@ pub struct Version {
     pub dependencies: Vec<Dependency>,
     pub game_versions: Vec<String>,
     pub loaders: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct VersionV3 {
+    pub id: String,
+    pub files: Vec<VersionFile>,
+    #[serde(default)]
+    pub environment: Option<VersionEnvironment>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionEnvironment {
+    ClientAndServer,
+    ClientOnly,
+    ClientOnlyServerOptional,
+    SingleplayerOnly,
+    ServerOnly,
+    ServerOnlyClientOptional,
+    DedicatedServerOnly,
+    ClientOrServer,
+    ClientOrServerPrefersBoth,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -507,7 +748,9 @@ impl CacheValue {
     pub fn get_type(&self) -> CacheValueType {
         match self {
             CacheValue::Project(_) => CacheValueType::Project,
+            CacheValue::ProjectV3(_) => CacheValueType::ProjectV3,
             CacheValue::Version(_) => CacheValueType::Version,
+            CacheValue::VersionV3(_) => CacheValueType::VersionV3,
             CacheValue::User(_) => CacheValueType::User,
             CacheValue::Team { .. } => CacheValueType::Team,
             CacheValue::Organization(_) => CacheValueType::Organization,
@@ -526,13 +769,24 @@ impl CacheValue {
             CacheValue::FileHash(_) => CacheValueType::FileHash,
             CacheValue::FileUpdate(_) => CacheValueType::FileUpdate,
             CacheValue::SearchResults(_) => CacheValueType::SearchResults,
+            CacheValue::SearchResultsV3(_) => CacheValueType::SearchResultsV3,
+            CacheValue::ModpackFiles(_) => CacheValueType::ModpackFiles,
+            CacheValue::EmbeddedContentMetadata(_) => {
+                CacheValueType::EmbeddedContentMetadata
+            }
+            CacheValue::ProjectVersions(_) => CacheValueType::ProjectVersions,
+            CacheValue::SharedInstanceLibrary(_) => {
+                CacheValueType::SharedInstanceLibrary
+            }
         }
     }
 
     fn get_key(&self) -> String {
         match self {
             CacheValue::Project(project) => project.id.clone(),
+            CacheValue::ProjectV3(project) => project.id.clone(),
             CacheValue::Version(version) => version.id.clone(),
+            CacheValue::VersionV3(version) => version.id.clone(),
             CacheValue::User(user) => user.id.clone(),
             CacheValue::Team(members) => members
                 .iter()
@@ -550,28 +804,37 @@ impl CacheValue {
             | CacheValue::GameVersions(_)
             | CacheValue::DonationPlatforms(_) => DEFAULT_ID.to_string(),
 
-            CacheValue::FileHash(hash) => {
-                format!(
-                    "{}-{}",
-                    hash.size,
-                    hash.path.trim_end_matches(".disabled")
-                )
-            }
+            CacheValue::FileHash(hash) => file_hash_cache_key(
+                hash.size,
+                hash.modified_at_ns,
+                hash.path.trim_end_matches(".disabled"),
+            ),
             CacheValue::FileUpdate(hash) => {
                 format!(
-                    "{}-{}-{}",
+                    "{}-{}-{}-{}",
                     hash.hash,
                     hash.loaders.join("+"),
+                    hash.channel_policy,
                     hash.game_version
                 )
             }
             CacheValue::SearchResults(search) => search.search.clone(),
+            CacheValue::SearchResultsV3(search) => search.search.clone(),
+            CacheValue::ModpackFiles(files) => files.version_id.clone(),
+            CacheValue::EmbeddedContentMetadata(metadata) => {
+                metadata.cache_key.clone()
+            }
+            CacheValue::ProjectVersions(pv) => pv.project_id.clone(),
+            CacheValue::SharedInstanceLibrary(library) => {
+                library.user_id.clone()
+            }
         }
     }
 
     fn get_alias(&self) -> Option<String> {
         match self {
             CacheValue::Project(project) => project.slug.clone(),
+            CacheValue::ProjectV3(project) => project.slug.clone(),
             CacheValue::User(user) => Some(user.username.clone()),
             CacheValue::Organization(org) => Some(org.slug.clone()),
 
@@ -586,12 +849,63 @@ impl CacheValue {
             | CacheValue::GameVersions(_)
             | CacheValue::DonationPlatforms(_)
             | CacheValue::Version(_)
+            | CacheValue::VersionV3(_)
             | CacheValue::Team { .. }
             | CacheValue::File { .. }
             | CacheValue::LoaderManifest { .. }
             | CacheValue::FileUpdate(_)
-            | CacheValue::SearchResults(_) => None,
+            | CacheValue::SearchResults(_)
+            | CacheValue::SearchResultsV3(_)
+            | CacheValue::ModpackFiles(_)
+            | CacheValue::EmbeddedContentMetadata(_)
+            | CacheValue::ProjectVersions(_)
+            | CacheValue::SharedInstanceLibrary(_) => None,
         }
+    }
+
+    fn to_json_value(&self) -> crate::Result<serde_json::Value> {
+        let value = match self {
+            CacheValue::Project(project) => serde_json::to_value(project),
+            CacheValue::ProjectV3(project) => serde_json::to_value(project),
+            CacheValue::Version(version) => serde_json::to_value(version),
+            CacheValue::VersionV3(version) => serde_json::to_value(version),
+            CacheValue::User(user) => serde_json::to_value(user),
+            CacheValue::Team(members) => serde_json::to_value(members),
+            CacheValue::Organization(org) => serde_json::to_value(org),
+            CacheValue::File(file) => serde_json::to_value(file),
+            CacheValue::LoaderManifest(loader) => serde_json::to_value(loader),
+            CacheValue::MinecraftManifest(manifest) => {
+                serde_json::to_value(manifest)
+            }
+            CacheValue::Categories(categories) => {
+                serde_json::to_value(categories)
+            }
+            CacheValue::ReportTypes(report_types) => {
+                serde_json::to_value(report_types)
+            }
+            CacheValue::Loaders(loaders) => serde_json::to_value(loaders),
+            CacheValue::GameVersions(versions) => {
+                serde_json::to_value(versions)
+            }
+            CacheValue::DonationPlatforms(platforms) => {
+                serde_json::to_value(platforms)
+            }
+            CacheValue::FileHash(hash) => serde_json::to_value(hash),
+            CacheValue::FileUpdate(update) => serde_json::to_value(update),
+            CacheValue::SearchResults(search) => serde_json::to_value(search),
+            CacheValue::SearchResultsV3(search) => serde_json::to_value(search),
+            CacheValue::ModpackFiles(files) => serde_json::to_value(files),
+            CacheValue::EmbeddedContentMetadata(metadata) => {
+                serde_json::to_value(metadata)
+            }
+            CacheValue::ProjectVersions(pv) => serde_json::to_value(pv),
+            CacheValue::SharedInstanceLibrary(library) => {
+                serde_json::to_value(library)
+            }
+        }
+        .context("failed to serialize cache value")?;
+
+        Ok(value)
     }
 }
 
@@ -655,6 +969,22 @@ macro_rules! impl_cache_methods {
                             None
                         }).collect())
                     }
+
+                    #[tracing::instrument(skip(pool))]
+                    pub async fn [<get_cached_ $variant:snake _many>](
+                        ids: &[&str],
+                        pool: &SqlitePool,
+                    ) -> crate::Result<Vec<$type>>
+                    {
+                        let entry =
+                            CachedEntry::get_cached_many(CacheValueType::$variant, ids, pool).await?;
+
+                        Ok(entry.into_iter().filter_map(|x| if let Some(CacheValue::$variant(value)) = x.data {
+                            Some(value)
+                        } else {
+                            None
+                        }).collect())
+                    }
                 }
             )*
         }
@@ -690,7 +1020,9 @@ macro_rules! impl_cache_method_singular {
 
 impl_cache_methods!(
     (Project, Project),
+    (ProjectV3, ProjectV3),
     (Version, Version),
+    (VersionV3, VersionV3),
     (User, User),
     (Team, Vec<TeamMember>),
     (Organization, Organization),
@@ -698,11 +1030,16 @@ impl_cache_methods!(
     (LoaderManifest, CachedLoaderManifest),
     (FileHash, CachedFileHash),
     (FileUpdate, CachedFileUpdate),
-    (SearchResults, SearchResults)
+    (EmbeddedContentMetadata, CachedEmbeddedContentMetadata),
+    (SearchResults, SearchResults),
+    (SearchResultsV3, SearchResultsV3)
 );
 
 impl_cache_method_singular!(
-    (MinecraftManifest, daedalus::minecraft::VersionManifest),
+    (
+        MinecraftManifest,
+        minecraft_meta_manifest::minecraft::Catalog
+    ),
     (Categories, Vec<Category>),
     (ReportTypes, Vec<String>),
     (Loaders, Vec<Loader>),
@@ -739,6 +1076,32 @@ impl CachedEntry {
         pool: &SqlitePool,
         fetch_semaphore: &FetchSemaphore,
     ) -> crate::Result<Vec<Self>> {
+        Self::get_many_inner(
+            type_,
+            keys,
+            cache_behaviour,
+            pool,
+            Some(fetch_semaphore),
+        )
+        .await
+    }
+
+    #[tracing::instrument(skip(pool))]
+    pub async fn get_cached_many(
+        type_: CacheValueType,
+        keys: &[&str],
+        pool: &SqlitePool,
+    ) -> crate::Result<Vec<Self>> {
+        Self::get_many_inner(type_, keys, None, pool, None).await
+    }
+
+    async fn get_many_inner(
+        type_: CacheValueType,
+        keys: &[&str],
+        cache_behaviour: Option<CacheBehaviour>,
+        pool: &SqlitePool,
+        fetch_semaphore: Option<&FetchSemaphore>,
+    ) -> crate::Result<Vec<Self>> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -770,10 +1133,12 @@ impl CachedEntry {
                 r#"
                 SELECT id, data_type, json(data) as "data?: serde_json::Value", alias, expires
                 FROM cache
-                WHERE data_type = $1 AND (
-                    id IN (SELECT value FROM json_each($2))
-                    OR
-                    alias IN (SELECT value FROM json_each($3))
+                WHERE rowid IN (
+                    SELECT rowid FROM cache
+                    WHERE data_type = $1 AND id IN (SELECT value FROM json_each($2))
+                    UNION
+                    SELECT rowid FROM cache
+                    WHERE data_type = $1 AND alias IN (SELECT value FROM json_each($3))
                 )
                 "#,
                 type_str,
@@ -783,18 +1148,15 @@ impl CachedEntry {
             .fetch_all(pool)
             .await?;
 
+            let now = Utc::now().timestamp();
             for row in query {
-                let row_exists = row.data.is_some();
-                let parsed_data = row
-                    .data
-                    .and_then(|x| serde_json::from_value::<CacheValue>(x).ok());
+                let parsed_data = if let Some(data) = row.data {
+                    Some(Self::deserialize_cache_value(type_, data, &row.id)?)
+                } else {
+                    None
+                };
 
-                // If data is corrupted/failed to parse ignore it
-                if row_exists && parsed_data.is_none() {
-                    continue;
-                }
-
-                if row.expires <= Utc::now().timestamp() {
+                if row.expires <= now {
                     if cache_behaviour == CacheBehaviour::MustRevalidate {
                         continue;
                     } else {
@@ -802,18 +1164,31 @@ impl CachedEntry {
                     }
                 }
 
-                remaining_keys.retain(|x| {
-                    x != &&*row.id
-                        && !row.alias.as_ref().is_some_and(|y| {
+                let row_id = row.id.clone();
+                let row_alias = row.alias.clone();
+                let remove_matching_key = |x: &&str| {
+                    x != &&*row_id
+                        && !row_alias.as_ref().is_some_and(|y| {
                             if type_.case_sensitive_alias().unwrap_or(true) {
                                 x == y
                             } else {
                                 y.to_lowercase() == x.to_lowercase()
                             }
                         })
-                });
+                };
 
                 if let Some(data) = parsed_data {
+                    if data.get_type() != type_ {
+                        bail!(
+                            "cache type mismatch for id {} (expected {:?}, got {:?})",
+                            row.id,
+                            type_,
+                            data.get_type()
+                        );
+                    }
+
+                    remaining_keys.retain(remove_matching_key);
+
                     return_vals.push(Self {
                         id: row.id,
                         alias: row.alias,
@@ -821,11 +1196,15 @@ impl CachedEntry {
                         data: Some(data),
                         expires: row.expires,
                     });
+                } else {
+                    remaining_keys.retain(remove_matching_key);
                 }
             }
         }
 
-        if !remaining_keys.is_empty() {
+        if let Some(fetch_semaphore) = fetch_semaphore
+            && !remaining_keys.is_empty()
+        {
             let res = Self::fetch_many(
                 type_,
                 remaining_keys.clone(),
@@ -844,11 +1223,7 @@ impl CachedEntry {
             } else {
                 let values = res?;
 
-                Self::upsert_many(
-                    &values.iter().map(|x| x.0.clone()).collect::<Vec<_>>(),
-                    pool,
-                )
-                .await?;
+                Self::upsert_many(values.iter().map(|x| &x.0), pool).await?;
 
                 if !values.is_empty() {
                     return_vals.append(
@@ -862,7 +1237,8 @@ impl CachedEntry {
             }
         }
 
-        if !expired_keys.is_empty()
+        if fetch_semaphore.is_some()
+            && !expired_keys.is_empty()
             && (cache_behaviour == CacheBehaviour::StaleWhileRevalidate
                 || cache_behaviour
                     == CacheBehaviour::StaleWhileRevalidateSkipOffline)
@@ -903,6 +1279,7 @@ impl CachedEntry {
             method: Method,
             api_url: &str,
             url: &str,
+            uri_path: Option<&'static str>,
             keys: &DashSet<impl Display + Eq + Hash + Serialize>,
             fetch_semaphore: &FetchSemaphore,
             pool: &SqlitePool,
@@ -914,8 +1291,15 @@ impl CachedEntry {
                 .collect::<Vec<_>>()
                 .chunks(MAX_REQUEST_SIZE)
                 .map(|chunk| {
-                    serde_json::to_string(&chunk)
-                        .map(|keys| format!("{api_url}{url}{keys}"))
+                    serde_json::to_string(&chunk).map(|keys| {
+                        format!(
+                            "{api_url}{url}{}",
+                            url::form_urlencoded::byte_serialize(
+                                keys.as_bytes()
+                            )
+                            .collect::<String>()
+                        )
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
 
@@ -925,6 +1309,7 @@ impl CachedEntry {
                     url,
                     None,
                     None,
+                    uri_path,
                     fetch_semaphore,
                     pool,
                 )
@@ -935,11 +1320,12 @@ impl CachedEntry {
         }
 
         macro_rules! fetch_original_values {
-            ($type:ident, $api_url:expr, $url_suffix:expr, $cache_variant:path) => {{
+            ($type:ident, $api_url:expr, $url_suffix:expr, $uri_path:expr, $cache_variant:path) => {{
                 let mut results = fetch_many_batched(
                     Method::GET,
                     $api_url,
                     &format!("{}?ids=", $url_suffix),
+                    $uri_path,
                     &keys,
                     &fetch_semaphore,
                     &pool,
@@ -995,7 +1381,7 @@ impl CachedEntry {
         }
 
         macro_rules! fetch_original_value {
-            ($type:ident, $api_url:expr, $url_suffix:expr, $cache_variant:path) => {{
+            ($type:ident, $api_url:expr, $url_suffix:expr, $uri_path:expr, $cache_variant:path) => {{
                 vec![(
                     $cache_variant(
                         fetch_json(
@@ -1003,6 +1389,7 @@ impl CachedEntry {
                             &*format!("{}{}", $api_url, $url_suffix),
                             None,
                             None,
+                            $uri_path,
                             &fetch_semaphore,
                             pool,
                         )
@@ -1020,7 +1407,17 @@ impl CachedEntry {
                     Project,
                     env!("MODRINTH_API_URL"),
                     "projects",
+                    Some("/v2/projects"),
                     CacheValue::Project
+                )
+            }
+            CacheValueType::ProjectV3 => {
+                fetch_original_values!(
+                    ProjectV3,
+                    env!("MODRINTH_API_URL_V3"),
+                    "projects",
+                    Some("/v3/projects"),
+                    CacheValue::ProjectV3
                 )
             }
             CacheValueType::Version => {
@@ -1028,7 +1425,17 @@ impl CachedEntry {
                     Version,
                     env!("MODRINTH_API_URL"),
                     "versions",
+                    Some("/v2/versions"),
                     CacheValue::Version
+                )
+            }
+            CacheValueType::VersionV3 => {
+                fetch_original_values!(
+                    VersionV3,
+                    env!("MODRINTH_API_URL_V3"),
+                    "versions",
+                    Some("/v3/versions"),
+                    CacheValue::VersionV3
                 )
             }
             CacheValueType::User => {
@@ -1036,6 +1443,7 @@ impl CachedEntry {
                     User,
                     env!("MODRINTH_API_URL"),
                     "users",
+                    Some("/v2/users"),
                     CacheValue::User
                 )
             }
@@ -1044,6 +1452,7 @@ impl CachedEntry {
                     Method::GET,
                     env!("MODRINTH_API_URL_V3"),
                     "teams?ids=",
+                    Some("/v3/teams"),
                     &keys,
                     fetch_semaphore,
                     pool,
@@ -1083,6 +1492,7 @@ impl CachedEntry {
                     Method::GET,
                     env!("MODRINTH_API_URL_V3"),
                     "organizations?ids=",
+                    Some("/v3/organizations"),
                     &keys,
                     fetch_semaphore,
                     pool,
@@ -1142,6 +1552,7 @@ impl CachedEntry {
                         "algorithm": "sha1",
                         "hashes": &keys,
                     })),
+                    Some("/v2/version_files"),
                     fetch_semaphore,
                     pool,
                 )
@@ -1190,51 +1601,51 @@ impl CachedEntry {
                 let fetch_urls = keys
                     .iter()
                     .map(|x| {
-                        let key = x.key().to_string();
-                        let format_version = loader_format_version(&key);
+                        let metadata =
+                            crate::launcher::profile::loader_manifest_metadata_from_cache_key(
+                                &x.key().to_string(),
+                            );
+
                         (
-                            key.clone(),
+                            metadata.cache_key,
+                            metadata.loader,
                             format!(
-                                "{}{}/v{}/manifest.json",
+                                "{}{}",
                                 env!("MODRINTH_LAUNCHER_META_URL"),
-                                key,
-                                format_version
+                                metadata.path,
                             ),
                         )
                     })
                     .collect::<Vec<_>>();
 
-                let manifests = futures::future::try_join_all(
-                    fetch_urls.iter().map(|(loader, url)| async move {
-                        let raw = fetch_json::<serde_json::Value>(
+                futures::future::try_join_all(fetch_urls.iter().map(
+                    |(_, _, url)| {
+                        fetch_json(
                             Method::GET,
                             url,
+                            None,
                             None,
                             None,
                             fetch_semaphore,
                             pool,
                         )
-                        .await?;
+                    },
+                ))
+                .await?
+                .into_iter()
+                .enumerate()
+                .map(|(index, metadata)| {
+                    let mut entry =
+                        CacheValue::LoaderManifest(CachedLoaderManifest {
+                            loader: fetch_urls[index].1.to_string(),
+                            manifest: metadata,
+                        })
+                        .get_entry();
+                    entry.id.clone_from(&fetch_urls[index].0);
 
-                        normalize_loader_manifest(loader, raw)
-                    }),
-                )
-                .await?;
-
-                fetch_urls
-                    .into_iter()
-                    .zip(manifests)
-                    .map(|((loader, _), manifest)| {
-                        (
-                            CacheValue::LoaderManifest(CachedLoaderManifest {
-                                loader,
-                                manifest,
-                            })
-                            .get_entry(),
-                            true,
-                        )
-                    })
-                    .collect()
+                    (entry, true)
+                })
+                .collect()
             }
             CacheValueType::MinecraftManifest => {
                 fetch_original_value!(
@@ -1242,8 +1653,9 @@ impl CachedEntry {
                     env!("MODRINTH_LAUNCHER_META_URL"),
                     format!(
                         "minecraft/v{}/manifest.json",
-                        daedalus::minecraft::CURRENT_FORMAT_VERSION
+                        minecraft_meta_manifest::minecraft::CURRENT_FORMAT_VERSION
                     ),
+                    None,
                     CacheValue::MinecraftManifest
                 )
             }
@@ -1252,6 +1664,7 @@ impl CachedEntry {
                     Categories,
                     env!("MODRINTH_API_URL"),
                     "tag/category",
+                    Some("/v2/tag/category"),
                     CacheValue::Categories
                 )
             }
@@ -1260,6 +1673,7 @@ impl CachedEntry {
                     ReportTypes,
                     env!("MODRINTH_API_URL"),
                     "tag/report_type",
+                    Some("/v2/tag/report_type"),
                     CacheValue::ReportTypes
                 )
             }
@@ -1268,6 +1682,7 @@ impl CachedEntry {
                     Loaders,
                     env!("MODRINTH_API_URL"),
                     "tag/loader",
+                    Some("/v2/tag/loader"),
                     CacheValue::Loaders
                 )
             }
@@ -1276,6 +1691,7 @@ impl CachedEntry {
                     GameVersions,
                     env!("MODRINTH_API_URL"),
                     "tag/game_version",
+                    Some("/v2/tag/game_version"),
                     CacheValue::GameVersions
                 )
             }
@@ -1284,25 +1700,31 @@ impl CachedEntry {
                     DonationPlatforms,
                     env!("MODRINTH_API_URL"),
                     "tag/donation_platform",
+                    Some("/v2/tag/donation_platform"),
                     CacheValue::DonationPlatforms
                 )
             }
             CacheValueType::FileHash => {
                 // TODO: Replace state call here
                 let state = crate::State::get().await?;
-                let profiles_dir = state.directories.profiles_dir();
+                let instances_dir = state.directories.instances_dir();
 
                 async fn hash_file(
-                    profiles_dir: &Path,
+                    instances_dir: &Path,
                     key: String,
                 ) -> crate::Result<(CachedEntry, bool)> {
-                    let path =
-                        key.split_once('-').map(|x| x.1).unwrap_or_default();
+                    let path = file_hash_path_from_cache_key(&key).ok_or(
+                        ErrorKind::InputError(format!(
+                            "invalid file hash cache key {key}"
+                        )),
+                    )?;
 
-                    let full_path = profiles_dir.join(path);
+                    let full_path = instances_dir.join(path);
 
                     let mut file = tokio::fs::File::open(&full_path).await?;
-                    let size = file.metadata().await?.len();
+                    let metadata = file.metadata().await?;
+                    let size = metadata.len();
+                    let modified_at_ns = file_modified_at_ns(&metadata)?;
 
                     let mut hasher = sha1_smol::Sha1::new();
 
@@ -1322,10 +1744,13 @@ impl CachedEntry {
                         CacheValue::FileHash(CachedFileHash {
                             path: path.to_string(),
                             size,
+                            modified_at_ns,
                             hash,
                             project_type: ProjectType::get_from_parent_folder(
                                 &full_path,
                             ),
+                            project_id: None,
+                            version_id: None,
                         })
                         .get_entry(),
                         true,
@@ -1334,7 +1759,7 @@ impl CachedEntry {
 
                 use futures::stream::StreamExt;
                 let results: Vec<_> = futures::stream::iter(keys)
-                    .map(|x| hash_file(&profiles_dir, x.to_string()))
+                    .map(|x| hash_file(&instances_dir, x.to_string()))
                     .buffer_unordered(64) // hash 64 files at once
                     .collect::<Vec<_>>()
                     .await
@@ -1348,20 +1773,46 @@ impl CachedEntry {
                 let mut vals = Vec::new();
 
                 // TODO: switch to update individual once back-end route exists
-                let mut filtered_keys: Vec<((String, String), Vec<String>)> =
-                    Vec::new();
+                let mut filtered_keys: Vec<(
+                    (String, String, String),
+                    Vec<String>,
+                )> = Vec::new();
                 keys.iter().for_each(|x| {
                     let string = x.key().to_string();
-                    let key = string.splitn(3, '-').collect::<Vec<_>>();
+                    let key = string.splitn(4, '-').collect::<Vec<_>>();
 
-                    if key.len() == 3 {
-                        let hash = key[0];
-                        let loaders_key = key[1];
-                        let game_version = key[2];
+                    let parsed_key = if key.len() == 4
+                        && matches!(
+                            key[2],
+                            "release" | "beta" | "alpha" | "all"
+                        ) {
+                        Some((key[0], key[1], key[2], key[3]))
+                    } else {
+                        let key = string.splitn(3, '-').collect::<Vec<_>>();
+                        if key.len() == 3 {
+                            Some((
+                                key[0],
+                                key[1],
+                                ReleaseChannel::Alpha.key(),
+                                key[2],
+                            ))
+                        } else {
+                            None
+                        }
+                    };
 
+                    if let Some((
+                        hash,
+                        loaders_key,
+                        channel_policy_key,
+                        game_version,
+                    )) = parsed_key
+                    {
                         if let Some(values) =
                             filtered_keys.iter_mut().find(|x| {
-                                x.0.0 == loaders_key && x.0.1 == game_version
+                                x.0.0 == loaders_key
+                                    && x.0.1 == channel_policy_key
+                                    && x.0.2 == game_version
                             })
                         {
                             values.1.push(hash.to_string());
@@ -1369,6 +1820,7 @@ impl CachedEntry {
                             filtered_keys.push((
                                 (
                                     loaders_key.to_string(),
+                                    channel_policy_key.to_string(),
                                     game_version.to_string(),
                                 ),
                                 vec![hash.to_string()],
@@ -1384,19 +1836,61 @@ impl CachedEntry {
 
                 let variations =
                     futures::future::try_join_all(filtered_keys.iter().map(
-                        |((loaders_key, game_version), hashes)| {
-                            fetch_json::<HashMap<String, Vec<Version>>>(
-                                Method::POST,
-                                concat!(env!("MODRINTH_API_URL"), "version_files/update_many"),
-                                None,
-                                Some(serde_json::json!({
-                                    "algorithm": "sha1",
-                                    "hashes": hashes,
-                                    "loaders": loaders_key.split('+').collect::<Vec<_>>(),
-                                    "game_versions": [game_version]
-                                })),
-                                fetch_semaphore,
-                                pool,
+                        |((loaders_key, channel_policy_key, game_version), hashes)| async move {
+                            let channel_policy =
+                                ReleaseChannel::from_key(channel_policy_key);
+                            let mut remaining_hashes = hashes.clone();
+                            let mut found_versions = HashMap::new();
+
+                            for version_types in
+                                channel_policy.version_type_fallbacks()
+                            {
+                                if remaining_hashes.is_empty() {
+                                    break;
+                                }
+
+                                let variation = fetch_json::<
+                                    HashMap<String, Vec<Version>>,
+                                >(
+                                    Method::POST,
+                                    concat!(
+                                        env!("MODRINTH_API_URL"),
+                                        "version_files/update_many"
+                                    ),
+                                    None,
+                                    Some(serde_json::json!({
+                                        "algorithm": "sha1",
+                                        "hashes": remaining_hashes.clone(),
+                                        "loaders": loaders_key.split('+').filter(|loader| !loader.is_empty()).collect::<Vec<_>>(),
+                                        "game_versions": if game_version.is_empty() {
+                                            Vec::new()
+                                        } else {
+                                            vec![game_version.as_str()]
+                                        },
+                                        "version_types": version_types
+                                    })),
+                                    Some("/v2/version_files/update_many"),
+                                    fetch_semaphore,
+                                    pool,
+                                )
+                                .await?;
+
+                                for (hash, versions) in variation {
+                                    found_versions.insert(hash, versions);
+                                }
+
+                                remaining_hashes = hashes
+                                    .iter()
+                                    .filter(|hash| {
+                                        !found_versions
+                                            .contains_key(hash.as_str())
+                                    })
+                                    .cloned()
+                                    .collect();
+                            }
+
+                            Ok::<HashMap<String, Vec<Version>>, crate::Error>(
+                                found_versions,
                             )
                         },
                     ))
@@ -1404,31 +1898,64 @@ impl CachedEntry {
 
                 for (index, mut variation) in variations.into_iter().enumerate()
                 {
-                    let ((loaders_key, game_version), hashes) =
-                        &filtered_keys[index];
-
+                    let (
+                        (loaders_key, channel_policy_key, game_version),
+                        hashes,
+                    ) = &filtered_keys[index];
                     for hash in hashes {
                         let versions = variation.remove(hash);
 
                         if let Some(versions) = versions {
+                            let mut emitted_update = false;
+
                             for version in versions {
                                 let version_id = version.id.clone();
+                                let target_hash = version
+                                    .files
+                                    .iter()
+                                    .find(|file| file.primary)
+                                    .or_else(|| version.files.first())
+                                    .and_then(|file| file.hashes.get("sha1"))
+                                    .map(String::as_str);
+
+                                // Some update responses point at a different version ID for the exact installed file.
+                                let same_file =
+                                    target_hash == Some(hash.as_str());
+
                                 vals.push((
                                     CacheValue::Version(version).get_entry(),
                                     false,
                                 ));
 
+                                if same_file {
+                                    continue;
+                                }
+
+                                emitted_update = true;
                                 vals.push((
                                     CacheValue::FileUpdate(CachedFileUpdate {
                                         hash: hash.clone(),
                                         game_version: game_version.clone(),
                                         loaders: loaders_key
                                             .split('+')
+                                            .filter(|loader| !loader.is_empty())
                                             .map(|x| x.to_string())
                                             .collect(),
+                                        channel_policy: channel_policy_key
+                                            .to_string(),
                                         update_version_id: version_id,
                                     })
                                     .get_entry(),
+                                    true,
+                                ));
+                            }
+
+                            if !emitted_update {
+                                vals.push((
+                                    CacheValueType::FileUpdate
+                                        .get_empty_entry(format!(
+                                            "{hash}-{loaders_key}-{channel_policy_key}-{game_version}"
+                                        )),
                                     true,
                                 ));
                             }
@@ -1436,7 +1963,7 @@ impl CachedEntry {
                             vals.push((
                                 CacheValueType::FileUpdate.get_empty_entry(
                                     format!(
-                                        "{hash}-{loaders_key}-{game_version}"
+                                        "{hash}-{loaders_key}-{channel_policy_key}-{game_version}"
                                     ),
                                 ),
                                 true,
@@ -1469,6 +1996,7 @@ impl CachedEntry {
                             url,
                             None,
                             None,
+                            Some("/v2/search"),
                             fetch_semaphore,
                             pool,
                         )
@@ -1489,18 +2017,224 @@ impl CachedEntry {
                 })
                 .collect()
             }
+            CacheValueType::ModpackFiles => {
+                // ModpackFiles are only stored locally during modpack installation,
+                // not fetched from an external API
+                vec![]
+            }
+            CacheValueType::EmbeddedContentMetadata => {
+                // Embedded content metadata is populated from local archives.
+                vec![]
+            }
+            CacheValueType::SharedInstanceLibrary => vec![],
+            CacheValueType::ProjectVersions => {
+                let mut values = vec![];
+
+                for key in keys {
+                    let project_id = key.to_string();
+                    let url = format!(
+                        "{}project/{}/version?include_changelog=false",
+                        env!("MODRINTH_API_URL"),
+                        project_id
+                    );
+
+                    match fetch_json::<Vec<Version>>(
+                        Method::GET,
+                        &url,
+                        None,
+                        None,
+                        Some("/v2/project/:id/version"),
+                        fetch_semaphore,
+                        pool,
+                    )
+                    .await
+                    {
+                        Ok(versions) => {
+                            values.push((
+                                CacheValue::ProjectVersions(
+                                    CachedProjectVersions {
+                                        project_id,
+                                        versions,
+                                    },
+                                )
+                                .get_entry(),
+                                true,
+                            ));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+
+                values
+            }
+            CacheValueType::SearchResultsV3 => {
+                let fetch_urls = keys
+                    .iter()
+                    .map(|x| {
+                        (
+                            x.key().to_string(),
+                            format!(
+                                "{}search{}",
+                                env!("MODRINTH_API_URL_V3"),
+                                x.key()
+                            ),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+
+                futures::future::try_join_all(fetch_urls.iter().map(
+                    |(_, url)| {
+                        fetch_json(
+                            Method::GET,
+                            url,
+                            None,
+                            None,
+                            Some("/v3/search"),
+                            fetch_semaphore,
+                            pool,
+                        )
+                    },
+                ))
+                .await?
+                .into_iter()
+                .enumerate()
+                .map(|(index, result)| {
+                    (
+                        CacheValue::SearchResultsV3(SearchResultsV3 {
+                            search: fetch_urls[index].0.to_string(),
+                            result,
+                        })
+                        .get_entry(),
+                        true,
+                    )
+                })
+                .collect()
+            }
         })
     }
 
-    pub(crate) async fn upsert_many(
-        items: &[Self],
+    fn deserialize_cache_value(
+        type_: CacheValueType,
+        data: serde_json::Value,
+        id: &str,
+    ) -> crate::Result<CacheValue> {
+        fn parse<T: DeserializeOwned>(
+            data: serde_json::Value,
+            id: &str,
+            label: &str,
+        ) -> crate::Result<T> {
+            T::deserialize(&data).with_context(|| {
+                format!(
+                    "failed to deserialize cache {label} for id {id}\n\ndata:\n{}",
+                    serde_json::to_string_pretty(&data).unwrap(),
+                )
+            })
+        }
+
+        let value = match type_ {
+            CacheValueType::Project => {
+                CacheValue::Project(parse(data, id, "project")?)
+            }
+            CacheValueType::ProjectV3 => {
+                CacheValue::ProjectV3(parse(data, id, "project_v3")?)
+            }
+            CacheValueType::Version => {
+                CacheValue::Version(parse(data, id, "version")?)
+            }
+            CacheValueType::VersionV3 => {
+                CacheValue::VersionV3(parse(data, id, "version_v3")?)
+            }
+            CacheValueType::User => CacheValue::User(parse(data, id, "user")?),
+            CacheValueType::Team => CacheValue::Team(parse(data, id, "team")?),
+            CacheValueType::Organization => {
+                CacheValue::Organization(parse(data, id, "organization")?)
+            }
+            CacheValueType::File => CacheValue::File(parse(data, id, "file")?),
+            CacheValueType::LoaderManifest => {
+                CacheValue::LoaderManifest(parse(data, id, "loader_manifest")?)
+            }
+            CacheValueType::MinecraftManifest => CacheValue::MinecraftManifest(
+                parse(data, id, "minecraft_manifest")?,
+            ),
+            CacheValueType::Categories => {
+                CacheValue::Categories(parse(data, id, "categories")?)
+            }
+            CacheValueType::ReportTypes => {
+                CacheValue::ReportTypes(parse(data, id, "report_types")?)
+            }
+            CacheValueType::Loaders => {
+                CacheValue::Loaders(parse(data, id, "loaders")?)
+            }
+            CacheValueType::GameVersions => {
+                CacheValue::GameVersions(parse(data, id, "game_versions")?)
+            }
+            CacheValueType::DonationPlatforms => CacheValue::DonationPlatforms(
+                parse(data, id, "donation_platforms")?,
+            ),
+            CacheValueType::FileHash => {
+                CacheValue::FileHash(parse(data, id, "file_hash")?)
+            }
+            CacheValueType::FileUpdate => {
+                CacheValue::FileUpdate(parse(data, id, "file_update")?)
+            }
+            CacheValueType::SearchResults => {
+                CacheValue::SearchResults(parse(data, id, "search_results")?)
+            }
+            CacheValueType::SearchResultsV3 => CacheValue::SearchResultsV3(
+                parse(data, id, "search_results_v3")?,
+            ),
+            CacheValueType::ModpackFiles => {
+                CacheValue::ModpackFiles(parse(data, id, "modpack_files")?)
+            }
+            CacheValueType::EmbeddedContentMetadata => {
+                CacheValue::EmbeddedContentMetadata(parse(
+                    data,
+                    id,
+                    "embedded_content_metadata",
+                )?)
+            }
+            CacheValueType::ProjectVersions => CacheValue::ProjectVersions(
+                parse(data, id, "project_versions")?,
+            ),
+            CacheValueType::SharedInstanceLibrary => {
+                CacheValue::SharedInstanceLibrary(parse(
+                    data,
+                    id,
+                    "shared_instance_library",
+                )?)
+            }
+        };
+
+        Ok(value)
+    }
+
+    pub(crate) async fn upsert_many<'a>(
+        items: impl IntoIterator<Item = &'a Self>,
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
     ) -> crate::Result<()> {
-        let items = serde_json::to_string(items)?;
+        let items = items
+            .into_iter()
+            .map(|item| {
+                let data = item
+                    .data
+                    .as_ref()
+                    .map(|value| value.to_json_value())
+                    .transpose()?;
+
+                Ok(serde_json::json!({
+                    "id": item.id,
+                    "data_type": item.type_.as_str(),
+                    "alias": item.alias,
+                    "data": data,
+                    "expires": item.expires,
+                }))
+            })
+            .collect::<crate::Result<Vec<_>>>()?;
+        let items = serde_json::to_string(&items)?;
 
         sqlx::query!(
             "
-            INSERT INTO cache (id, data_type, alias, data, expires)
+            INSERT OR REPLACE INTO cache (id, data_type, alias, data, expires)
                 SELECT
                     json_extract(value, '$.id') AS id,
                     json_extract(value, '$.data_type') AS data_type,
@@ -1509,11 +2243,6 @@ impl CachedEntry {
                     json_extract(value, '$.expires') AS expires
                 FROM
                     json_each($1)
-                WHERE TRUE
-            ON CONFLICT (id, data_type) DO UPDATE SET
-                alias = excluded.alias,
-                data = excluded.data,
-                expires = excluded.expires
             ",
             items,
         )
@@ -1541,30 +2270,211 @@ impl CachedEntry {
 
         Ok(())
     }
+
+    /// Deletes per-item API entries that expired more than [`EXPIRED_CACHE_RETENTION_SECS`] ago.
+    ///
+    /// Recently expired entries stay so they can still be served offline or while revalidating.
+    ///
+    /// Only types keyed per item are purged, since they grow without bound as projects are
+    /// browsed. Singleton types (manifests, categories, loaders, game versions, report types,
+    /// donation platforms) hold a fixed handful of rows, so purging them frees nothing and
+    /// drops their offline fallback. `ModpackFiles` and `EmbeddedContentMetadata` are
+    /// effectively permanent by design and are left alone.
+    pub(crate) async fn purge_long_expired(
+        exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+    ) -> crate::Result<u64> {
+        let cache_types = serde_json::to_string(
+            &[
+                CacheValueType::Project,
+                CacheValueType::ProjectV3,
+                CacheValueType::Version,
+                CacheValueType::VersionV3,
+                CacheValueType::User,
+                CacheValueType::Team,
+                CacheValueType::Organization,
+                CacheValueType::File,
+                CacheValueType::FileHash,
+                CacheValueType::FileUpdate,
+                CacheValueType::SearchResults,
+                CacheValueType::SearchResultsV3,
+                CacheValueType::ProjectVersions,
+            ]
+            .map(|cache_type| cache_type.as_str()),
+        )?;
+        let cutoff = Utc::now().timestamp() - EXPIRED_CACHE_RETENTION_SECS;
+
+        let result = sqlx::query!(
+            "
+            DELETE FROM cache
+            WHERE expires < $1
+                AND data_type IN (SELECT value FROM json_each($2))
+            ",
+            cutoff,
+            cache_types,
+        )
+        .execute(exec)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
+
+    /// Store modpack file hashes in cache
+    pub async fn cache_modpack_files(
+        version_id: &str,
+        file_hashes: Vec<String>,
+        project_ids: Vec<String>,
+        paths: Vec<String>,
+        pool: &SqlitePool,
+    ) -> crate::Result<()> {
+        let data = CachedModpackFiles {
+            version_id: version_id.to_string(),
+            file_hashes,
+            project_ids,
+            paths,
+        };
+
+        let entry = CachedEntry {
+            id: version_id.to_string(),
+            alias: None,
+            expires: Utc::now().timestamp()
+                + CacheValueType::ModpackFiles.expiry(),
+            type_: CacheValueType::ModpackFiles,
+            data: Some(CacheValue::ModpackFiles(data)),
+        };
+
+        Self::upsert_many(&[entry], pool).await
+    }
+
+    /// Get modpack file hashes from cache
+    pub async fn get_modpack_files(
+        version_id: &str,
+        pool: &SqlitePool,
+        fetch_semaphore: &FetchSemaphore,
+    ) -> crate::Result<Option<CachedModpackFiles>> {
+        let entry = Self::get(
+            CacheValueType::ModpackFiles,
+            version_id,
+            None,
+            pool,
+            fetch_semaphore,
+        )
+        .await?;
+
+        if let Some(CachedEntry {
+            data: Some(CacheValue::ModpackFiles(files)),
+            ..
+        }) = entry
+        {
+            return Ok(Some(files));
+        }
+
+        Ok(None)
+    }
+
+    pub async fn cache_shared_instance_library(
+        user_id: &str,
+        instances: Vec<CachedSharedInstanceSummary>,
+        pool: &SqlitePool,
+    ) -> crate::Result<()> {
+        let entry = CachedEntry {
+            id: user_id.to_string(),
+            alias: None,
+            expires: Utc::now().timestamp()
+                + CacheValueType::SharedInstanceLibrary.expiry(),
+            type_: CacheValueType::SharedInstanceLibrary,
+            data: Some(CacheValue::SharedInstanceLibrary(
+                CachedSharedInstanceLibrary {
+                    user_id: user_id.to_string(),
+                    instances,
+                },
+            )),
+        };
+
+        Self::upsert_many(&[entry], pool).await
+    }
+
+    pub async fn get_shared_instance_library(
+        user_id: &str,
+        pool: &SqlitePool,
+        fetch_semaphore: &FetchSemaphore,
+    ) -> crate::Result<Vec<CachedSharedInstanceSummary>> {
+        let entry = Self::get(
+            CacheValueType::SharedInstanceLibrary,
+            user_id,
+            None,
+            pool,
+            fetch_semaphore,
+        )
+        .await?;
+
+        if let Some(CachedEntry {
+            data: Some(CacheValue::SharedInstanceLibrary(library)),
+            ..
+        }) = entry
+        {
+            return Ok(library.instances);
+        }
+
+        Ok(Vec::new())
+    }
+
+    /// Get versions for a project (without changelogs for fast loading)
+    #[tracing::instrument(skip(pool, fetch_semaphore))]
+    pub async fn get_project_versions(
+        project_id: &str,
+        cache_behaviour: Option<CacheBehaviour>,
+        pool: &SqlitePool,
+        fetch_semaphore: &FetchSemaphore,
+    ) -> crate::Result<Option<Vec<Version>>> {
+        let entry = Self::get(
+            CacheValueType::ProjectVersions,
+            project_id,
+            cache_behaviour,
+            pool,
+            fetch_semaphore,
+        )
+        .await?;
+
+        if let Some(CachedEntry {
+            data: Some(CacheValue::ProjectVersions(pv)),
+            ..
+        }) = entry
+        {
+            return Ok(Some(pv.versions));
+        }
+
+        Ok(None)
+    }
 }
 
-pub async fn cache_file_hash(
-    bytes: bytes::Bytes,
-    profile_path: &str,
+pub async fn cache_file_hash_metadata(
+    instance_id: &str,
     path: &str,
-    known_hash: Option<&str>,
+    size: u64,
+    modified_at_ns: u64,
+    hash: String,
     project_type: Option<ProjectType>,
+    known_modrinth_file: Option<KnownModrinthFile<'_>>,
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
 ) -> crate::Result<()> {
-    let size = bytes.len();
+    let (project_id, version_id) =
+        known_modrinth_file.map_or((None, None), |metadata| {
+            (
+                Some(metadata.project_id.to_string()),
+                Some(metadata.version_id.to_string()),
+            )
+        });
 
-    let hash = if let Some(known_hash) = known_hash {
-        known_hash.to_string()
-    } else {
-        sha1_async(bytes).await?
-    };
-
+    // Streamed extraction already computed these values, so avoid buffering the file just to cache them.
     CachedEntry::upsert_many(
         &[CacheValue::FileHash(CachedFileHash {
-            path: format!("{profile_path}/{path}"),
-            size: size as u64,
+            path: format!("{instance_id}/{path}"),
+            size,
+            modified_at_ns,
             hash,
             project_type,
+            project_id,
+            version_id,
         })
         .get_entry()],
         exec,
@@ -1572,93 +2482,4 @@ pub async fn cache_file_hash(
     .await?;
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loader_format_versions_match_the_meta_server() {
-        // launcher-meta.modrinth.com publishes Quilt's manifest under v1 and
-        // every other loader under v0.
-        assert_eq!(loader_format_version("quilt"), 1);
-        assert_eq!(loader_format_version("fabric"), 0);
-        assert_eq!(loader_format_version("forge"), 0);
-        assert_eq!(loader_format_version("neo"), 0);
-        assert_eq!(loader_format_version("unknown"), 0);
-    }
-
-    #[test]
-    fn normalizes_quilt_v1_manifests() {
-        let raw = serde_json::json!({
-            "gameVersions": [
-                { "id": "1.20.1", "stable": true, "versionGroup": "v1" },
-                { "id": "1.21.1", "stable": true, "versionGroup": "v2" }
-            ],
-            "versionGroups": [
-                { "id": "v1", "loaders": [
-                    { "id": "0.20.0", "url": "https://example.invalid/v1/0.20.0", "stable": true }
-                ]},
-                { "id": "v2", "loaders": [
-                    { "id": "0.21.0", "url": "https://example.invalid/v2/0.21.0", "stable": false }
-                ]}
-            ]
-        });
-
-        let manifest = normalize_loader_manifest("quilt", raw).unwrap();
-        assert_eq!(manifest.game_versions.len(), 2);
-        assert_eq!(manifest.game_versions[0].id, "1.20.1");
-        assert_eq!(manifest.game_versions[0].loaders[0].id, "0.20.0");
-        assert_eq!(manifest.game_versions[1].loaders[0].id, "0.21.0");
-    }
-
-    #[test]
-    fn leaves_legacy_loader_manifests_unchanged() {
-        let raw = serde_json::json!({
-            "gameVersions": [
-                { "id": "1.20.1", "stable": true, "loaders": [
-                    { "id": "0.15.0", "url": "https://example.invalid/0.15.0", "stable": true }
-                ]}
-            ]
-        });
-
-        let manifest = normalize_loader_manifest("fabric", raw).unwrap();
-        assert_eq!(manifest.game_versions[0].loaders[0].id, "0.15.0");
-    }
-
-    #[tokio::test]
-    #[ignore = "requires network access"]
-    async fn loader_manifests_are_reachable_and_parse() {
-        for loader in ["fabric", "forge", "neo", "quilt"] {
-            let url = format!(
-                "{}{}/v{}/manifest.json",
-                env!("MODRINTH_LAUNCHER_META_URL"),
-                loader,
-                loader_format_version(loader)
-            );
-
-            let response = reqwest::get(&url).await.unwrap();
-            assert!(
-                response.status().is_success(),
-                "{loader} manifest returned {} at {url}",
-                response.status()
-            );
-
-            let raw: serde_json::Value = response.json().await.unwrap();
-            let manifest = normalize_loader_manifest(loader, raw).unwrap();
-
-            assert!(
-                !manifest.game_versions.is_empty(),
-                "{loader} manifest had no game versions"
-            );
-            assert!(
-                manifest
-                    .game_versions
-                    .iter()
-                    .any(|game| !game.loaders.is_empty()),
-                "{loader} manifest had no loader versions"
-            );
-        }
-    }
 }

@@ -14,7 +14,7 @@
 				addNotification({
 					title: 'An error occurred',
 					type: 'error',
-					text: err.message ?? (err.data ? err.data.description : err),
+					text: getApiErrorMessage(err),
 				})
 		"
 		:customer="customer"
@@ -31,31 +31,40 @@
 				anytime.
 			</p>
 			<p class="m-0 text-[2rem] font-bold text-purple">
-				{{ formatPrice(vintl.locale, price.prices.intervals.monthly, price.currency_code) }}/mo
+				{{ formatPrice(price.prices.intervals.monthly, price.currency_code) }}/mo
 			</p>
 			<p class="m-0 mb-4 text-secondary">
 				or save
 				{{ calculateSavings(price.prices.intervals.monthly, price.prices.intervals.yearly) }}% with
 				annual billing!
 			</p>
-			<nuxt-link
-				v-if="auth.user && isPermission(auth.user.badges, 1 << 0)"
+			<ButtonLink
+				v-if="auth.user && hasActiveMidas(auth.user)"
+				type="colored"
+				color="purple"
+				size="xl"
 				to="/settings/billing"
-				class="btn btn-purple btn-large"
 			>
 				<SettingsIcon aria-hidden="true" />
 				Manage subscription
-			</nuxt-link>
-			<button v-else-if="auth.user" class="btn btn-purple btn-large" @click="purchaseModal.show()">
-				Subscribe
-			</button>
-			<nuxt-link
+			</ButtonLink>
+			<Button
+				v-else-if="auth.user"
+				type="colored"
+				color="purple"
+				size="xl"
+				@click="purchaseModal.show()"
+				>Subscribe</Button
+			>
+			<ButtonLink
 				v-else
+				type="colored"
+				color="purple"
+				size="xl"
 				:to="`/auth/sign-in?redirect=${encodeURIComponent('/plus?showModal=true')}`"
-				class="btn btn-purple btn-large"
 			>
 				Subscribe
-			</nuxt-link>
+			</ButtonLink>
 		</div>
 	</div>
 	<div class="perks-hero">
@@ -85,15 +94,23 @@
 	</div>
 </template>
 <script setup>
+import { getApiErrorMessage } from '@modrinth/api-client'
 import { HeartIcon, ModrinthPlusIcon, SettingsIcon, SparklesIcon, StarIcon } from '@modrinth/assets'
-import { injectNotificationManager, PurchaseModal, useVIntl } from '@modrinth/ui'
-import { calculateSavings, formatPrice, getCurrency } from '@modrinth/utils'
+import {
+	Button,
+	ButtonLink,
+	injectNotificationManager,
+	PurchaseModal,
+	useFormatPrice,
+} from '@modrinth/ui'
+import { calculateSavings, getCurrency } from '@modrinth/utils'
 
 import { useBaseFetch } from '@/composables/fetch.js'
-import { isPermission } from '@/utils/permissions.ts'
 import { products } from '~/generated/state.json'
+import { hasActiveMidas } from '~/utils/user-membership.ts'
 
 const { addNotification } = injectNotificationManager()
+const formatPrice = useFormatPrice()
 
 const title = 'Subscribe to Modrinth Plus!'
 const description =
@@ -115,8 +132,6 @@ useHead({
 		},
 	],
 })
-
-const vintl = useVIntl()
 
 const config = useRuntimeConfig()
 

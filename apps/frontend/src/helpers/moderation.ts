@@ -1,13 +1,6 @@
+import type { AbstractModrinthClient, Labrinth, SharedInstances } from '@modrinth/api-client'
 import type { ExtendedReport, OwnershipTarget } from '@modrinth/moderation'
-import type {
-	Organization,
-	Project,
-	Report,
-	TeamMember,
-	Thread,
-	User,
-	Version,
-} from '@modrinth/utils'
+import type { Organization, Project, TeamMember, Thread, User, Version } from '@modrinth/utils'
 
 export const useModerationCache = () => ({
 	threads: useState<Map<string, Thread>>('moderation-report-cache-threads', () => new Map()),
@@ -16,10 +9,17 @@ export const useModerationCache = () => ({
 	versions: useState<Map<string, Version>>('moderation-report-cache-versions', () => new Map()),
 	teams: useState<Map<string, TeamMember[]>>('moderation-report-cache-teams', () => new Map()),
 	orgs: useState<Map<string, Organization>>('moderation-report-cache-orgs', () => new Map()),
+	sharedInstances: useState<Map<string, SharedInstances.Instances.v1.Instance>>(
+		'moderation-report-cache-shared-instances',
+		() => new Map(),
+	),
 })
 
 // TODO: @AlexTMjugador - backend should do all of these functions.
-export async function enrichReportBatch(reports: Report[]): Promise<ExtendedReport[]> {
+export async function enrichReportBatch(
+	reports: Labrinth.Reports.v3.Report[],
+	client: AbstractModrinthClient,
+): Promise<ExtendedReport[]> {
 	if (reports.length === 0) return []
 
 	const cache = useModerationCache()
@@ -40,8 +40,16 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 		.filter((r) => r.item_type === 'project')
 		.map((r) => r.item_id)
 		.filter((id) => !cache.projects.value.has(id))
+	const sharedInstanceIDs = [
+		...new Set(
+			reports
+				.filter((r) => r.item_type === 'shared-instance')
+				.map((r) => r.item_id)
+				.filter((id) => !cache.sharedInstances.value.has(id)),
+		),
+	]
 
-	const [newThreads, newVersions, newUsers] = await Promise.all([
+	const [newThreads, newVersions, newUsers, newSharedInstances] = await Promise.all([
 		threadIDs.length > 0
 			? (fetchSegmented(threadIDs, (ids) => `threads?ids=${asEncodedJsonArray(ids)}`) as Promise<
 					Thread[]
@@ -58,11 +66,22 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 					(ids) => `users?ids=${asEncodedJsonArray(ids)}`,
 				) as Promise<User[]>)
 			: Promise.resolve([]),
+		Promise.allSettled(
+			sharedInstanceIDs.map(async (instanceId) => ({
+				id: instanceId,
+				instance: await client.sharedinstances.instances_v1.get(instanceId),
+			})),
+		),
 	])
 
 	newThreads.forEach((t) => cache.threads.value.set(t.id, t))
 	newVersions.forEach((v) => cache.versions.value.set(v.id, v))
 	newUsers.forEach((u) => cache.users.value.set(u.id, u))
+	newSharedInstances.forEach((result) => {
+		if (result.status === 'fulfilled') {
+			cache.sharedInstances.value.set(result.value.id, result.value.instance)
+		}
+	})
 
 	const allVersions = [...newVersions, ...Array.from(cache.versions.value.values())]
 	const fullProjectIds = new Set([
@@ -130,6 +149,7 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 			const targetUser = cache.users.value.get(report.item_id)
 			if (targetUser) {
 				target = {
+					id: targetUser.id,
 					name: targetUser.username,
 					slug: targetUser.username,
 					avatar_url: targetUser.avatar_url,
@@ -153,6 +173,7 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 
 			if (org) {
 				target = {
+					id: org.id,
 					name: org.name,
 					avatar_url: org.icon_url,
 					type: 'organization',
@@ -160,6 +181,7 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 				}
 			} else if (owner) {
 				target = {
+					id: owner.user.id,
 					name: owner.user.username,
 					avatar_url: owner.user.avatar_url,
 					type: 'user',
@@ -176,61 +198,43 @@ export async function enrichReportBatch(reports: Report[]): Promise<ExtendedRepo
 			user: report.item_type === 'user' ? cache.users.value.get(report.item_id) : undefined,
 			version,
 			target,
+			shared_instance:
+				report.item_type === 'shared-instance'
+					? cache.sharedInstances.value.get(report.item_id)
+					: undefined,
 		}
 	})
 }
 
 // Doesn't need to be in @modrinth/moderation because it is specific to the frontend.
-export interface ModerationProject {
-	project: any
-	owner: TeamMember | null
-	org: Organization | null
+export interface ModerationOwnershipUser {
+	kind: 'user'
+	id: string
+	name: string
+	icon_url: string | null
 }
 
-export async function enrichProjectBatch(projects: any[]): Promise<ModerationProject[]> {
-	const teamIds = [...new Set(projects.map((p) => p.team_id).filter(Boolean))]
-	const orgIds = [...new Set(projects.map((p) => p.organization).filter(Boolean))]
+export interface ModerationOwnershipOrganization {
+	kind: 'organization'
+	id: string
+	name: string
+	icon_url: string | null
+}
 
-	const [teamsData, orgsData]: [TeamMember[][], Organization[]] = await Promise.all([
-		teamIds.length > 0
-			? fetchSegmented(teamIds, (ids) => `teams?ids=${asEncodedJsonArray(ids)}`)
-			: Promise.resolve([]),
-		orgIds.length > 0
-			? fetchSegmented(orgIds, (ids) => `organizations?ids=${asEncodedJsonArray(ids)}`, {
-					apiVersion: 3,
-				})
-			: Promise.resolve([]),
-	])
+export type ModerationOwnership = ModerationOwnershipUser | ModerationOwnershipOrganization
 
-	const cache = useModerationCache()
+export type ProjectWithOwnership = Labrinth.Moderation.Internal.QueueProject
 
-	teamsData.forEach((team) => {
-		if (team.length > 0) cache.teams.value.set(team[0].team_id, team)
-	})
+export interface ModerationProject {
+	project: Omit<ProjectWithOwnership, 'ownership' | 'external_dependencies_count'>
+	ownership: ModerationOwnership | null
+	external_dependencies_count: number
+}
 
-	orgsData.forEach((org: Organization) => {
-		cache.orgs.value.set(org.id, org)
-	})
-
-	return projects.map((project) => {
-		let owner: TeamMember | null = null
-		let org: Organization | null = null
-
-		if (project.team_id) {
-			const teamMembers = cache.teams.value.get(project.team_id)
-			if (teamMembers) {
-				owner = teamMembers.find((member) => member.role === 'Owner') || null
-			}
-		}
-
-		if (project.organization) {
-			org = cache.orgs.value.get(project.organization) || null
-		}
-
-		return {
-			project,
-			owner,
-			org,
-		} as ModerationProject
-	})
+export function toModerationProjects(projects: ProjectWithOwnership[]): ModerationProject[] {
+	return projects.map(({ ownership, external_dependencies_count, ...project }) => ({
+		project,
+		ownership: ownership ?? null,
+		external_dependencies_count: external_dependencies_count,
+	}))
 }

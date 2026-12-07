@@ -4,7 +4,7 @@
 			class="progress-bar__fill"
 			:style="{
 				width: `${progress}%`,
-				'background-color': error ? 'var(--color-red)' : 'var(--color-brand)',
+				background: error ? 'var(--color-red)' : 'var(--loading-bar-gradient, var(--color-brand))',
 			}"
 		></div>
 	</div>
@@ -29,14 +29,15 @@ defineProps({
 <style scoped>
 .progress-bar {
 	width: 100%;
-	height: 0.5rem;
+	height: 0.375rem;
 	background-color: var(--color-button-bg);
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius-max);
 	overflow: hidden;
 }
 
 .progress-bar__fill {
 	height: 100%;
-	transition: width 0.3s;
+	border-radius: var(--radius-max);
+	transition: width 0.3s ease-out;
 }
 </style>

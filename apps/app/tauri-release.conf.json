@@ -1,20 +1,22 @@
 {
-  "bundle": {
-    "createUpdaterArtifacts": true
-  },
-  "build": {
-    "features": ["updater"]
-  },
-  "app": {
-    "security": {
-      "capabilities": ["core", "plugins", "updater"]
-    }
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1NTIzMzkwRTBFQ0M1NzMKUldSenhlemdrRE5TOWNadXFzVEluaFNKZEdZcjBuV2s1Z1Nrc2dMRlo0S1RiYUJzNmIxQ0lTMGEK",
-      "endpoints": ["https://github.com/shuriv/fewrinth/releases/latest/download/updates.json"],
-      "allowPrerelease": true
-    }
-  }
+	"bundle": {
+		"createUpdaterArtifacts": true
+	},
+	"build": {
+		"features": ["updater"]
+	},
+	"app": {
+		"security": {
+			"capabilities": ["core", "plugins", "updater"]
+		}
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1NTIzMzkwRTBFQ0M1NzMKUldSenhlemdrRE5TOWNadXFzVEluaFNKZEdZcjBuV2s1Z1Nrc2dMRlo0S1RiYUJzNmIxQ0lTMGEK",
+			"endpoints": ["https://github.com/shuriv/fewrinth/releases/latest/download/updates.json"],
+			"windows": {
+				"installMode": "quiet"
+			}
+		}
+	}
 }

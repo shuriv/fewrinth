@@ -1,19 +1,70 @@
 <template>
 	<NuxtLayout>
-		<ModrinthLoadingIndicator />
+		<ClientOnly>
+			<LoadingBar />
+		</ClientOnly>
 		<NotificationPanel />
-		<div class="main experimental-styles-within">
+		<AccountSwitchOverlay :show="isSwitchingAccount" />
+		<div class="main">
 			<div v-if="is404" class="error-graphic">
 				<Logo404 />
 			</div>
 			<div class="error-box" :class="{ 'has-bot': !is404 }">
-				<img v-if="!is404" :src="SadRinthbot" alt="Sad Modrinth bot" class="error-box__sad-bot" />
+				<img
+					v-if="is401"
+					:src="AnnoyedRinthbot"
+					alt="Annoyed Modrinth bot"
+					class="error-box__sad-bot"
+				/>
+				<img
+					v-else-if="!is404"
+					:src="SadRinthbot"
+					alt="Sad Modrinth bot"
+					class="error-box__sad-bot"
+				/>
 				<div v-if="!is404" class="error-box__top-glow" />
 				<div class="error-box__body">
 					<h1 class="error-box__title">{{ formatMessage(errorMessages.title) }}</h1>
 					<p v-if="errorMessages.subtitle" class="error-box__subtitle">
 						{{ formatMessage(errorMessages.subtitle) }}
 					</p>
+				</div>
+				<div v-if="is401" class="flex flex-col gap-4">
+					<template v-if="auth.user">
+						<p class="m-0">
+							{{ formatMessage(unauthorizedMessages.signedInAsLabel) }}
+						</p>
+						<div
+							class="flex items-center gap-2 rounded-2xl border border-solid border-surface-4 bg-surface-2 p-4"
+						>
+							<Avatar :src="auth.user.avatar_url" size="32px" circle />
+							<span class="font-medium text-contrast">{{ auth.user.username }}</span>
+							<UserRoleIcon :role="auth.user.role" />
+
+							<Button
+								type="quiet"
+								color="red"
+								native-type="button"
+								class="ml-auto"
+								@click="signOut"
+							>
+								<LogOutIcon />
+								{{ formatMessage(commonMessages.signOutButton) }}
+							</Button>
+						</div>
+						<template v-if="otherAccounts.length">
+							<p class="m-0">
+								{{ formatMessage(unauthorizedMessages.switchAccountLabel) }}
+							</p>
+							<AccountChoiceList :accounts="otherAccounts" @select="onSelectStoredAccount" />
+						</template>
+					</template>
+					<template v-else>
+						<ButtonLink type="colored" color="brand" class="button-like w-fit" :to="signInRoute">
+							<LogInIcon />
+							{{ formatMessage(commonMessages.signInButton) }}
+						</ButtonLink>
+					</template>
 				</div>
 				<div class="error-box__body">
 					<p v-if="errorMessages.list_title" class="error-box__list-title">
@@ -27,8 +78,8 @@
 										<component :is="() => normalizeChildren(children)" />
 									</a>
 								</template>
-								<template #discord-link="{ children }">
-									<a href="https://discord.modrinth.com" target="_blank" rel="noopener">
+								<template #support-link="{ children }">
+									<a href="https://support.modrinth.com" target="_blank" rel="noopener">
 										<component :is="() => normalizeChildren(children)" />
 									</a>
 								</template>
@@ -51,41 +102,41 @@
 </template>
 
 <script setup>
-import { SadRinthbot } from '@modrinth/assets'
+import { AnnoyedRinthbot, LogInIcon, LogOutIcon, SadRinthbot } from '@modrinth/assets'
 import {
+	AccountChoiceList,
+	AccountSwitchOverlay,
+	Avatar,
+	Button,
+	ButtonLink,
+	commonMessages,
 	defineMessage,
+	defineMessages,
 	IntlFormatted,
+	LoadingBar,
 	normalizeChildren,
 	NotificationPanel,
-	provideModrinthClient,
-	provideNotificationManager,
-	providePageContext,
+	UserRoleIcon,
 	useVIntl,
 } from '@modrinth/ui'
 
 import Logo404 from '~/assets/images/404.svg'
-
-import ModrinthLoadingIndicator from './components/ui/modrinth-loading-indicator.ts'
-import { createModrinthClient } from './helpers/api.ts'
-import { FrontendNotificationManager } from './providers/frontend-notifications.ts'
+import {
+	hydrateStoredAccounts,
+	switchToSignedOut,
+	switchToStoredAccount,
+	useIsSwitchingAccount,
+	useStoredAccounts,
+} from '~/composables/accounts.ts'
+import { getSignInRouteObj } from '~/composables/auth.js'
+import { setupProviders } from '~/providers/setup.ts'
 
 const auth = await useAuth()
-const config = useRuntimeConfig()
-
-provideNotificationManager(new FrontendNotificationManager())
-
-const client = createModrinthClient(auth.value, {
-	apiBaseUrl: config.public.apiBaseUrl.replace('/v2/', '/'),
-	archonBaseUrl: config.public.pyroBaseUrl.replace('/v2/', '/'),
-	rateLimitKey: config.rateLimitKey,
-})
-provideModrinthClient(client)
-providePageContext({
-	hierarchicalSidebarAvailable: ref(false),
-	showAds: ref(false),
-})
+const { client, notificationManager } = setupProviders(auth)
 
 const { formatMessage } = useVIntl()
+const { addNotification } = notificationManager
+const isSwitchingAccount = useIsSwitchingAccount()
 
 const props = defineProps({
 	error: {
@@ -100,6 +151,49 @@ const props = defineProps({
 })
 
 const is404 = computed(() => props.error.statusCode === 404)
+const is401 = computed(() => props.error.statusCode === 401)
+
+const unauthorizedMessages = defineMessages({
+	signedInAsLabel: {
+		id: 'error.generic.401.signed-in-as',
+		defaultMessage: "You're currently signed in as:",
+	},
+	switchAccountLabel: {
+		id: 'error.generic.401.switch-account',
+		defaultMessage: 'Or switch to another account:',
+	},
+	accountSwitchFailed: {
+		id: 'error.generic.401.switch-account-failed',
+		defaultMessage: "Couldn't switch accounts. Please try again.",
+	},
+})
+
+const storedAccounts = useStoredAccounts()
+
+const otherAccounts = computed(() =>
+	storedAccounts.value.filter((account) => account.id !== auth.value.user?.id),
+)
+
+async function signOut() {
+	await switchToSignedOut(client)
+}
+
+async function onSelectStoredAccount(account) {
+	const result = await switchToStoredAccount(account)
+	if (result === 'error') {
+		addNotification({
+			title: formatMessage(commonMessages.errorNotificationTitle),
+			text: formatMessage(unauthorizedMessages.accountSwitchFailed),
+			type: 'error',
+		})
+	}
+}
+
+// error page replaces the app root, so hydrate here too
+onMounted(hydrateStoredAccounts)
+
+const signInRoute = computed(() => getSignInRouteObj(route))
+
 const errorMessages = computed(
 	() =>
 		routeMessages.find((x) => x.match(route))?.messages[props.error.statusCode] ??
@@ -108,10 +202,6 @@ const errorMessages = computed(
 )
 
 const route = useRoute()
-
-watch(route, () => {
-	console.log(route)
-})
 
 const messages = {
 	404: {
@@ -135,6 +225,12 @@ const messages = {
 				'This page has been blocked for legal reasons, such as government censorship or ongoing legal proceedings.',
 		}),
 	},
+	401: {
+		title: defineMessage({
+			id: 'error.generic.401.title',
+			defaultMessage: `You don't have access to this page`,
+		}),
+	},
 	default: {
 		title: defineMessage({
 			id: 'error.generic.default.title',
@@ -154,9 +250,9 @@ const messages = {
 				defaultMessage: 'Check if Modrinth is down on our <status-link>Status page</status-link>.',
 			}),
 			defineMessage({
-				id: 'error.generic.default.list_item.2',
+				id: 'error.generic.default.list_item.support',
 				defaultMessage:
-					'If this keeps happening, you may want to let the Modrinth Team know by joining our <discord-link>Discord server</discord-link>.',
+					'If this keeps happening, you may want to let the Modrinth Team know through our <support-link>support portal</support-link>.',
 			}),
 		],
 	},
@@ -342,7 +438,7 @@ const routeMessages = [
 		margin: 0;
 	}
 
-	a {
+	a:not(.button-like) {
 		color: var(--color-brand);
 		font-weight: 600;
 
@@ -384,20 +480,24 @@ const routeMessages = [
 	}
 
 	&__title {
-		font-size: 2rem;
-		font-weight: 900;
+		font-size: 1.5rem;
+		font-weight: 600;
 		margin: 0;
 	}
 
 	&__subtitle {
-		font-size: 1.25rem;
-		font-weight: 600;
+		font-size: 1rem;
+		font-weight: 400;
 	}
 
 	&__body {
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+
+		&:empty {
+			display: none;
+		}
 	}
 
 	&__list-title {

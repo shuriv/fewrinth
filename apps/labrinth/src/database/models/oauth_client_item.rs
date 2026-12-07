@@ -1,10 +1,11 @@
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
-use super::{DBOAuthClientId, DBOAuthRedirectUriId, DBUserId, DatabaseError};
-use crate::models::pats::Scopes;
+use super::{DBOAuthClientId, DBOAuthRedirectUriId, DBUserId};
+use crate::{database::PgTransaction, models::pats::Scopes};
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct DBOAuthRedirectUri {
@@ -80,15 +81,19 @@ macro_rules! select_clients_with_predicate {
 impl DBOAuthClient {
     pub async fn get(
         id: DBOAuthClientId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Option<DBOAuthClient>, DatabaseError> {
-        Ok(Self::get_many(&[id], exec).await?.into_iter().next())
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Option<DBOAuthClient>> {
+        Ok(Self::get_many(&[id], exec)
+            .await
+            .context("fetching oauth client")?
+            .into_iter()
+            .next())
     }
 
     pub async fn get_many(
         ids: &[DBOAuthClientId],
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBOAuthClient>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBOAuthClient>> {
         let ids = ids.iter().map(|id| id.0).collect_vec();
         let ids_ref: &[i64] = &ids;
         let results = select_clients_with_predicate!(
@@ -96,30 +101,32 @@ impl DBOAuthClient {
             ids_ref
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching oauth clients")?;
 
         Ok(results.into_iter().map(|r| r.into()).collect_vec())
     }
 
     pub async fn get_all_user_clients(
         user_id: DBUserId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBOAuthClient>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBOAuthClient>> {
         let user_id_param = user_id.0;
         let clients = select_clients_with_predicate!(
             "WHERE created_by = $1",
             user_id_param
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching oauth clients for user")?;
 
         Ok(clients.into_iter().map(|r| r.into()).collect())
     }
 
     pub async fn remove(
         id: DBOAuthClientId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         // Cascades to oauth_client_redirect_uris, oauth_client_authorizations
         sqlx::query!(
             "
@@ -129,15 +136,16 @@ impl DBOAuthClient {
             id.0
         )
         .execute(exec)
-        .await?;
+        .await
+        .context("removing oauth client")?;
 
         Ok(())
     }
 
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             INSERT INTO oauth_clients (
@@ -155,19 +163,21 @@ impl DBOAuthClient {
             self.secret_hash,
             self.created_by.0
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting oauth client")?;
 
-        Self::insert_redirect_uris(&self.redirect_uris, &mut **transaction)
-            .await?;
+        Self::insert_redirect_uris(&self.redirect_uris, &mut *transaction)
+            .await
+            .context("inserting oauth client redirect uris")?;
 
         Ok(())
     }
 
     pub async fn update_editable_fields(
         &self,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             UPDATE oauth_clients
@@ -183,15 +193,16 @@ impl DBOAuthClient {
             self.id.0,
         )
         .execute(exec)
-        .await?;
+        .await
+        .context("updating oauth client")?;
 
         Ok(())
     }
 
     pub async fn remove_redirect_uris(
         ids: impl IntoIterator<Item = DBOAuthRedirectUriId>,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         let ids = ids.into_iter().map(|id| id.0).collect_vec();
         sqlx::query!(
             "
@@ -202,15 +213,16 @@ impl DBOAuthClient {
             &ids[..]
         )
         .execute(exec)
-        .await?;
+        .await
+        .context("removing oauth client redirect uris")?;
 
         Ok(())
     }
 
     pub async fn insert_redirect_uris(
         uris: &[DBOAuthRedirectUri],
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         let (ids, client_ids, uris): (Vec<_>, Vec<_>, Vec<_>) = uris
             .iter()
             .map(|r| (r.id.0, r.client_id.0, r.uri.clone()))
@@ -225,13 +237,14 @@ impl DBOAuthClient {
             &uris[..],
         )
         .execute(exec)
-        .await?;
+        .await
+        .context("inserting oauth client redirect uris")?;
 
         Ok(())
     }
 
     pub fn hash_secret(secret: &str) -> String {
-        format!("{:x}", sha2::Sha512::digest(secret.as_bytes()))
+        hex::encode(sha2::Sha512::digest(secret.as_bytes()))
     }
 }
 

@@ -8,17 +8,18 @@
 			</label>
 
 			<div class="flex flex-col gap-2">
-				<ButtonStyled v-if="!isPayPalAuthenticated" color="standard">
-					<a :href="paypalAuthUrl" class="w-min" @click="handlePayPalAuth">
-						<PayPalColorIcon class="size-5" />
-						{{ formatMessage(messages.signInWithPaypal) }}
-					</a>
-				</ButtonStyled>
-				<ButtonStyled v-else>
-					<button class="w-min" @click="handleDisconnectPaypal">
-						<XIcon /> {{ formatMessage(messages.disconnectButton) }}
-					</button>
-				</ButtonStyled>
+				<ButtonLink
+					v-if="!isPayPalAuthenticated"
+					:href="paypalAuthUrl"
+					class="w-min"
+					@click.prevent="handlePayPalAuth"
+				>
+					<PayPalColorIcon class="size-5" />
+					{{ formatMessage(messages.signInWithPaypal) }}
+				</ButtonLink>
+				<Button v-else class="w-min" @click="handleDisconnectPaypal">
+					<XIcon /> {{ formatMessage(messages.disconnectButton) }}
+				</Button>
 			</div>
 		</div>
 
@@ -41,27 +42,26 @@
 				>
 			</label>
 			<div class="flex flex-row gap-2">
-				<input
+				<Input
 					v-model="venmoHandle"
-					type="text"
 					:placeholder="formatMessage(messages.venmoHandlePlaceholder)"
-					class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+					wrapper-class="w-full"
 				/>
-				<ButtonStyled color="brand">
-					<button
-						v-tooltip="!hasVenmoChanged ? 'Change the venmo username to save.' : undefined"
-						:disabled="venmoSaving || !hasVenmoChanged"
-						@click="saveVenmoHandle"
-					>
-						<CheckIcon v-if="venmoSaveSuccess" />
-						<SaveIcon v-else />
-						{{
-							venmoSaveSuccess
-								? formatMessage(messages.savedButton)
-								: formatMessage(messages.saveButton)
-						}}
-					</button>
-				</ButtonStyled>
+				<Button
+					v-tooltip="!hasVenmoChanged ? 'Change the venmo username to save.' : undefined"
+					type="colored"
+					color="brand"
+					:disabled="venmoSaving || !hasVenmoChanged"
+					@click="saveVenmoHandle"
+				>
+					<CheckIcon v-if="venmoSaveSuccess" />
+					<SaveIcon v-else />
+					{{
+						venmoSaveSuccess
+							? formatMessage(commonMessages.savedLabel)
+							: formatMessage(commonMessages.saveButton)
+					}}
+				</Button>
 			</div>
 			<span v-if="venmoSaveError" class="text-sm font-bold text-red">
 				{{ venmoSaveError }}
@@ -105,11 +105,14 @@
 <script setup lang="ts">
 import { CheckIcon, PayPalColorIcon, SaveIcon, XIcon } from '@modrinth/assets'
 import {
-	ButtonStyled,
+	Button,
+	ButtonLink,
 	Checkbox,
+	commonMessages,
 	defineMessages,
 	financialMessages,
 	formFieldLabels,
+	Input,
 	IntlFormatted,
 	normalizeChildren,
 	useVIntl,
@@ -119,7 +122,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import RevenueInputField from '@/components/ui/dashboard/RevenueInputField.vue'
 import WithdrawFeeBreakdown from '@/components/ui/dashboard/WithdrawFeeBreakdown.vue'
-import { getAuthUrl, removeAuthProvider, useAuth } from '@/composables/auth.js'
+import { isSessionYoung } from '@/composables/accounts.ts'
+import { getAuthUrl, removeAuthProvider, useAuth, useAuthState } from '@/composables/auth.ts'
+import { isReauthCancelled, requestReauth } from '@/composables/reauth.ts'
 import { useWithdrawContext } from '@/providers/creator-withdraw.ts'
 
 const { withdrawData, maxWithdrawAmount, availableMethods, calculateFees, saveStateToStorage } =
@@ -144,22 +149,42 @@ const paypalEmail = computed(() => {
 	return (auth.value.user as any)?.payout_data?.paypal_address || ''
 })
 
-const paypalAuthUrl = computed(() => {
+function paypalReturnUrl() {
 	const route = useRoute()
-	const authToken = useCookie('auth-token')
 	const separator = route.fullPath.includes('?') ? '&' : '?'
-	const returnUrl = `${route.fullPath}${separator}paypal_auth_return=true`
-	return `${getAuthUrl('paypal', returnUrl)}&auth_token=${authToken.value}`
+	return `${route.fullPath}${separator}paypal_auth_return=true`
+}
+
+const paypalAuthUrl = computed(() => {
+	const authToken = useCookie('auth-token')
+	return `${getAuthUrl('paypal', paypalReturnUrl())}&auth_token=${authToken.value}`
 })
 
-function handlePayPalAuth() {
+async function handlePayPalAuth() {
+	let token = useAuthState().value.token
+	const authUrl = getAuthUrl('paypal', paypalReturnUrl())
+	if (isSessionYoung(token) !== true) {
+		try {
+			await requestReauth()
+		} catch (error) {
+			if (isReauthCancelled(error)) {
+				return
+			}
+			throw error
+		}
+		token = useAuthState().value.token
+	}
 	saveStateToStorage()
+	window.location.href = `${authUrl}&auth_token=${token}`
 }
 
 async function handleDisconnectPaypal() {
 	try {
 		await removeAuthProvider('paypal')
 	} catch (error) {
+		if (isReauthCancelled(error)) {
+			return
+		}
 		console.error('Failed to disconnect PayPal:', error)
 	}
 }
@@ -192,7 +217,6 @@ async function saveVenmoHandle() {
 			},
 		})
 
-		// @ts-expect-error auth.js is not typed
 		await useAuth(auth.value.token)
 
 		initialVenmoHandle.value = venmoHandle.value.trim()
@@ -341,14 +365,6 @@ const messages = defineMessages({
 	disconnectButton: {
 		id: 'dashboard.creator-withdraw-modal.paypal-details.disconnect-account',
 		defaultMessage: 'Disconnect account',
-	},
-	saveButton: {
-		id: 'dashboard.creator-withdraw-modal.paypal-details.save-button',
-		defaultMessage: 'Save',
-	},
-	savedButton: {
-		id: 'dashboard.creator-withdraw-modal.paypal-details.saved-button',
-		defaultMessage: 'Saved',
 	},
 	saveSuccess: {
 		id: 'dashboard.creator-withdraw-modal.paypal-details.save-success',

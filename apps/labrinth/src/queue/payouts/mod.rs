@@ -1,43 +1,29 @@
-use crate::database::models::notification_item::NotificationBuilder;
-use crate::database::models::payouts_values_notifications;
-use crate::database::redis::RedisPool;
+use crate::env::ENV;
 use crate::models::payouts::{
     PayoutDecimal, PayoutInterval, PayoutMethod, PayoutMethodType,
     TremendousForexResponse,
 };
-use crate::models::projects::MonetizationStatus;
 use crate::routes::ApiError;
-use crate::util::env::env_var;
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
-use crate::util::webhook::{
-    PayoutSourceAlertType, send_slack_payout_source_alert_webhook,
-};
+use anyhow::Result;
+use anyhow::anyhow;
 use arc_swap::ArcSwapOption;
 use base64::Engine;
-use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Utc};
-use dashmap::DashMap;
-use eyre::Result;
-use futures::TryStreamExt;
+use chrono::{DateTime, Duration, Utc};
 use modrinth_util::decimal::Decimal2dp;
 use muralpay::FiatAndRailCode;
 use reqwest::Method;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
 use std::collections::HashMap;
 use tokio::sync::RwLock;
-use tracing::{error, info, warn};
+use tracing::warn;
 
-mod affiliate;
 pub mod flow;
 pub mod mural;
-pub use affiliate::{
-    process_affiliate_payouts, remove_payouts_for_refunded_charges,
-};
 
 pub struct PayoutsQueue {
     credential: RwLock<Option<PayPalCredentials>>,
@@ -63,12 +49,6 @@ struct PayoutMethods {
     expires: DateTime<Utc>,
 }
 
-#[derive(Serialize)]
-pub struct AccountBalance {
-    pub available: Decimal,
-    pub pending: Decimal,
-}
-
 impl Default for PayoutsQueue {
     fn default() -> Self {
         Self::new()
@@ -76,21 +56,18 @@ impl Default for PayoutsQueue {
 }
 
 pub fn create_muralpay_client() -> Result<muralpay::Client> {
-    let api_url = env_var("MURALPAY_API_URL")?;
-    let api_key = env_var("MURALPAY_API_KEY")?;
-    let transfer_api_key = env_var("MURALPAY_TRANSFER_API_KEY")?;
-    Ok(muralpay::Client::new(api_url, api_key, transfer_api_key))
+    Ok(muralpay::Client::new(
+        &ENV.MURALPAY_API_URL,
+        ENV.MURALPAY_API_KEY.as_str(),
+        ENV.MURALPAY_TRANSFER_API_KEY.as_str(),
+    ))
 }
 
 pub fn create_muralpay() -> Result<MuralPayConfig> {
     let client = create_muralpay_client()?;
-    let source_account_id = env_var("MURALPAY_SOURCE_ACCOUNT_ID")?
-        .parse::<muralpay::AccountId>()
-        .wrap_err("failed to parse source account ID")?;
-
     Ok(MuralPayConfig {
         client,
-        source_account_id,
+        source_account_id: ENV.MURALPAY_SOURCE_ACCOUNT_ID,
     })
 }
 
@@ -98,6 +75,7 @@ fn create_muralpay_methods() -> Vec<PayoutMethod> {
     let all_countries = rust_iso3166::ALL
         .iter()
         .map(|x| x.alpha2)
+        .filter(|x| !flow::mural::BLOCKED_COUNTRIES.contains(x))
         .collect::<Vec<_>>();
 
     let currencies = vec![
@@ -185,11 +163,8 @@ impl PayoutsQueue {
         let mut creds = self.credential.write().await;
         let client = reqwest::Client::new();
 
-        let combined_key = format!(
-            "{}:{}",
-            dotenvy::var("PAYPAL_CLIENT_ID")?,
-            dotenvy::var("PAYPAL_CLIENT_SECRET")?
-        );
+        let combined_key =
+            format!("{}:{}", ENV.PAYPAL_CLIENT_ID, ENV.PAYPAL_CLIENT_SECRET);
         let formatted_key = format!(
             "Basic {}",
             base64::engine::general_purpose::STANDARD.encode(combined_key)
@@ -206,26 +181,24 @@ impl PayoutsQueue {
         }
 
         let credential: PaypalCredential = client
-            .post(format!("{}oauth2/token", dotenvy::var("PAYPAL_API_URL")?))
+            .post(format!("{}oauth2/token", ENV.PAYPAL_API_URL))
             .header("Accept", "application/json")
             .header("Accept-Language", "en_US")
             .header("Authorization", formatted_key)
             .form(&form)
             .send()
             .await
-            .map_err(|_| {
-                ApiError::Payments(
-                    "Error while authenticating with PayPal".to_string(),
-                )
-            })?
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
+                "error while authenticating with PayPal".to_string(),
+            )?
             .json()
             .await
-            .map_err(|_| {
-                ApiError::Payments(
-                    "Error while authenticating with PayPal (deser error)"
-                        .to_string(),
-                )
-            })?;
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
+                "error while authenticating with PayPal (deser error)"
+                    .to_string(),
+            )?;
 
         let new_creds = PayPalCredentials {
             access_token: credential.access_token,
@@ -250,21 +223,23 @@ impl PayoutsQueue {
         let credentials = if let Some(credentials) = read.as_ref() {
             if credentials.expires < Utc::now() {
                 drop(read);
-                self.refresh_token().await.map_err(|_| {
-                    ApiError::Payments(
-                        "Error while authenticating with PayPal".to_string(),
-                    )
-                })?
+                self.refresh_token()
+                    .await
+                    .map_err(|err| anyhow!(err))
+                    .failed_dependency_context(
+                        "error while authenticating with PayPal".to_string(),
+                    )?
             } else {
                 credentials.clone()
             }
         } else {
             drop(read);
-            self.refresh_token().await.map_err(|_| {
-                ApiError::Payments(
-                    "Error while authenticating with PayPal".to_string(),
-                )
-            })?
+            self.refresh_token()
+                .await
+                .map_err(|err| anyhow!(err))
+                .failed_dependency_context(
+                    "error while authenticating with PayPal".to_string(),
+                )?
         };
 
         let client = reqwest::Client::new();
@@ -274,7 +249,7 @@ impl PayoutsQueue {
                 if no_api_prefix.unwrap_or(false) {
                     path.to_string()
                 } else {
-                    format!("{}{path}", dotenvy::var("PAYPAL_API_URL")?)
+                    format!("{}{path}", ENV.PAYPAL_API_URL)
                 },
             )
             .header(
@@ -293,17 +268,23 @@ impl PayoutsQueue {
                 .body(body);
         }
 
-        let resp = request.send().await.map_err(|_| {
-            ApiError::Payments("could not communicate with PayPal".to_string())
-        })?;
+        let resp = request
+            .send()
+            .await
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
+                "could not communicate with PayPal".to_string(),
+            )?;
 
         let status = resp.status();
 
-        let value = resp.json::<Value>().await.map_err(|_| {
-            ApiError::Payments(
+        let value = resp
+            .json::<Value>()
+            .await
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
                 "could not retrieve PayPal response body".to_string(),
-            )
-        })?;
+            )?;
 
         if !status.is_success() {
             #[derive(Deserialize)]
@@ -324,27 +305,27 @@ impl PayoutsQueue {
                 if error.name == "INSUFFICIENT_FUNDS" {
                     error.message = "We're currently transferring funds to our PayPal account. Please try again in a couple days.".to_string();
                 }
-                return Err(ApiError::Payments(format!(
+                return Err(ApiError::FailedDependency(anyhow!(format!(
                     "error name: {}, message: {}",
                     error.name, error.message
-                )));
+                ))));
             }
 
             if let Ok(error) =
                 serde_json::from_value::<PayPalIdentityError>(value)
             {
-                return Err(ApiError::Payments(format!(
+                return Err(ApiError::FailedDependency(anyhow!(format!(
                     "error name: {}, message: {}",
                     error.error, error.error_description
-                )));
+                ))));
             }
 
-            return Err(ApiError::Payments(
-                "could not retrieve PayPal error body".to_string(),
-            ));
+            return Err(ApiError::FailedDependency(anyhow!(
+                "could not retrieve PayPal error body",
+            )));
         }
 
-        Ok(serde_json::from_value(value)?)
+        serde_json::from_value(value).request_context("deserializing JSON data")
     }
 
     pub async fn make_tremendous_request<T: Serialize, X: DeserializeOwned>(
@@ -355,32 +336,33 @@ impl PayoutsQueue {
     ) -> Result<X, ApiError> {
         let client = reqwest::Client::new();
         let mut request = client
-            .request(
-                method,
-                format!("{}{path}", dotenvy::var("TREMENDOUS_API_URL")?),
-            )
+            .request(method, format!("{}{path}", ENV.TREMENDOUS_API_URL))
             .header(
                 "Authorization",
-                format!("Bearer {}", dotenvy::var("TREMENDOUS_API_KEY")?),
+                format!("Bearer {}", ENV.TREMENDOUS_API_KEY),
             );
 
         if let Some(body) = body {
             request = request.json(&body);
         }
 
-        let resp = request.send().await.map_err(|_| {
-            ApiError::Payments(
+        let resp = request
+            .send()
+            .await
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
                 "could not communicate with Tremendous".to_string(),
-            )
-        })?;
+            )?;
 
         let status = resp.status();
 
-        let value = resp.json::<Value>().await.map_err(|_| {
-            ApiError::Payments(
+        let value = resp
+            .json::<Value>()
+            .await
+            .map_err(|err| anyhow!(err))
+            .failed_dependency_context(
                 "could not retrieve Tremendous response body".to_string(),
-            )
-        })?;
+            )?;
 
         if !status.is_success()
             && let Some(obj) = value.as_object()
@@ -394,25 +376,24 @@ impl PayoutsQueue {
 
                 let err =
                     serde_json::from_value::<TremendousError>(array.clone())
-                        .map_err(|_| {
-                            ApiError::Payments(
-                                "could not retrieve Tremendous error json body"
-                                    .to_string(),
-                            )
-                        })?;
+                        .map_err(|err| anyhow!(err))
+                        .failed_dependency_context(
+                            "could not retrieve Tremendous error json body"
+                                .to_string(),
+                        )?;
 
-                return Err(ApiError::Payments(format!(
+                return Err(ApiError::FailedDependency(anyhow!(format!(
                     "Tremendous error: {} ({:?})",
                     err.message, err.payload
-                )));
+                ))));
             }
 
-            return Err(ApiError::Payments(
-                "could not retrieve Tremendous error body".to_string(),
-            ));
+            return Err(ApiError::FailedDependency(anyhow!(
+                "could not retrieve Tremendous error body",
+            )));
         }
 
-        Ok(serde_json::from_value(value)?)
+        serde_json::from_value(value).request_context("deserializing JSON data")
     }
 
     pub async fn get_payout_methods(
@@ -478,146 +459,20 @@ impl PayoutsQueue {
         let options = if let Some(options) = read.as_ref() {
             if options.expires < Utc::now() {
                 drop(read);
-                refresh_payout_methods(self).await?
+                refresh_payout_methods(self)
+                    .await
+                    .api_context("executing `refresh_payout_methods`")?
             } else {
                 options.clone()
             }
         } else {
             drop(read);
-            refresh_payout_methods(self).await?
+            refresh_payout_methods(self)
+                .await
+                .api_context("executing `refresh_payout_methods`")?
         };
 
         Ok(options.options)
-    }
-
-    pub async fn get_brex_balance() -> Result<Option<AccountBalance>, ApiError>
-    {
-        #[derive(Deserialize)]
-        struct BrexBalance {
-            pub amount: i64,
-            // pub currency: String,
-        }
-
-        #[derive(Deserialize)]
-        struct BrexAccount {
-            pub current_balance: BrexBalance,
-            pub available_balance: BrexBalance,
-        }
-
-        #[derive(Deserialize)]
-        struct BrexResponse {
-            pub items: Vec<BrexAccount>,
-        }
-
-        let client = reqwest::Client::new();
-        let res = client
-            .get(format!("{}accounts/cash", dotenvy::var("BREX_API_URL")?))
-            .bearer_auth(&dotenvy::var("BREX_API_KEY")?)
-            .send()
-            .await?
-            .json::<BrexResponse>()
-            .await?;
-
-        Ok(Some(AccountBalance {
-            available: Decimal::from(
-                res.items
-                    .iter()
-                    .map(|x| x.available_balance.amount)
-                    .sum::<i64>(),
-            ) / Decimal::from(100),
-            pending: Decimal::from(
-                res.items
-                    .iter()
-                    .map(|x| {
-                        x.current_balance.amount - x.available_balance.amount
-                    })
-                    .sum::<i64>(),
-            ) / Decimal::from(100),
-        }))
-    }
-
-    pub async fn get_paypal_balance() -> Result<Option<AccountBalance>, ApiError>
-    {
-        let api_username = dotenvy::var("PAYPAL_NVP_USERNAME")?;
-        let api_password = dotenvy::var("PAYPAL_NVP_PASSWORD")?;
-        let api_signature = dotenvy::var("PAYPAL_NVP_SIGNATURE")?;
-
-        let mut params = HashMap::new();
-        params.insert("METHOD", "GetBalance");
-        params.insert("VERSION", "204");
-        params.insert("USER", &api_username);
-        params.insert("PWD", &api_password);
-        params.insert("SIGNATURE", &api_signature);
-        params.insert("RETURNALLCURRENCIES", "1");
-
-        let endpoint = "https://api-3t.paypal.com/nvp";
-
-        let client = reqwest::Client::new();
-        let response = client.post(endpoint).form(&params).send().await?;
-
-        let text = response.text().await?;
-        let body = urlencoding::decode(&text).unwrap_or_default();
-
-        let mut key_value_map = HashMap::new();
-
-        for pair in body.split('&') {
-            let mut iter = pair.splitn(2, '=');
-            if let (Some(key), Some(value)) = (iter.next(), iter.next()) {
-                key_value_map.insert(key.to_string(), value.to_string());
-            }
-        }
-
-        if let Some(amount) = key_value_map
-            .get("L_AMT0")
-            .and_then(|x| Decimal::from_str_exact(x).ok())
-        {
-            Ok(Some(AccountBalance {
-                available: amount,
-                pending: Decimal::ZERO,
-            }))
-        } else {
-            Ok(None)
-        }
-    }
-
-    pub async fn get_tremendous_balance(
-        &self,
-    ) -> Result<Option<AccountBalance>, ApiError> {
-        #[derive(Deserialize)]
-        struct FundingSourceMeta {
-            available_cents: Option<u64>,
-            pending_cents: Option<u64>,
-        }
-
-        #[derive(Deserialize)]
-        struct FundingSource {
-            method: String,
-            meta: FundingSourceMeta,
-        }
-
-        #[derive(Deserialize)]
-        struct FundingSourceRequest {
-            pub funding_sources: Vec<FundingSource>,
-        }
-
-        let val = self
-            .make_tremendous_request::<(), FundingSourceRequest>(
-                Method::GET,
-                "funding_sources",
-                None,
-            )
-            .await?;
-
-        Ok(val
-            .funding_sources
-            .into_iter()
-            .find(|x| x.method == "balance")
-            .map(|x| AccountBalance {
-                available: Decimal::from(x.meta.available_cents.unwrap_or(0))
-                    / Decimal::from(100),
-                pending: Decimal::from(x.meta.pending_cents.unwrap_or(0))
-                    / Decimal::from(100),
-            }))
     }
 }
 
@@ -694,7 +549,7 @@ async fn get_tremendous_payout_methods(
     let forex: TremendousForexResponse = queue
         .make_tremendous_request(Method::GET, "forex", None::<()>)
         .await
-        .wrap_err("failed to fetch Tremendous forex data")?;
+        .context("failed to fetch Tremendous forex data")?;
 
     let response = queue
         .make_tremendous_request::<(), TremendousResponse>(
@@ -703,12 +558,13 @@ async fn get_tremendous_payout_methods(
             None,
         )
         .await
-        .wrap_err("failed to fetch Tremendous products data")?;
+        .context("failed to fetch Tremendous products data")?;
 
     let mut methods = Vec::new();
 
     for product in response.products {
         const BLACKLISTED_IDS: &[&str] = &[
+            // typos:off
             // physical visa
             "A2J05SWPI2QG",
             // crypto
@@ -741,6 +597,7 @@ async fn get_tremendous_payout_methods(
             "NL4JQ2G7UPRZ",
             "OEFTMSBA5ELH",
             "A3CQK6UHNV27",
+            // typos:on
         ];
         const SUPPORTED_METHODS: &[&str] = &[
             "merchant_cards",
@@ -794,7 +651,7 @@ async fn get_tremendous_payout_methods(
                     .into_iter()
                     .map(|x| PayoutDecimal(x.min))
                     .collect::<Vec<_>>();
-                values.sort_by(|a, b| a.0.cmp(&b.0));
+                values.sort_by_key(|a| a.0);
 
                 PayoutInterval::Fixed { values }
             } else if let Some(first) = product.skus.first() {
@@ -837,571 +694,4 @@ async fn get_tremendous_payout_methods(
     });
 
     Ok(methods)
-}
-
-#[derive(Deserialize)]
-pub struct AditudePoints {
-    #[serde(rename = "pointsList")]
-    pub points_list: Vec<AditudePoint>,
-}
-
-#[derive(Deserialize)]
-pub struct AditudePoint {
-    pub metric: AditudeMetric,
-    pub time: AditudeTime,
-}
-
-#[derive(Deserialize)]
-pub struct AditudeMetric {
-    pub revenue: Option<Decimal>,
-    pub impressions: Option<u128>,
-    pub cpm: Option<Decimal>,
-}
-
-#[derive(Deserialize)]
-pub struct AditudeTime {
-    pub seconds: u64,
-}
-
-pub async fn make_aditude_request(
-    metrics: &[&str],
-    range: &str,
-    interval: &str,
-) -> Result<Vec<AditudePoints>, ApiError> {
-    let request = reqwest::Client::new()
-        .post("https://cloud.aditude.io/api/public/insights/metrics")
-        .bearer_auth(&dotenvy::var("ADITUDE_API_KEY")?)
-        .json(&serde_json::json!({
-            "metrics": metrics,
-            "range": range,
-            "interval": interval
-        }))
-        .send()
-        .await?
-        .error_for_status()?;
-
-    let text = request.text().await?;
-
-    let json: Vec<AditudePoints> = serde_json::from_str(&text)?;
-
-    Ok(json)
-}
-
-pub async fn process_payout(
-    pool: &PgPool,
-    client: &clickhouse::Client,
-) -> Result<(), ApiError> {
-    sqlx::query!(
-        "
-        UPDATE payouts
-        SET status = $1
-        WHERE status = $2 AND created < NOW() - INTERVAL '30 days'
-        ",
-        crate::models::payouts::PayoutStatus::Failed.as_str(),
-        crate::models::payouts::PayoutStatus::InTransit.as_str(),
-    )
-    .execute(pool)
-    .await?;
-
-    let start: DateTime<Utc> = DateTime::from_naive_utc_and_offset(
-        (Utc::now() - Duration::days(1))
-            .date_naive()
-            .and_hms_nano_opt(0, 0, 0, 0)
-            .unwrap_or_default(),
-        Utc,
-    );
-
-    let results = sqlx::query!(
-        "SELECT EXISTS(SELECT 1 FROM payouts_values WHERE created = $1)",
-        start,
-    )
-    .fetch_one(pool)
-    .await?;
-
-    if results.exists.unwrap_or(false) {
-        return Ok(());
-    }
-
-    let end = start + Duration::days(1);
-    #[derive(Deserialize, clickhouse::Row)]
-    struct ProjectMultiplier {
-        pub page_views: u64,
-        pub project_id: u64,
-    }
-
-    let (views_values, views_sum, downloads_values, downloads_sum) = futures::future::try_join4(
-        client
-            .query(
-                r#"
-                SELECT COUNT(1) page_views, project_id
-                FROM views
-                WHERE (recorded BETWEEN ? AND ?) AND (project_id != 0) AND (monetized = TRUE)
-                GROUP BY project_id
-                ORDER BY page_views DESC
-                "#,
-            )
-            .bind(start.timestamp())
-            .bind(end.timestamp())
-            .fetch_all::<ProjectMultiplier>(),
-        client
-            .query("SELECT COUNT(1) FROM views WHERE (recorded BETWEEN ? AND ?) AND (project_id != 0) AND (monetized = TRUE)")
-            .bind(start.timestamp())
-            .bind(end.timestamp())
-            .fetch_one::<u64>(),
-        client
-            .query(
-                r#"
-                SELECT COUNT(1) page_views, project_id
-                FROM downloads
-                WHERE (recorded BETWEEN ? AND ?) AND (user_id != 0)
-                GROUP BY project_id
-                ORDER BY page_views DESC
-                "#,
-            )
-            .bind(start.timestamp())
-            .bind(end.timestamp())
-            .fetch_all::<ProjectMultiplier>(),
-        client
-            .query("SELECT COUNT(1) FROM downloads WHERE (recorded BETWEEN ? AND ?) AND (user_id != 0)")
-            .bind(start.timestamp())
-            .bind(end.timestamp())
-            .fetch_one::<u64>(),
-    )
-        .await?;
-
-    let mut transaction = pool.begin().await?;
-
-    struct PayoutMultipliers {
-        sum: u64,
-        values: HashMap<u64, u64>,
-    }
-
-    let mut views_values = views_values
-        .into_iter()
-        .map(|x| (x.project_id, x.page_views))
-        .collect::<HashMap<u64, u64>>();
-    let downloads_values = downloads_values
-        .into_iter()
-        .map(|x| (x.project_id, x.page_views))
-        .collect::<HashMap<u64, u64>>();
-
-    for (key, value) in &downloads_values {
-        let counter = views_values.entry(*key).or_insert(0);
-        *counter += *value;
-    }
-
-    let multipliers: PayoutMultipliers = PayoutMultipliers {
-        sum: downloads_sum + views_sum,
-        values: views_values,
-    };
-
-    struct Project {
-        // user_id, payouts_split
-        team_members: Vec<(i64, Decimal)>,
-    }
-
-    let mut projects_map: HashMap<i64, Project> = HashMap::new();
-
-    let project_ids = multipliers
-        .values
-        .keys()
-        .map(|x| *x as i64)
-        .collect::<Vec<i64>>();
-
-    let project_org_members = sqlx::query!(
-        "
-        SELECT m.id id, tm.user_id user_id, tm.payouts_split payouts_split
-        FROM mods m
-        INNER JOIN organizations o ON m.organization_id = o.id
-        INNER JOIN team_members tm on o.team_id = tm.team_id AND tm.accepted = TRUE
-        WHERE m.id = ANY($1) AND m.monetization_status = $2 AND m.status = ANY($3) AND m.organization_id IS NOT NULL
-        ",
-        &project_ids,
-        MonetizationStatus::Monetized.as_str(),
-        &*crate::models::projects::ProjectStatus::iterator()
-            .filter(|x| !x.is_hidden())
-            .map(|x| x.to_string())
-            .collect::<Vec<String>>(),
-    )
-    .fetch(&mut *transaction)
-    .try_fold(DashMap::new(), |acc: DashMap<i64, HashMap<i64, Decimal>>, r| {
-        acc.entry(r.id)
-            .or_default()
-            .insert(r.user_id, r.payouts_split);
-        async move { Ok(acc) }
-    })
-    .await?;
-
-    let project_team_members = sqlx::query!(
-        "
-        SELECT m.id id, tm.user_id user_id, tm.payouts_split payouts_split
-        FROM mods m
-        INNER JOIN team_members tm on m.team_id = tm.team_id AND tm.accepted = TRUE
-        WHERE m.id = ANY($1) AND m.monetization_status = $2 AND m.status = ANY($3)
-        ",
-        &project_ids,
-        MonetizationStatus::Monetized.as_str(),
-        &*crate::models::projects::ProjectStatus::iterator()
-            .filter(|x| !x.is_hidden())
-            .map(|x| x.to_string())
-            .collect::<Vec<String>>(),
-    )
-    .fetch(&mut *transaction)
-    .try_fold(
-        DashMap::new(),
-        |acc: DashMap<i64, HashMap<i64, Decimal>>, r| {
-            acc.entry(r.id)
-                .or_default()
-                .insert(r.user_id, r.payouts_split);
-            async move { Ok(acc) }
-        },
-    )
-    .await?;
-
-    for project_id in project_ids {
-        let team_members: HashMap<i64, Decimal> = project_team_members
-            .remove(&project_id)
-            .unwrap_or((0, HashMap::new()))
-            .1;
-        let org_team_members: HashMap<i64, Decimal> = project_org_members
-            .remove(&project_id)
-            .unwrap_or((0, HashMap::new()))
-            .1;
-
-        let mut all_team_members = vec![];
-
-        for (user_id, payouts_split) in org_team_members {
-            if !team_members.contains_key(&user_id) {
-                all_team_members.push((user_id, payouts_split));
-            }
-        }
-        for (user_id, payouts_split) in team_members {
-            all_team_members.push((user_id, payouts_split));
-        }
-
-        // if all team members are set to zero, we treat as an equal revenue distribution
-        if all_team_members.iter().all(|x| x.1 == Decimal::ZERO) {
-            all_team_members
-                .iter_mut()
-                .for_each(|x| x.1 = Decimal::from(1));
-        }
-
-        projects_map.insert(
-            project_id,
-            Project {
-                team_members: all_team_members,
-            },
-        );
-    }
-
-    let aditude_res = make_aditude_request(
-        &["METRIC_IMPRESSIONS", "METRIC_REVENUE"],
-        "Yesterday",
-        "1d",
-    )
-    .await?;
-
-    let aditude_amount: Decimal = aditude_res
-        .iter()
-        .map(|x| {
-            x.points_list
-                .iter()
-                .filter_map(|x| x.metric.revenue)
-                .sum::<Decimal>()
-        })
-        .sum();
-    let aditude_impressions: u128 = aditude_res
-        .iter()
-        .map(|x| {
-            x.points_list
-                .iter()
-                .filter_map(|x| x.metric.impressions)
-                .sum::<u128>()
-        })
-        .sum();
-
-    // Modrinth's share of ad revenue
-    let modrinth_cut = Decimal::from(1) / Decimal::from(4);
-    // Clean.io fee (ad antimalware). Per 1000 impressions. 0.008 CPM
-    let clean_io_fee = Decimal::from(8) / Decimal::from(1000);
-    // Google Ad Manager fee. Per 1000 impressions. 0.015400 CPM
-    let gam_fee = Decimal::from(154) / Decimal::from(10000);
-
-    let net_revenue = aditude_amount
-        - ((clean_io_fee + gam_fee) * Decimal::from(aditude_impressions)
-            / Decimal::from(1000));
-
-    let payout = net_revenue * (Decimal::from(1) - modrinth_cut);
-
-    // Ad payouts are Net 60 from the end of the month
-    let available = {
-        let now = Utc::now().date_naive();
-
-        let year = now.year();
-        let month = now.month();
-
-        // Get the first day of the next month
-        let last_day_of_month = if month == 12 {
-            Utc.with_ymd_and_hms(year + 1, 1, 1, 0, 0, 0).unwrap()
-        } else {
-            Utc.with_ymd_and_hms(year, month + 1, 1, 0, 0, 0).unwrap()
-        };
-
-        last_day_of_month + Duration::days(59)
-    };
-
-    let (
-        mut insert_user_ids,
-        mut insert_project_ids,
-        mut insert_payouts,
-        mut insert_starts,
-        mut insert_availables,
-    ) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for (id, project) in projects_map {
-        if let Some(value) = &multipliers.values.get(&(id as u64)) {
-            let project_multiplier: Decimal =
-                Decimal::from(**value) / Decimal::from(multipliers.sum);
-
-            let sum_splits: Decimal =
-                project.team_members.iter().map(|x| x.1).sum();
-
-            if sum_splits > Decimal::ZERO {
-                for (user_id, split) in project.team_members {
-                    let payout: Decimal =
-                        payout * project_multiplier * (split / sum_splits);
-
-                    if payout > Decimal::ZERO {
-                        insert_user_ids.push(user_id);
-                        insert_project_ids.push(id);
-                        insert_payouts.push(payout);
-                        insert_starts.push(start);
-                        insert_availables.push(available);
-                    }
-                }
-            }
-        }
-    }
-
-    sqlx::query!(
-        "
-        INSERT INTO payouts_values (user_id, mod_id, amount, created, date_available)
-        SELECT * FROM UNNEST ($1::bigint[], $2::bigint[], $3::numeric[], $4::timestamptz[], $5::timestamptz[])
-        ",
-        &insert_user_ids[..],
-        &insert_project_ids[..],
-        &insert_payouts[..],
-        &insert_starts[..],
-        &insert_availables[..]
-    )
-    .execute(&mut *transaction)
-    .await?;
-
-    transaction.commit().await?;
-
-    Ok(())
-}
-
-// Used for testing, should be the same as the above function
-pub async fn insert_payouts(
-    insert_user_ids: Vec<i64>,
-    insert_project_ids: Vec<i64>,
-    insert_payouts: Vec<Decimal>,
-    insert_starts: Vec<DateTime<Utc>>,
-    insert_availables: Vec<DateTime<Utc>>,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-) -> sqlx::Result<PgQueryResult> {
-    sqlx::query!(
-        "
-        INSERT INTO payouts_values (user_id, mod_id, amount, created, date_available)
-        SELECT * FROM UNNEST ($1::bigint[], $2::bigint[], $3::numeric[], $4::timestamptz[], $5::timestamptz[])
-        ",
-        &insert_user_ids[..],
-        &insert_project_ids[..],
-        &insert_payouts[..],
-        &insert_starts[..],
-        &insert_availables[..],
-    )
-    .execute(&mut **transaction)
-    .await
-}
-
-pub async fn index_payouts_notifications(
-    pool: &PgPool,
-    redis: &RedisPool,
-) -> Result<(), ApiError> {
-    info!("Updating payout notifications");
-
-    let mut transaction = pool.begin().await?;
-
-    payouts_values_notifications::synchronize_future_payout_values(
-        &mut *transaction,
-        200,
-    )
-    .await?;
-    let items = payouts_values_notifications::PayoutsValuesNotification::unnotified_users_with_available_payouts_with_limit(&mut *transaction, 200).await?;
-
-    let payout_ref_ids = items.iter().map(|x| x.id).collect::<Vec<_>>();
-    let dates_available =
-        items.iter().map(|x| x.date_available).collect::<Vec<_>>();
-    let user_ids = items.iter().map(|x| x.user_id).collect::<Vec<_>>();
-
-    NotificationBuilder::insert_many_payout_notifications(
-        user_ids,
-        dates_available,
-        &mut transaction,
-        redis,
-    )
-    .await?;
-    payouts_values_notifications::PayoutsValuesNotification::set_notified_many(
-        &payout_ref_ids,
-        &mut *transaction,
-    )
-    .await?;
-
-    transaction.commit().await?;
-
-    Ok(())
-}
-
-pub async fn insert_bank_balances_and_webhook(
-    payouts: &PayoutsQueue,
-    pool: &PgPool,
-) -> Result<(), ApiError> {
-    let mut transaction = pool.begin().await?;
-
-    let paypal_result = PayoutsQueue::get_paypal_balance().await;
-    let brex_result = PayoutsQueue::get_brex_balance().await;
-    let tremendous_result = payouts.get_tremendous_balance().await;
-    let mural_result = payouts.get_mural_balance().await;
-
-    let mut insert_account_types = Vec::new();
-    let mut insert_amounts = Vec::new();
-    let mut insert_pending = Vec::new();
-    let mut insert_recorded = Vec::new();
-
-    let now = Utc::now();
-    let today = now.date_naive().and_time(NaiveTime::MIN).and_utc();
-
-    let mut add_balance = |account_type: &str, balance: &AccountBalance| {
-        insert_account_types.push(account_type.to_string());
-        insert_amounts.push(balance.available);
-        insert_pending.push(false);
-        insert_recorded.push(today);
-
-        insert_account_types.push(account_type.to_string());
-        insert_amounts.push(balance.pending);
-        insert_pending.push(true);
-        insert_recorded.push(today);
-    };
-
-    if let Ok(Some(ref paypal)) = paypal_result {
-        add_balance("paypal", paypal);
-    }
-    if let Ok(Some(ref brex)) = brex_result {
-        add_balance("brex", brex);
-    }
-    if let Ok(Some(ref tremendous)) = tremendous_result {
-        add_balance("tremendous", tremendous);
-    }
-    if let Ok(Some(ref mural)) = mural_result {
-        add_balance("mural", mural);
-    }
-
-    let inserted = sqlx::query_scalar!(
-        r#"
-        INSERT INTO payout_sources_balance (account_type, amount, pending, recorded)
-        SELECT * FROM UNNEST ($1::text[], $2::numeric[], $3::boolean[], $4::timestamptz[])
-        ON CONFLICT (recorded, account_type, pending)
-        DO UPDATE SET amount = EXCLUDED.amount
-        RETURNING xmax = 0 "xmax!"
-        "#,
-        &insert_account_types[..],
-        &insert_amounts[..],
-        &insert_pending[..],
-        &insert_recorded[..],
-    )
-        .fetch_one(&mut *transaction)
-        .await?;
-
-    if inserted {
-        check_balance_with_webhook(
-            "paypal",
-            "PAYPAL_BALANCE_ALERT_THRESHOLD",
-            paypal_result,
-        )
-        .await?;
-        check_balance_with_webhook(
-            "brex",
-            "BREX_BALANCE_ALERT_THRESHOLD",
-            brex_result,
-        )
-        .await?;
-        check_balance_with_webhook(
-            "tremendous",
-            "TREMENDOUS_BALANCE_ALERT_THRESHOLD",
-            tremendous_result,
-        )
-        .await?;
-        check_balance_with_webhook(
-            "mural",
-            "MURAL_BALANCE_ALERT_THRESHOLD",
-            mural_result,
-        )
-        .await?;
-    }
-
-    transaction.commit().await?;
-
-    Ok(())
-}
-
-async fn check_balance_with_webhook(
-    source: &str,
-    threshold_env_var_name: &str,
-    result: Result<Option<AccountBalance>, ApiError>,
-) -> Result<Option<AccountBalance>, ApiError> {
-    let maybe_threshold = dotenvy::var(threshold_env_var_name)
-        .ok()
-        .and_then(|x| x.parse::<u64>().ok())
-        .filter(|x| *x != 0);
-    let payout_alert_webhook = dotenvy::var("PAYOUT_ALERT_SLACK_WEBHOOK")?;
-
-    match &result {
-        Ok(Some(account_balance)) => {
-            if let Some(threshold) = maybe_threshold
-                && let Some(available) =
-                    account_balance.available.trunc().to_u64()
-                && available <= threshold
-            {
-                send_slack_payout_source_alert_webhook(
-                    PayoutSourceAlertType::UnderThreshold {
-                        source: source.to_owned(),
-                        threshold,
-                        current_balance: available,
-                    },
-                    &payout_alert_webhook,
-                )
-                .await?;
-            }
-        }
-
-        Err(error) => {
-            error!(%error, "Failure getting balance for payout source '{source}'");
-
-            if maybe_threshold.is_some() {
-                send_slack_payout_source_alert_webhook(
-                    PayoutSourceAlertType::CheckFailure {
-                        source: source.to_owned(),
-                        display_error: error.to_string(),
-                    },
-                    &payout_alert_webhook,
-                )
-                .await?;
-            }
-        }
-
-        _ => {}
-    }
-
-    Ok(result.ok().flatten())
 }

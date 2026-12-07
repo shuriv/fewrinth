@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { getApiErrorMessage } from '@modrinth/api-client'
 import { SettingsIcon } from '@modrinth/assets'
-import { defineMessages, injectNotificationManager, PagewideBanner, useVIntl } from '@modrinth/ui'
-import { FetchError } from 'ofetch'
-
+import {
+	Button,
+	ButtonLink,
+	defineMessages,
+	injectNotificationManager,
+	PagewideBanner,
+	useVIntl,
+} from '@modrinth/ui'
 const { addNotification } = injectNotificationManager()
 
 const { formatMessage } = useVIntl()
@@ -52,20 +58,11 @@ async function handleResendEmailVerification() {
 			type: 'success',
 		})
 	} catch (err) {
-		if (err instanceof FetchError) {
-			const description = err.data?.description || err.message
-			addNotification({
-				title: 'An error occurred',
-				text: description,
-				type: 'error',
-			})
-		} else {
-			addNotification({
-				title: 'An error occurred',
-				text: `${err}`,
-				type: 'error',
-			})
-		}
+		addNotification({
+			title: 'An error occurred',
+			text: getApiErrorMessage(err),
+			type: 'error',
+		})
 	}
 }
 </script>
@@ -90,14 +87,14 @@ async function handleResendEmailVerification() {
 				}}
 			</span>
 		</template>
-		<template #actions>
-			<button v-if="hasEmail" class="btn" @click="handleResendEmailVerification">
+		<template #actions_right>
+			<Button v-if="hasEmail" type="colored" color="orange" @click="handleResendEmailVerification">
 				{{ formatMessage(verifyEmailBannerMessages.action) }}
-			</button>
-			<nuxt-link v-else class="btn" to="/settings/account">
+			</Button>
+			<ButtonLink v-else type="colored" color="orange" to="/settings/account">
 				<SettingsIcon aria-hidden="true" />
 				{{ formatMessage(addEmailBannerMessages.action) }}
-			</nuxt-link>
+			</ButtonLink>
 		</template>
 	</PagewideBanner>
 </template>

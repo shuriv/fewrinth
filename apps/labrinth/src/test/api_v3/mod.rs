@@ -3,10 +3,10 @@ use super::{
     environment::LocalService,
 };
 use crate::LabrinthConfig;
+use crate::env::ENV;
 use actix_web::{App, dev::ServiceResponse, test};
 use async_trait::async_trait;
 use std::rc::Rc;
-use utoipa_actix_web::AppExt;
 
 pub mod collections;
 pub mod limits;
@@ -29,12 +29,13 @@ pub struct ApiV3 {
 impl ApiBuildable for ApiV3 {
     async fn build(labrinth_config: LabrinthConfig) -> Self {
         let app = App::new()
-            .into_utoipa_app()
             .configure(|cfg| {
-                crate::utoipa_app_config(cfg, labrinth_config.clone())
+                crate::app_data_config(cfg, labrinth_config.clone())
             })
-            .into_app()
-            .configure(|cfg| crate::app_config(cfg, labrinth_config.clone()));
+            .configure(|cfg| {
+                crate::app_routes_config(cfg, labrinth_config.clone())
+            })
+            .configure(crate::app_fallback_config);
         let test_app: Rc<dyn LocalService> =
             Rc::new(test::init_service(app).await);
 
@@ -51,10 +52,7 @@ impl Api for ApiV3 {
     async fn reset_search_index(&self) -> ServiceResponse {
         let req = actix_web::test::TestRequest::post()
             .uri("/_internal/admin/_force_reindex")
-            .append_header((
-                "Modrinth-Admin",
-                dotenvy::var("LABRINTH_ADMIN_KEY").unwrap(),
-            ))
+            .append_header(("Modrinth-Admin", ENV.LABRINTH_ADMIN_KEY.clone()))
             .to_request();
         self.call(req).await
     }

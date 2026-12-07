@@ -1,18 +1,17 @@
 use std::path::PathBuf;
 
+use anyhow::bail;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    State,
+    ErrorKind, State,
+    install::{InstallPhaseDetails, InstallProgressReporter},
     prelude::ModLoader,
-    state::ProfileInstallStage,
-    util::{
-        fetch::{fetch, write_cached_icon},
-        io,
-    },
+    state::{AppliedContentSetPatch, EditInstance, InstanceInstallStage},
+    util::{fetch::fetch, io},
 };
 
-use super::{copy_dotminecraft, recache_icon};
+use super::{finish_import, recache_icon};
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -47,9 +46,41 @@ pub async fn is_valid_curseforge(instance_folder: PathBuf) -> bool {
     minecraft_instance.is_ok()
 }
 
+fn parse_mod_loader<'a>(
+    name: &'a str,
+    game_version: &str,
+) -> crate::Result<(ModLoader, &'a str)> {
+    let (loader, version) = name.split_once('-').unwrap_or((name, ""));
+    let mod_loader = match loader {
+        "forge" => ModLoader::Forge,
+        "neoforge" => ModLoader::NeoForge,
+        "fabric" => ModLoader::Fabric,
+        "quilt" => ModLoader::Quilt,
+        _ => bail!(ErrorKind::InputError(format!(
+            "unsupported CurseForge mod loader {name}"
+        ))),
+    };
+    let version = version
+        .strip_prefix(game_version)
+        .and_then(|version| version.strip_prefix('-'))
+        .unwrap_or(version);
+    let version = version
+        .strip_suffix(game_version)
+        .and_then(|version| version.strip_suffix('-'))
+        .unwrap_or(version);
+    if version.is_empty() {
+        bail!(ErrorKind::InputError(format!(
+            "CurseForge mod loader {name} has no version"
+        )));
+    }
+    Ok((mod_loader, version))
+}
+
 pub async fn import_curseforge(
     curseforge_instance_folder: PathBuf, // instance's folder
-    profile_path: &str,                  // path to profile
+    instance_id: &str,
+    reporter: InstallProgressReporter,
+    details: InstallPhaseDetails,
 ) -> crate::Result<()> {
     // Load minecraftinstance.json
     let minecraft_instance = serde_json::from_str::<MinecraftInstance>(
@@ -78,107 +109,127 @@ pub async fn import_curseforge(
         thumbnail_url: Some(thumbnail_url),
     }) = minecraft_instance.installed_modpack.clone()
     {
-        let icon_bytes =
-            fetch(&thumbnail_url, None, &state.fetch_semaphore, &state.pool)
-                .await?;
-        let filename = thumbnail_url.rsplit('/').next_back();
-        if let Some(filename) = filename {
-            icon = Some(
-                write_cached_icon(
-                    filename,
-                    &state.directories.caches_dir(),
-                    icon_bytes,
-                    &state.io_semaphore,
-                )
-                .await?,
-            );
-        }
+        let icon_bytes = fetch(
+            &thumbnail_url,
+            None,
+            None,
+            None,
+            &state.fetch_semaphore,
+            &state.pool,
+        )
+        .await?;
+        icon =
+            Some(crate::api::instance::cache_icon(icon_bytes, &state).await?);
     }
 
     // base mod loader is always None for vanilla
     if let Some(instance_mod_loader) = minecraft_instance.base_mod_loader {
         let game_version = minecraft_instance.game_version;
 
-        // CF allows Forge, Fabric, and Vanilla
-        let mut mod_loader = None;
-        let mut loader_version = None;
+        let (mod_loader, loader_version) =
+            parse_mod_loader(&instance_mod_loader.name, &game_version)?;
 
-        match instance_mod_loader.name.split('-').collect::<Vec<&str>>()[..] {
-            ["forge", version] => {
-                mod_loader = Some(ModLoader::Forge);
-                loader_version = Some(version.to_string());
-            }
-            ["fabric", version, _game_version] => {
-                mod_loader = Some(ModLoader::Fabric);
-                loader_version = Some(version.to_string());
-            }
-            _ => {}
-        }
+        let loader_version = crate::launcher::get_loader_version_from_profile(
+            &game_version,
+            mod_loader,
+            Some(loader_version),
+            &state.directories,
+        )
+        .await?;
 
-        let mod_loader = mod_loader.unwrap_or(ModLoader::Vanilla);
-
-        let loader_version = if mod_loader != ModLoader::Vanilla {
-            crate::launcher::get_loader_version_from_profile(
-                &game_version,
-                mod_loader,
-                loader_version.as_deref(),
-            )
-            .await?
-        } else {
-            None
-        };
-
-        // Set profile data to created default profile
-        crate::api::profile::edit(profile_path, |prof| {
-            prof.name = override_title
-                .clone()
-                .unwrap_or_else(|| backup_name.to_string());
-            prof.install_stage = ProfileInstallStage::PackInstalling;
-            prof.icon_path =
-                icon.clone().map(|x| x.to_string_lossy().to_string());
-            prof.game_version.clone_from(&game_version);
-            prof.loader_version = loader_version.clone().map(|x| x.id);
-            prof.loader = mod_loader;
-
-            async { Ok(()) }
-        })
+        crate::api::instance::edit(
+            instance_id,
+            EditInstance {
+                install_stage: Some(InstanceInstallStage::PackInstalling),
+                name: Some(
+                    override_title
+                        .clone()
+                        .unwrap_or_else(|| backup_name.to_string()),
+                ),
+                icon_path: Some(
+                    icon.clone().map(|x| x.to_string_lossy().to_string()),
+                ),
+                content_set_patch: Some(AppliedContentSetPatch {
+                    source_kind: None,
+                    game_version: Some(game_version.clone()),
+                    protocol_version: Some(None),
+                    loader: Some(mod_loader),
+                    loader_version: Some(loader_version.clone().map(|x| x.id)),
+                }),
+                ..EditInstance::default()
+            },
+        )
         .await?;
     } else {
-        // create a vanilla profile
-        crate::api::profile::edit(profile_path, |prof| {
-            prof.name = override_title
-                .clone()
-                .unwrap_or_else(|| backup_name.to_string());
-            prof.icon_path =
-                icon.clone().map(|x| x.to_string_lossy().to_string());
-            prof.game_version
-                .clone_from(&minecraft_instance.game_version);
-            prof.loader_version = None;
-            prof.loader = ModLoader::Vanilla;
-
-            async { Ok(()) }
-        })
-        .await?;
-    }
-
-    // Copy in contained folders as overrides
-    let state = State::get().await?;
-    let loading_bar = copy_dotminecraft(
-        profile_path,
-        curseforge_instance_folder,
-        &state.io_semaphore,
-        None,
-    )
-    .await?;
-
-    if let Some(profile_val) = crate::api::profile::get(profile_path).await? {
-        crate::launcher::install_minecraft(
-            &profile_val,
-            Some(loading_bar),
-            false,
+        crate::api::instance::edit(
+            instance_id,
+            EditInstance {
+                name: Some(
+                    override_title
+                        .clone()
+                        .unwrap_or_else(|| backup_name.to_string()),
+                ),
+                icon_path: Some(
+                    icon.clone().map(|x| x.to_string_lossy().to_string()),
+                ),
+                content_set_patch: Some(AppliedContentSetPatch {
+                    source_kind: None,
+                    game_version: Some(minecraft_instance.game_version.clone()),
+                    protocol_version: Some(None),
+                    loader: Some(ModLoader::Vanilla),
+                    loader_version: Some(None),
+                }),
+                ..EditInstance::default()
+            },
         )
         .await?;
     }
 
+    // Copy in contained folders as overrides
+    finish_import(
+        instance_id,
+        curseforge_instance_folder,
+        &state,
+        reporter,
+        details,
+    )
+    .await?;
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_curseforge_mod_loader_names() {
+        let parse = |name, game_version| {
+            parse_mod_loader(name, game_version)
+                .map(|(loader, version)| (loader, version.to_string()))
+                .ok()
+        };
+        assert_eq!(
+            parse("forge-47.2.0", "1.20.1"),
+            Some((ModLoader::Forge, "47.2.0".to_string()))
+        );
+        assert_eq!(
+            parse("fabric-0.16.9-1.21.1", "1.21.1"),
+            Some((ModLoader::Fabric, "0.16.9".to_string()))
+        );
+        assert_eq!(
+            parse("quilt-0.26.0-1.20.1", "1.20.1"),
+            Some((ModLoader::Quilt, "0.26.0".to_string()))
+        );
+        assert_eq!(
+            parse("neoforge-21.1.72", "1.21.1"),
+            Some((ModLoader::NeoForge, "21.1.72".to_string()))
+        );
+        assert_eq!(
+            parse("neoforge-1.20.1-47.1.106", "1.20.1"),
+            Some((ModLoader::NeoForge, "47.1.106".to_string()))
+        );
+        assert_eq!(parse("liteloader-1.12.2", "1.12.2"), None);
+        assert_eq!(parse("forge", "1.20.1"), None);
+    }
 }

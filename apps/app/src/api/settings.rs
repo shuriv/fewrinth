@@ -1,4 +1,5 @@
 use crate::api::Result;
+use tauri::Runtime;
 use theseus::prelude::*;
 
 pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
@@ -6,9 +7,39 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             settings_get,
             settings_set,
-            cancel_directory_change
+            store_usage,
+            store_cleanup,
+            store_set_cache_limit,
+            cancel_directory_change,
+            default_app_directory,
+            settings_sandbox_unavailable_reason,
         ])
         .build()
+}
+
+#[tauri::command]
+pub async fn default_app_directory() -> Result<std::path::PathBuf> {
+    Ok(settings::default_app_directory().await?)
+}
+
+#[tauri::command]
+pub async fn settings_sandbox_unavailable_reason() -> Result<Option<String>> {
+    Ok(settings::sandbox_unavailable_reason().await?)
+}
+
+#[tauri::command]
+pub async fn store_usage() -> Result<settings::StoreUsage> {
+    Ok(settings::store_usage().await?)
+}
+
+#[tauri::command]
+pub async fn store_cleanup() -> Result<u64> {
+    Ok(settings::store_cleanup().await?)
+}
+
+#[tauri::command]
+pub async fn store_set_cache_limit(bytes: u64) -> Result<()> {
+    Ok(settings::store_set_cache_limit(bytes).await?)
 }
 
 // Get full settings
@@ -28,7 +59,10 @@ pub async fn settings_set(settings: Settings) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn cancel_directory_change() -> Result<()> {
-    settings::cancel_directory_change().await?;
+pub async fn cancel_directory_change<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<()> {
+    let identifier = &app.config().identifier;
+    settings::cancel_directory_change(identifier).await?;
     Ok(())
 }

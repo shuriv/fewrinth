@@ -1,4 +1,5 @@
 use crate::{Error, ErrorKind, Result};
+use anyhow::bail;
 use std::fmt::Display;
 use std::mem;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -45,10 +46,9 @@ impl ServerAddress {
                 resolved_port,
                 ..
             } => Ok((resolved_host, *resolved_port)),
-            Self::Unresolved(address) => Err(ErrorKind::InputError(format!(
-                "Unexpected unresolved server address: {address}"
-            ))
-            .into()),
+            Self::Unresolved(address) => bail!(ErrorKind::InputError(format!(
+                "unexpected unresolved server address {address}"
+            ))),
         }
     }
 }
@@ -82,36 +82,39 @@ fn parse_server_address_inner(
     address: &str,
 ) -> std::result::Result<(&str, u16), String> {
     let (host, port_str) = if address.starts_with("[") {
-        let colon_index = address.find(':');
-        let close_bracket_index = address.rfind(']');
-        if colon_index.is_none() || close_bracket_index.is_none() {
-            return Err(format!("Invalid bracketed host/port: {address}"));
+        let (Some(colon_index), Some(close_bracket_index)) =
+            (address.find(':'), address.rfind(']'))
+        else {
+            return Err(format!("invalid bracketed host/port {address}"));
+        };
+        if close_bracket_index <= colon_index {
+            return Err(format!("invalid bracketed host/port {address}"));
         }
-        let close_bracket_index = close_bracket_index.unwrap();
 
         let host = &address[1..close_bracket_index];
         if close_bracket_index + 1 == address.len() {
             (host, "")
         } else {
-            if address.as_bytes().get(close_bracket_index).copied()
+            if address.as_bytes().get(close_bracket_index + 1).copied()
                 != Some(b':')
             {
                 return Err(format!(
-                    "Only a colon may follow a close bracket: {address}"
+                    "only a colon may follow a close bracket ({address})"
                 ));
             }
             let port_str = &address[close_bracket_index + 2..];
             for c in port_str.chars() {
                 if !c.is_ascii_digit() {
-                    return Err(format!("Port must be numeric: {address}"));
+                    return Err(format!("port must be numeric ({address})"));
                 }
             }
             (host, port_str)
         }
     } else {
-        let colon_pos = address.find(':');
-        if let Some(colon_pos) = colon_pos {
-            (&address[..colon_pos], &address[colon_pos + 1..])
+        if let Some((host, port)) = address.split_once(':')
+            && !port.contains(':')
+        {
+            (host, port)
         } else {
             (address, "")
         }
@@ -120,11 +123,11 @@ fn parse_server_address_inner(
     let mut port = None;
     if !port_str.is_empty() {
         if port_str.starts_with('+') {
-            return Err(format!("Unparsable port number: {port_str}"));
+            return Err(format!("unparsable port number {port_str}"));
         }
         port = port_str.parse::<u16>().ok();
         if port.is_none() {
-            return Err(format!("Unparsable port number: {port_str}"));
+            return Err(format!("unparsable port number {port_str}"));
         }
     }
 
@@ -145,22 +148,47 @@ pub async fn resolve_server_address(
     }
 
     let _permit = SIMULTANEOUS_DNS_QUERIES.acquire().await?;
-    let resolver = hickory_resolver::TokioResolver::builder_tokio()?.build();
+    let resolver = hickory_resolver::TokioResolver::builder_tokio()?.build()?;
     Ok(
         match resolver.srv_lookup(format!("_minecraft._tcp.{host}")).await {
-            Err(e)
-                if e.proto()
-                    .filter(|x| x.kind().is_no_records_found())
-                    .is_some() =>
-            {
-                None
-            }
+            Err(e) if e.is_no_records_found() => None,
             Err(e) => return Err(e.into()),
-            Ok(lookup) => lookup
-                .into_iter()
-                .next()
-                .map(|r| (r.target().to_string(), r.port())),
+            Ok(lookup) => lookup.answers().iter().find_map(|record| {
+                if let hickory_resolver::proto::rr::RData::SRV(srv) =
+                    &record.data
+                {
+                    Some((srv.target.to_string(), srv.port))
+                } else {
+                    None
+                }
+            }),
         }
         .unwrap_or_else(|| (host.to_owned(), port)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_server_address_inner;
+
+    #[test]
+    fn parses_ipv4_server_addresses() {
+        for (address, expected) in [
+            ("192.0.2.1", ("192.0.2.1", 25565)),
+            ("192.0.2.1:25566", ("192.0.2.1", 25566)),
+        ] {
+            assert_eq!(parse_server_address_inner(address), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn parses_ipv6_server_addresses() {
+        for (address, expected) in [
+            ("2001:db8::1", ("2001:db8::1", 25565)),
+            ("[2001:db8::1]", ("2001:db8::1", 25565)),
+            ("[2001:db8::1]:25566", ("2001:db8::1", 25566)),
+        ] {
+            assert_eq!(parse_server_address_inner(address), Ok(expected));
+        }
+    }
 }

@@ -1,65 +1,20 @@
 <script setup lang="ts">
-import { commonProjectTypeCategoryMessages, useVIntl } from '@modrinth/ui'
+import { NavTabs } from '@modrinth/ui'
 
-import NavTabs from '~/components/ui/NavTabs.vue'
-
-const { formatMessage } = useVIntl()
+import { useDiscoverProjectTypeLinks } from '~/composables/use-discover-project-type-links'
 
 const flags = useFeatureFlags()
-const cosmetics = useCosmetics()
-const route = useRoute()
 
-const allowTabChanging = computed(() => !route.query.sid)
-
-const selectableProjectTypes = [
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.mod),
-		href: `/discover/mods`,
-		type: 'mods',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.resourcepack),
-		href: `/discover/resourcepacks`,
-		type: 'resourcepacks',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.datapack),
-		href: `/discover/datapacks`,
-		type: 'datapacks',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.shader),
-		href: `/discover/shaders`,
-		type: 'shaders',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.modpack),
-		href: `/discover/modpacks`,
-		type: 'modpacks',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.plugin),
-		href: `/discover/plugins`,
-		type: 'plugins',
-	},
-	{
-		label: formatMessage(commonProjectTypeCategoryMessages.server),
-		href: `/discover/servers`,
-		type: 'servers',
-		shown: flags.value.serverDiscovery,
-	},
-]
+const { projectTypeLinks, isServerContext } = useDiscoverProjectTypeLinks()
 </script>
 <template>
-	<div class="new-page sidebar" :class="{ 'alt-layout': !cosmetics.rightSearchLayout }">
-		<section class="normal-page__header mb-4 flex flex-col gap-4">
-			<div id="discover-header-prefix" class="empty:hidden"></div>
-			<NavTabs
-				v-if="!flags.projectTypesPrimaryNav && allowTabChanging"
-				:links="selectableProjectTypes"
-				class="hidden md:flex"
-			/>
-		</section>
+	<div class="mx-auto box-border flex w-full max-w-[1280px] flex-col gap-4 px-6 pb-6">
+		<NavTabs
+			v-if="!flags.projectTypesPrimaryNav && !isServerContext"
+			:links="projectTypeLinks"
+			replace
+			class="hidden md:flex"
+		/>
 		<NuxtPage />
 	</div>
 </template>

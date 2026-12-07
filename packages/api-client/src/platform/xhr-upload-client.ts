@@ -1,12 +1,25 @@
 import { AbstractModrinthClient } from '../core/abstract-client'
 import { ModrinthApiError } from '../core/errors'
 import type { RequestContext } from '../types/request'
-import type {
-	UploadHandle,
-	UploadMetadata,
-	UploadProgress,
-	UploadRequestOptions,
+import {
+	type FileUploadMetadata,
+	isLocalFile,
+	type LocalFile,
+	type UploadHandle,
+	type UploadMetadata,
+	type UploadProgress,
+	type UploadRequestOptions,
 } from '../types/upload'
+import { appendRequestParams } from '../utils/fetch'
+
+function parseResponseBody(body: string): unknown {
+	if (!body) return undefined
+	try {
+		return JSON.parse(body)
+	} catch {
+		return body
+	}
+}
 
 /**
  * Abstract client with XHR-based upload implementation
@@ -18,58 +31,71 @@ export abstract class XHRUploadClient extends AbstractModrinthClient {
 	upload<T = void>(path: string, options: UploadRequestOptions): UploadHandle<T> {
 		let baseUrl: string
 		if (options.api === 'labrinth') {
-			baseUrl = this.config.labrinthBaseUrl!
+			baseUrl = this.resolveBaseUrl(this.config.labrinthBaseUrl!)
 		} else if (options.api === 'archon') {
-			baseUrl = this.config.archonBaseUrl!
+			baseUrl = this.resolveBaseUrl(this.config.archonBaseUrl!)
+		} else if (options.api === 'sharedinstances') {
+			baseUrl = this.resolveBaseUrl(this.config.sharedInstancesBaseUrl!)
 		} else {
 			baseUrl = options.api
 		}
 
 		const url = this.buildUrl(path, baseUrl, options.version)
 
-		// For FormData uploads, don't set Content-Type (let browser set multipart boundary)
-		// For file uploads, use application/octet-stream
-		const isFormData = 'formData' in options && options.formData instanceof FormData
-		const baseHeaders = this.buildDefaultHeaders()
-		// Remove Content-Type for FormData so browser can set multipart/form-data with boundary
-		if (isFormData) {
-			delete baseHeaders['Content-Type']
-		} else {
-			baseHeaders['Content-Type'] = 'application/octet-stream'
-		}
-
-		const mergedOptions: UploadRequestOptions = {
-			retry: false, // default: don't retry uploads
-			...options,
-			headers: {
-				...baseHeaders,
-				...options.headers,
-			},
-		}
-
-		const context = this.buildUploadContext(url, path, mergedOptions)
-
 		const progressCallbacks: Array<(p: UploadProgress) => void> = []
-		if (mergedOptions.onProgress) {
-			progressCallbacks.push(mergedOptions.onProgress)
+		if (options.onProgress) {
+			progressCallbacks.push(options.onProgress)
 		}
 		const abortController = new AbortController()
 
-		if (mergedOptions.signal) {
-			mergedOptions.signal.addEventListener('abort', () => abortController.abort())
+		if (options.signal) {
+			options.signal.addEventListener('abort', () => abortController.abort())
 		}
 
+		let context: RequestContext | undefined
 		const handle: UploadHandle<T> = {
-			promise: this.executeUploadFeatureChain<T>(context, progressCallbacks, abortController)
-				.then(async (result) => {
-					await this.config.hooks?.onResponse?.(result, context)
-					return result
-				})
-				.catch(async (error) => {
-					const apiError = this.normalizeError(error, context)
+			promise: (async () => {
+				const isFormData =
+					('formData' in options && options.formData instanceof FormData) ||
+					('multipartField' in options && !!options.multipartField)
+				const baseHeaders = await this.buildDefaultHeaders()
+				if (isFormData) {
+					delete baseHeaders['Content-Type']
+				} else {
+					baseHeaders['Content-Type'] = 'application/octet-stream'
+				}
+
+				const mergedOptions: UploadRequestOptions = {
+					retry: false,
+					...options,
+					headers: {
+						...baseHeaders,
+						...options.headers,
+					},
+				}
+				this.attachArchonSentryCaptureHeader(mergedOptions)
+
+				const uploadContext = this.buildUploadContext(url, path, mergedOptions)
+				context = uploadContext
+				if (abortController.signal.aborted) {
+					throw new ModrinthApiError('Upload cancelled')
+				}
+
+				const result = await this.executeUploadFeatureChain<T>(
+					uploadContext,
+					progressCallbacks,
+					abortController,
+				)
+				await this.config.hooks?.onResponse?.(result, uploadContext)
+				return result
+			})().catch(async (error) => {
+				const apiError = this.normalizeError(error, context)
+				apiError.url ??= context?.url
+				if (context) {
 					await this.config.hooks?.onError?.(apiError, context)
-					throw apiError
-				}),
+				}
+				throw apiError
+			}),
 			onProgress: (callback) => {
 				progressCallbacks.push(callback)
 				return handle
@@ -85,9 +111,19 @@ export abstract class XHRUploadClient extends AbstractModrinthClient {
 		progressCallbacks: Array<(p: UploadProgress) => void>,
 		abortController: AbortController,
 	): Promise<T> {
+		const metadata = context.metadata as UploadMetadata
+		if (isLocalFile(metadata.file)) {
+			return this.executeLocalFileUpload<T>(
+				context,
+				metadata.file,
+				progressCallbacks,
+				abortController,
+			)
+		}
+		const file = metadata.file
+
 		return new Promise<T>((resolve, reject) => {
 			const xhr = new XMLHttpRequest()
-			const metadata = context.metadata as UploadMetadata
 
 			xhr.upload.addEventListener('progress', (e) => {
 				if (e.lengthComputable) {
@@ -114,6 +150,11 @@ export abstract class XHRUploadClient extends AbstractModrinthClient {
 
 			xhr.addEventListener('error', () => reject(new ModrinthApiError('Upload failed')))
 			xhr.addEventListener('abort', () => reject(new ModrinthApiError('Upload cancelled')))
+			xhr.addEventListener('timeout', () => reject(new ModrinthApiError('Upload timed out')))
+
+			if (context.options.timeout !== undefined) {
+				xhr.timeout = context.options.timeout
+			}
 
 			// build URL with params (unlike $fetch, XHR doesn't handle params automatically)
 			let url = context.url
@@ -131,11 +172,52 @@ export abstract class XHRUploadClient extends AbstractModrinthClient {
 				xhr.setRequestHeader(key, value)
 			}
 
-			// Send either FormData or file depending on what was provided
-			const data = 'formData' in metadata ? metadata.formData : metadata.file
+			let data: XMLHttpRequestBodyInit | undefined = metadata.formData ?? file
+			if (file && metadata.multipartField) {
+				data = new FormData()
+				data.append(metadata.multipartField, file, file instanceof File ? file.name : 'file')
+			}
 			xhr.send(data)
 			abortController.signal.addEventListener('abort', () => xhr.abort())
 		})
+	}
+
+	/**
+	 * Uploads a local file through the platform's `localFileUploader`, at the end of the feature
+	 * chain so the request carries the same auth and headers as an XHR upload.
+	 */
+	protected async executeLocalFileUpload<T>(
+		context: RequestContext,
+		file: LocalFile,
+		progressCallbacks: Array<(p: UploadProgress) => void>,
+		abortController: AbortController,
+	): Promise<T> {
+		const uploader = this.config.localFileUploader
+		if (!uploader) {
+			throw new ModrinthApiError('Local file uploads are not supported on this platform')
+		}
+		if (abortController.signal.aborted) {
+			throw new ModrinthApiError('Upload cancelled')
+		}
+
+		const response = await uploader({
+			url: appendRequestParams(context.url, context.options.params),
+			headers: context.options.headers ?? {},
+			file,
+			multipartField: (context.metadata as FileUploadMetadata).multipartField,
+			signal: abortController.signal,
+			onProgress: (progress) => progressCallbacks.forEach((cb) => cb(progress)),
+		})
+
+		const data = parseResponseBody(response.body)
+		if (response.status >= 200 && response.status < 300) {
+			return data as T
+		}
+		throw this.createNormalizedError(
+			new Error(`Upload failed with status ${response.status}`),
+			response.status,
+			data,
+		)
 	}
 
 	protected createUploadError(xhr: XMLHttpRequest): ModrinthApiError {

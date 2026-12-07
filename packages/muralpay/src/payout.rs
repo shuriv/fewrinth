@@ -1,16 +1,8 @@
-#![cfg_attr(
-    feature = "utoipa",
-    expect(
-        clippy::large_stack_arrays,
-        reason = "due to `utoipa::ToSchema` derive"
-    )
-)]
-
 use {
     crate::{
         AccountId, Blockchain, CounterpartyId, CurrencyCode, FiatAccountType,
         FiatAmount, FiatAndRailCode, PayoutMethodId, TokenAmount,
-        TransactionId, WalletDetails,
+        WalletDetails,
     },
     chrono::{DateTime, Utc},
     derive_more::{Deref, Display, Error, From},
@@ -297,7 +289,7 @@ pub struct Payout {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PayoutDetails {
-    Fiat(FiatPayoutDetails),
+    Fiat(Box<FiatPayoutDetails>),
     Blockchain(BlockchainPayoutDetails),
 }
 
@@ -319,7 +311,7 @@ pub struct FiatPayoutDetails {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[serde(tag = "type", rename_all = "kebab-case")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum FiatPayoutStatus {
     Created,
     #[serde(rename_all = "camelCase")]
@@ -357,14 +349,14 @@ pub enum FiatPayoutStatus {
         failure_reason: String,
         refund_completed_at: DateTime<Utc>,
         refund_initiated_at: DateTime<Utc>,
-        refund_transaction_id: TransactionId,
+        refund_transaction_id: String,
     },
 }
 
 // since 1.31
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RefundErrorCode {
     Unknown,
     AccountNumberIncorrect,
@@ -376,7 +368,7 @@ pub enum RefundErrorCode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[serde(tag = "type", rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub enum FiatPayoutStatusKind {
     Created,
     Pending,
@@ -554,9 +546,12 @@ pub enum FiatAndRailDetails {
     Brl {
         symbol: BrlSymbol,
         pix_account_type: PixAccountType,
-        pix_email: String,
-        pix_phone: String,
-        branch_code: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pix_email: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pix_phone: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch_code: Option<String>,
         document_number: String,
     },
     #[serde(rename_all = "camelCase")]
@@ -995,4 +990,23 @@ pub struct CurrenciesBankDetails {
 #[serde(rename_all = "camelCase")]
 pub struct CurrencyBankDetails {
     pub bank_names: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FiatPayoutStatus;
+
+    #[test]
+    fn deserializes_refund_in_progress_status() -> Result<(), serde_json::Error>
+    {
+        let status = serde_json::from_value(serde_json::json!({
+            "type": "refundInProgress",
+            "errorCode": "UNKNOWN",
+            "failureReason": "The receiving bank rejected the payout",
+            "refundInitiatedAt": "2026-08-07T00:00:00Z"
+        }))?;
+
+        assert!(matches!(status, FiatPayoutStatus::RefundInProgress { .. }));
+        Ok(())
+    }
 }

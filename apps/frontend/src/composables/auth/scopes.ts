@@ -7,7 +7,7 @@ export const scopeMessages = defineMessages({
 	},
 	userReadEmailDescription: {
 		id: 'scopes.userReadEmail.description',
-		defaultMessage: 'Read your email',
+		defaultMessage: 'Read your email address',
 	},
 	userReadLabel: {
 		id: 'scopes.userRead.label',
@@ -199,7 +199,7 @@ export const scopeMessages = defineMessages({
 	},
 	patCreateDescription: {
 		id: 'scopes.patCreate.description',
-		defaultMessage: 'Create personal API tokens',
+		defaultMessage: 'Create personal access tokens',
 	},
 	patReadLabel: {
 		id: 'scopes.patRead.label',
@@ -207,7 +207,7 @@ export const scopeMessages = defineMessages({
 	},
 	patReadDescription: {
 		id: 'scopes.patRead.description',
-		defaultMessage: 'View created API tokens',
+		defaultMessage: 'View created personal access tokens',
 	},
 	patWriteLabel: {
 		id: 'scopes.patWrite.label',
@@ -215,7 +215,7 @@ export const scopeMessages = defineMessages({
 	},
 	patWriteDescription: {
 		id: 'scopes.patWrite.description',
-		defaultMessage: 'Edit personal API tokens',
+		defaultMessage: 'Edit personal access tokens',
 	},
 	patDeleteLabel: {
 		id: 'scopes.patDelete.label',
@@ -223,7 +223,7 @@ export const scopeMessages = defineMessages({
 	},
 	patDeleteDescription: {
 		id: 'scopes.patDelete.description',
-		defaultMessage: 'Delete your personal API tokens',
+		defaultMessage: 'Delete your personal access tokens',
 	},
 	sessionReadLabel: {
 		id: 'scopes.sessionRead.label',
@@ -319,7 +319,58 @@ export const scopeMessages = defineMessages({
 	},
 	sessionAccessDescription: {
 		id: 'scopes.sessionAccess.description',
-		defaultMessage: 'Access modrinth-issued sessions',
+		defaultMessage: 'Access Modrinth-issued sessions',
+	},
+})
+
+export const scopeCategoryMessages = defineMessages({
+	categoryUserAccount: {
+		id: 'scopes.category.user-account',
+		defaultMessage: 'User account',
+	},
+	categoryProjects: {
+		id: 'scopes.category.projects',
+		defaultMessage: 'Projects',
+	},
+	categoryVersions: {
+		id: 'scopes.category.versions',
+		defaultMessage: 'Versions',
+	},
+	categoryCollections: {
+		id: 'scopes.category.collections',
+		defaultMessage: 'Collections',
+	},
+	categoryOrganizations: {
+		id: 'scopes.category.organizations',
+		defaultMessage: 'Organizations',
+	},
+	categoryReports: {
+		id: 'scopes.category.reports',
+		defaultMessage: 'Reports',
+	},
+	categoryThreads: {
+		id: 'scopes.category.threads',
+		defaultMessage: 'Threads',
+	},
+	categoryPats: {
+		id: 'scopes.category.pats',
+		defaultMessage: 'PATs',
+	},
+	categorySessions: {
+		id: 'scopes.category.sessions',
+		defaultMessage: 'Sessions',
+	},
+	categoryNotifications: {
+		id: 'scopes.category.notifications',
+		defaultMessage: 'Notifications',
+	},
+	categoryPayouts: {
+		id: 'scopes.category.payouts',
+		defaultMessage: 'Payouts',
+	},
+	categoryAnalytics: {
+		id: 'scopes.category.analytics',
+		defaultMessage: 'Analytics',
 	},
 })
 
@@ -564,6 +615,30 @@ const scopeDefinitions = [
 		label: scopeMessages.sessionAccessLabel,
 		desc: scopeMessages.sessionAccessDescription,
 	},
+	{
+		id: 'MODERATION_READ',
+		value: BigInt(1) << BigInt(48),
+		label: 'Read moderation data',
+		desc: 'View content and data only visible to moderators',
+	},
+	{
+		id: 'MODERATION_WRITE',
+		value: BigInt(1) << BigInt(49),
+		label: 'Write moderation data',
+		desc: 'Perform moderation actions',
+	},
+	{
+		id: 'ADMIN_READ',
+		value: BigInt(1) << BigInt(50),
+		label: 'Read admin data',
+		desc: 'View content and data only visible to admins',
+	},
+	{
+		id: 'ADMIN_WRITE',
+		value: BigInt(1) << BigInt(51),
+		label: 'Write admin data',
+		desc: 'Perform admin actions',
+	},
 ]
 
 const Scopes = scopeDefinitions.reduce(
@@ -587,9 +662,25 @@ export const restrictedScopes = [
 	Scopes.PERFORM_ANALYTICS,
 ]
 
+export const moderationScopeList = ['MODERATION_READ', 'MODERATION_WRITE']
+
+export const adminScopeList = ['ADMIN_READ', 'ADMIN_WRITE']
+
+const staffScopeIds = new Set([...moderationScopeList, ...adminScopeList])
+
 export const scopeList = Object.entries(Scopes)
-	.filter(([_, value]) => !restrictedScopes.includes(value))
+	.filter(([key, value]) => !restrictedScopes.includes(value) && !staffScopeIds.has(key))
 	.map(([key, _]) => key)
+
+export const scopeAccent = (scope: string) => {
+	if (moderationScopeList.includes(scope)) {
+		return 'moderation'
+	}
+	if (adminScopeList.includes(scope)) {
+		return 'admin'
+	}
+	return null
+}
 
 export const getScopeValue = (scope: string) => {
 	return Scopes[scope]
@@ -656,7 +747,9 @@ export const useScopes = () => {
 			if (!scopeDefinition) {
 				throw new Error(`Scope ${scope} not found`)
 			}
-			return formatMessage(scopeDefinition.desc)
+			return typeof scopeDefinition.desc === 'string'
+				? scopeDefinition.desc
+				: formatMessage(scopeDefinition.desc)
 		})
 	}
 
@@ -669,7 +762,9 @@ export const useScopes = () => {
 			if (!scopeDefinition) {
 				throw new Error(`Scope ${scope} not found`)
 			}
-			return formatMessage(scopeDefinition.label)
+			return typeof scopeDefinition.label === 'string'
+				? scopeDefinition.label
+				: formatMessage(scopeDefinition.label)
 		})
 	}
 

@@ -1,3 +1,4 @@
+import type { Labrinth } from '@modrinth/api-client'
 import {
 	BadgeDollarSignIcon,
 	GiftIcon,
@@ -8,15 +9,25 @@ import {
 } from '@modrinth/assets'
 import type { MessageDescriptor } from '@modrinth/ui'
 import { createContext, getCurrencyIcon, paymentMethodMessages, useDebugLogger } from '@modrinth/ui'
-import { UserBadge } from '@modrinth/utils'
 import { type Component, computed, type ComputedRef, type Ref, ref } from 'vue'
 
-import { getRailConfig } from '@/utils/muralpay-rails'
+import { runPrivileged } from '@/composables/reauth.ts'
+import { type FieldConfig, getRailConfig, isMuralpayBlockedRegion } from '@/utils/muralpay-rails'
 
-// Tax form is required when withdrawn_ytd >= $600
-// Therefore, the maximum withdrawal without a tax form is $599.99
-export const TAX_THRESHOLD_REQUIREMENT = 600
-export const TAX_THRESHOLD_ACTUAL = 599.99
+export function getTaxThreshold(thresholds: Record<string, number> | undefined): number {
+	if (!thresholds || Object.keys(thresholds).length === 0) return 600
+	const currentYear = new Date().getFullYear()
+	const years = Object.keys(thresholds)
+		.map(Number)
+		.sort((a, b) => a - b)
+	if (currentYear <= years[0]) return thresholds[String(years[0])]
+	if (currentYear >= years[years.length - 1]) return thresholds[String(years[years.length - 1])]
+	return thresholds[String(currentYear)] ?? thresholds[String(years[years.length - 1])]
+}
+
+export function getTaxThresholdActual(thresholds: Record<string, number> | undefined): number {
+	return getTaxThreshold(thresholds) - 0.01
+}
 
 export type WithdrawStage =
 	| 'tax-form'
@@ -34,29 +45,7 @@ export type PaymentProvider = 'tremendous' | 'muralpay' | 'paypal' | 'venmo'
  **/
 export type PaymentMethod = 'gift_card' | 'paypal' | 'venmo' | 'bank' | 'crypto'
 
-export interface PayoutMethod {
-	id: string
-	type: string
-	name: string
-	category?: string
-	image_url: string | null
-	image_logo_url: string | null
-	interval: {
-		standard: {
-			min: number
-			max: number
-		}
-		fixed?: {
-			values: number[]
-		}
-	}
-	config?: {
-		fiat?: string | null
-		blockchain?: string[]
-	}
-	currency_code?: string | null
-	exchange_rate?: number | null
-}
+export type PayoutMethod = Labrinth.Payout.v3.PayoutMethod
 
 export interface PaymentOption {
 	value: string
@@ -275,6 +264,17 @@ function getRecipientDisplay(data: WithdrawData): string {
 	return ''
 }
 
+function isRailFieldVisible(field: FieldConfig, accountDetails: AccountDetails): boolean {
+	if (!field.dependsOn) return true
+
+	const { field: dependsOnField, value: dependsOnValue } = field.dependsOn
+	const currentValue = accountDetails[dependsOnField]
+
+	if (!currentValue) return false
+	if (Array.isArray(dependsOnValue)) return dependsOnValue.includes(currentValue)
+	return currentValue === dependsOnValue
+}
+
 interface PayoutPayload {
 	amount: number
 	method: 'tremendous' | 'muralpay' | 'paypal' | 'venmo'
@@ -341,6 +341,8 @@ function buildPayoutPayload(data: WithdrawData): PayoutPayload {
 			}
 
 			for (const field of rail.fields) {
+				if (!isRailFieldVisible(field, data.providerData.accountDetails)) continue
+
 				const value = data.providerData.accountDetails[field.name]
 				if (value !== undefined && value !== null && value !== '') {
 					fiatAndRailDetails[field.name] = value
@@ -380,7 +382,7 @@ const STATE_EXPIRY_MS = 15 * 60 * 1000 // 15 minutes
 export function createWithdrawContext(
 	balance: any,
 	preloadedPaymentData?: { country: string; methods: PayoutMethod[] },
-	userBadges?: number,
+	taxComplianceThresholds?: Record<string, number>,
 ): WithdrawContextValue {
 	const debug = useDebugLogger('CreatorWithdraw')
 	const currentStage = ref<WithdrawStage | undefined>()
@@ -420,21 +422,22 @@ export function createWithdrawContext(
 	const stages = computed<WithdrawStage[]>(() => {
 		const dynamicStages: WithdrawStage[] = []
 
-		const usedLimit = balance?.withdrawn_ytd ?? 0
-		const available = balance?.available ?? 0
-		const hasBadgeOverride = !!(userBadges && userBadges & UserBadge.TAX_FORM_2025_REQUIRED)
+		const usedLimit = balanceRef.value?.withdrawn_ytd ?? 0
+		const available = balanceRef.value?.available ?? 0
 
 		const needsTaxForm =
-			balance?.form_completion_status !== 'complete' &&
-			(usedLimit + available >= 600 || hasBadgeOverride)
+			balanceRef.value?.form_completion_status !== 'complete' &&
+			usedLimit + available >= getTaxThreshold(taxComplianceThresholds)
 
+		const threshold = getTaxThreshold(taxComplianceThresholds)
 		debug('Tax form check:', {
 			usedLimit,
 			available,
 			total: usedLimit + available,
-			status: balance?.form_completion_status,
-			hasBadgeOverride,
+			status: balanceRef.value?.form_completion_status,
 			needsTaxForm,
+			taxThreshold: threshold,
+			taxComplianceFilled: `${((usedLimit / threshold) * 100).toFixed(1)}%`,
 		})
 
 		if (needsTaxForm) {
@@ -459,15 +462,15 @@ export function createWithdrawContext(
 	})
 
 	const maxWithdrawAmount = computed(() => {
-		const availableBalance = balance?.available ?? 0
-		const formCompleted = balance?.form_completion_status === 'complete'
+		const availableBalance = balanceRef.value?.available ?? 0
+		const formCompleted = balanceRef.value?.form_completion_status === 'complete'
 
 		if (formCompleted) {
 			return Math.max(0, availableBalance)
 		}
 
-		const usedLimit = balance?.withdrawn_ytd ?? 0
-		const remainingLimit = Math.max(0, TAX_THRESHOLD_ACTUAL - usedLimit)
+		const usedLimit = balanceRef.value?.withdrawn_ytd ?? 0
+		const remainingLimit = Math.max(0, getTaxThresholdActual(taxComplianceThresholds) - usedLimit)
 		return Math.max(0, Math.min(remainingLimit, availableBalance))
 	})
 
@@ -632,9 +635,9 @@ export function createWithdrawContext(
 			case 'tax-form': {
 				if (!balanceRef.value) return true
 				const ytd = balanceRef.value.withdrawn_ytd ?? 0
-				const remainingLimit = Math.max(0, TAX_THRESHOLD_ACTUAL - ytd)
+				const remainingLimit = Math.max(0, getTaxThresholdActual(taxComplianceThresholds) - ytd)
 				const form_completion_status = balanceRef.value.form_completion_status
-				if (ytd < 600) return true
+				if (ytd < getTaxThreshold(taxComplianceThresholds)) return true
 				if (withdrawData.value.tax.skipped && remainingLimit > 0) return true
 				return form_completion_status === 'complete'
 			}
@@ -656,15 +659,27 @@ export function createWithdrawContext(
 				)
 
 				if (selectedMethod?.interval) {
-					const userMax = Math.floor(maxWithdrawAmount.value * 100) / 100
+					const userMaxUsd = Math.floor(maxWithdrawAmount.value * 100) / 100
+
+					const exchangeRate = selectedMethod.exchange_rate
+					const isNonUsdCurrency =
+						selectedMethod.currency_code &&
+						selectedMethod.currency_code !== 'USD' &&
+						exchangeRate &&
+						exchangeRate > 0
+
+					const userMaxInLocalCurrency = isNonUsdCurrency ? userMaxUsd * exchangeRate : userMaxUsd
+
 					if (selectedMethod.interval.standard) {
 						const { min, max } = selectedMethod.interval.standard
-						const effectiveMax = Math.min(userMax, max)
+						const effectiveMax = Math.min(userMaxInLocalCurrency, max)
 						const effectiveMin = Math.min(min, effectiveMax)
 						if (amount < effectiveMin || amount > effectiveMax) return false
 					}
 					if (selectedMethod.interval.fixed) {
-						const validValues = selectedMethod.interval.fixed.values.filter((v) => v <= userMax)
+						const validValues = selectedMethod.interval.fixed.values.filter(
+							(v) => v <= userMaxInLocalCurrency,
+						)
 						if (!validValues.includes(amount)) return false
 					}
 				}
@@ -690,6 +705,15 @@ export function createWithdrawContext(
 
 				const kycData = withdrawData.value.providerData.kycData
 				if (!kycData) return false
+
+				if (
+					isMuralpayBlockedRegion(
+						kycData.physicalAddress?.country ?? '',
+						kycData.physicalAddress?.state ?? '',
+					)
+				) {
+					return false
+				}
 
 				const hasValidAddress = !!(
 					kycData.physicalAddress?.address1 &&
@@ -751,7 +775,9 @@ export function createWithdrawContext(
 					return false
 				}
 
-				const requiredFields = rail.fields.filter((f) => f.required)
+				const requiredFields = rail.fields.filter(
+					(f) => f.required && isRailFieldVisible(f, accountDetails),
+				)
 				const allRequiredPresent = requiredFields.every((f) => {
 					const value = accountDetails[f.name]
 					return value !== undefined && value !== null && value !== ''
@@ -871,11 +897,13 @@ export function createWithdrawContext(
 
 		debug('Withdrawal payload:', payload)
 
-		await useBaseFetch('payout', {
-			apiVersion: 3,
-			method: 'POST',
-			body: payload,
-		})
+		await runPrivileged(() =>
+			useBaseFetch('payout', {
+				apiVersion: 3,
+				method: 'POST',
+				body: payload,
+			}),
+		)
 
 		withdrawData.value.result = {
 			created: new Date(),

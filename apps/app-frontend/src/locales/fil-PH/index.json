@@ -1,24 +1,378 @@
 {
+  "app.action-bar.downloading-java": {
+    "message": "Dina-download ang Java {version}"
+  },
+  "app.action-bar.downloading-update": {
+    "message": "Dina-download ang update"
+  },
+  "app.action-bar.downloads": {
+    "message": "Mga downloads"
+  },
+  "app.action-bar.hide-downloads": {
+    "message": "Itago ang aktibong download"
+  },
+  "app.action-bar.hide-more-running-instances": {
+    "message": "Itago ang mas marami pang tumatakbong instansiya"
+  },
+  "app.action-bar.install.copied-details": {
+    "message": "Kinopya"
+  },
+  "app.action-bar.install.dismiss": {
+    "message": "Ibasura"
+  },
+  "app.action-bar.install.open-instance": {
+    "message": "Buksan ang instansiya"
+  },
+  "app.action-bar.install.retry": {
+    "message": "Subukan muli"
+  },
+  "app.action-bar.install.summary.app-closing": {
+    "message": "Kinansela dahil sa pagsara ng aplikasyon"
+  },
+  "app.action-bar.install.summary.bad-modpack-file": {
+    "message": "Hindi mabasa ang modpack"
+  },
+  "app.action-bar.install.summary.canceled": {
+    "message": "Kinansela"
+  },
+  "app.action-bar.install.summary.cleanup-incomplete": {
+    "message": "Hindi matapos ang paglinis"
+  },
+  "app.action-bar.install.summary.content-download-failed": {
+    "message": "Hindi ma-download ang mga talaksan"
+  },
+  "app.action-bar.install.summary.corrupt-download": {
+    "message": "Ang na-download na file ay sira"
+  },
+  "app.action-bar.install.summary.could-not-save-files": {
+    "message": "Hindi ma-save ang mga talaksan"
+  },
+  "app.action-bar.install.summary.download-failed": {
+    "message": "Hindi matapos ang pagdownload"
+  },
+  "app.action-bar.install.summary.instance-error": {
+    "message": "Hindi maihanda ang instansiya"
+  },
+  "app.action-bar.install.summary.invalid-file-path": {
+    "message": "Hindi tama ang file path"
+  },
+  "app.action-bar.install.summary.invalid-modpack": {
+    "message": "Hindi tama ang data ng modpack"
+  },
+  "app.action-bar.install.summary.invalid-modpack-files": {
+    "message": "May mali na datos ang mga files ng modpack."
+  },
+  "app.action-bar.install.summary.java-setup-failed": {
+    "message": "Hindi natapos ang pag-setup ng Java."
+  },
+  "app.action-bar.install.summary.loader-setup-failed": {
+    "message": "Pumalpak ang pag-ayos ng loader."
+  },
+  "app.action-bar.install.summary.local-data-error": {
+    "message": "Hindi ma-bago ang lokal na datos"
+  },
+  "app.action-bar.install.summary.minecraft-setup-failed": {
+    "message": "Pumalpak ang pag-ayos ng Minecraft."
+  },
+  "app.action-bar.install.summary.modrinth-unreachable": {
+    "message": "Hindi maabot ang Modrinth"
+  },
+  "app.action-bar.install.summary.no-write-permission": {
+    "message": "Walang permiso magsulat"
+  },
+  "app.action-bar.install.summary.pack-download-failed": {
+    "message": "Hindi madownload ang modpack"
+  },
+  "app.action-bar.install.summary.unexpected-error": {
+    "message": "May nangyaring mali"
+  },
+  "app.action-bar.install.unknown-instance": {
+    "message": "Hindi kilalang instansya"
+  },
+  "app.action-bar.install.updating-shared-content": {
+    "message": "Binabago ang ibinahaging nilalaman"
+  },
+  "app.action-bar.make-primary-instance": {
+    "message": "Gumawa ng pangunahing instansiya"
+  },
+  "app.action-bar.no-instances-running": {
+    "message": "Walang instansiya ang tumatakbo"
+  },
+  "app.action-bar.offline": {
+    "message": "Offline"
+  },
+  "app.action-bar.primary-instance": {
+    "message": "Pangunahing instansiya"
+  },
+  "app.action-bar.reload-to-update": {
+    "message": "Mag-reload upang ma-update"
+  },
+  "app.action-bar.show-downloads": {
+    "message": "Ipakita ang aktibong download"
+  },
+  "app.action-bar.show-more-running-instances": {
+    "message": "Ipakita ang mas marami pang tumatakbong instansiya"
+  },
+  "app.action-bar.stop-instance": {
+    "message": "Itigil ang instansiya"
+  },
+  "app.action-bar.update": {
+    "message": "Mag-update"
+  },
+  "app.action-bar.view-active-downloads": {
+    "message": "Tignan ang mga active downloads"
+  },
+  "app.action-bar.view-instance": {
+    "message": "Tignan ang instansiya"
+  },
+  "app.action-bar.view-logs": {
+    "message": "Tignan ang logs"
+  },
+  "app.appearance-settings.compact-mode.description": {
+    "message": "Ipakita ang mga instansya ng librerya sa masiksik na layout."
+  },
+  "app.appearance-settings.compact-mode.title": {
+    "message": "Masiksik na paraan"
+  },
+  "app.appearance-settings.default-landing-page.home": {
+    "message": "Tahanan"
+  },
+  "app.appearance-settings.default-landing-page.library": {
+    "message": "Librarya"
+  },
+  "app.appearance-settings.hide-nametag.description": {
+    "message": "Itago ang iyong pangalan sa itaas ng paunang-tingin\nng manlalaro sa pahina ng pagpili ng balat."
+  },
+  "app.appearance-settings.hide-nametag.title": {
+    "message": "Itago ang nametag"
+  },
+  "app.appearance-settings.minimize-launcher.description": {
+    "message": "Itago ang Modrinth App pag nagsimula ang Minecraft."
+  },
+  "app.appearance-settings.minimize-launcher.title": {
+    "message": "Itago ang aplikasyon"
+  },
+  "app.appearance-settings.show-play-time.description": {
+    "message": "Ipakita gaano katagal mo nalaro ang bawat instansiya."
+  },
+  "app.appearance-settings.show-play-time.title": {
+    "message": "Ipakita ang oras ng iyong paglalaro"
+  },
+  "app.appearance-settings.skip-non-essential-warnings.description": {
+    "message": "Laktawan ang mga kumpirmasyon para sa mga aksyon na mababa ang panganib tulad ng mga duplicate na pag-install, normal na pagbura ng nilalaman, maramihang pag-bago, pag-unlink, at mga pagkukumpuni. Palaging ipinapakita ang mga babala para sa mga mapanganib na aksyon."
+  },
+  "app.appearance-settings.skip-non-essential-warnings.title": {
+    "message": "Laktawan ang mga hindi mahalagang mga babala"
+  },
+  "app.appearance-settings.toggle-sidebar.description": {
+    "message": "Itago ang kanang sidebar bilang default at magdagdag ng pindutan para ipakita o itago ito."
+  },
+  "app.appearance-settings.toggle-sidebar.title": {
+    "message": "Itago ang kanang sidebar"
+  },
+  "app.appearance-settings.unknown-pack-warning.description": {
+    "message": "Magpakita ng babala sa kaligtasan bago i-install ang isang Modrinth Pack (.mrpack) na hindi naka-host sa Modrinth."
+  },
+  "app.appearance-settings.unknown-pack-warning.title": {
+    "message": "Pakipaalala bago ko ma-install ang mga di-kilalang modpack"
+  },
   "app.auth-servers.unreachable.body": {
     "message": "Maaaring hindi maaabot ang mga authentication server ng Minecraft sa ngayon. Tingnan mo ang iyong internet connection at muling subukan mamaya."
   },
   "app.auth-servers.unreachable.header": {
     "message": "Hindi maabot ang mga authentication server"
   },
+  "app.behavior-settings.confirmations.title": {
+    "message": "Pagpapatunay"
+  },
+  "app.behavior-settings.content.title": {
+    "message": "Tahanan at nilalaman"
+  },
+  "app.behavior-settings.refocus-on-game-close.description": {
+    "message": "Ilitaw ang Modrinth App kapag nagsara ang Minecraft."
+  },
+  "app.behavior-settings.refocus-on-game-close.title": {
+    "message": "Ibabalik ang pokus sa aplikasyon kapag nagsara ang Minecraft"
+  },
+  "app.behavior-settings.startup-and-navigation.title": {
+    "message": "Pagsisimula at nabigasyon"
+  },
+  "app.behavior-settings.sync-across-devices.description": {
+    "message": "Gamitin ang mga setting ng gawi na ito saanman ka naka-sign in. I-off ito upang magkaroon ng magkakahiwalay na setting sa device na ito."
+  },
+  "app.behavior-settings.sync-across-devices.signed-out-tooltip": {
+    "message": "Mag sign-in sayong Modrinth account para pagsabayin ang setting"
+  },
+  "app.behavior-settings.sync-across-devices.title": {
+    "message": "Ipagsabay ang gawi sa iba't ibang device"
+  },
+  "app.browse.add-servers-to-instance": {
+    "message": "Idinaragdag ang server sa instansiya"
+  },
+  "app.browse.add-to-an-instance": {
+    "message": "Idagdag sa instansiya"
+  },
+  "app.browse.add-to-instance": {
+    "message": "Idagdag sa instansiya"
+  },
+  "app.browse.add-to-instance-name": {
+    "message": "Idagdag sa {instanceName}"
+  },
+  "app.browse.added": {
+    "message": "Dinagdag"
+  },
+  "app.browse.already-added": {
+    "message": "Nadagdag na"
+  },
+  "app.browse.back-to-instance": {
+    "message": "Bumalik sa instansiya"
+  },
+  "app.browse.discover-project-type": {
+    "message": "Tuklasin ang mga"
+  },
+  "app.browse.discover-servers": {
+    "message": "Tumuklas ng mga server"
+  },
+  "app.browse.hide-added-servers": {
+    "message": "Itago ang mga palaruan na nadagdag na"
+  },
+  "app.browse.hide-installed-modpacks": {
+    "message": "Itago ang mga na-installed"
+  },
+  "app.browse.project-actions.label": {
+    "message": "Mga aksyon sa proyekto"
+  },
+  "app.browse.project-type.data-packs": {
+    "message": "Data Packs"
+  },
+  "app.browse.project-type.modpacks": {
+    "message": "Modpacks"
+  },
+  "app.browse.project-type.mods": {
+    "message": "Mods"
+  },
+  "app.browse.server.installing": {
+    "message": "Ini-install"
+  },
+  "app.export-modal.description-placeholder": {
+    "message": "Ilagay ang paglalarawan ng modpack..."
+  },
+  "app.export-modal.export-button": {
+    "message": "Iluwas"
+  },
+  "app.export-modal.header": {
+    "message": "Iluwas ang modpack"
+  },
+  "app.export-modal.modpack-name-placeholder": {
+    "message": "Pangalan ng modpack"
+  },
+  "app.export-modal.version-number-label": {
+    "message": "Numero ng bersiyon"
+  },
+  "app.export-modal.version-number-placeholder": {
+    "message": "1.0.0"
+  },
+  "app.instance.confirm-delete.admonition-body": {
+    "message": "Ang lahat ng data ng iyong instansiya ay tuluyang mawawala, kabilang na ang iyong mga mundo, kumpigurasyon, at lahat ng na-install na kontento."
+  },
+  "app.instance.confirm-delete.admonition-header": {
+    "message": "Hindi mababawi ang aksiyong ito"
+  },
+  "app.instance.confirm-delete.delete-button": {
+    "message": "Tanggalin ang instansiya"
+  },
+  "app.instance.confirm-delete.header": {
+    "message": "Tanggalin ang instansiya"
+  },
+  "app.instance.modpack-already-installed.body": {
+    "message": "Naka-install na ang modpack sa instansiyang <bold>{instanceName}</bold>. Sigurado ka ba sa pag-ulit nito?"
+  },
+  "app.instance.modpack-already-installed.create": {
+    "message": "Ilikha"
+  },
+  "app.instance.modpack-already-installed.header": {
+    "message": "Naka-install na ang modpack"
+  },
+  "app.instance.modpack-already-installed.instance": {
+    "message": "Instansiya"
+  },
+  "app.instance.mods.content-type-project": {
+    "message": "proyekto"
+  },
+  "app.instance.mods.project-was-added": {
+    "message": "Ang \"{name}\" ay nadagdag"
+  },
+  "app.instance.mods.projects-were-added": {
+    "message": "{count} proyekto ang nadagdag"
+  },
+  "app.instance.mods.share-text": {
+    "message": "Tingnan ang mga proyektong ginagamit ko sa aking modpack!"
+  },
+  "app.instance.mods.share-title": {
+    "message": "Binabahagi ang kontento ng modpack"
+  },
+  "app.instance.mods.successfully-uploaded": {
+    "message": "Matagumpay na na-upload"
+  },
+  "app.instance.worlds.add-server": {
+    "message": "Magdagdag ng server"
+  },
+  "app.instance.worlds.browse-servers": {
+    "message": "Mag-browse ng servers"
+  },
+  "app.instance.worlds.filter-modded": {
+    "message": "Modded"
+  },
+  "app.instance.worlds.filter-offline": {
+    "message": "Offline"
+  },
+  "app.instance.worlds.filter-online": {
+    "message": "Online"
+  },
+  "app.instance.worlds.filter-vanilla": {
+    "message": "Vanilla"
+  },
+  "app.instance.worlds.no-worlds-description": {
+    "message": "Maglagay ng server o mag-browse upang mag-simula"
+  },
+  "app.instance.worlds.no-worlds-heading": {
+    "message": "Walang servers o worlds ang nalalagay"
+  },
+  "app.instance.worlds.search-worlds-placeholder": {
+    "message": "Hanapin sa {count} mundo..."
+  },
+  "app.modal.install-to-play.header": {
+    "message": "Mag-install upang malaro"
+  },
+  "app.modal.install-to-play.install-button": {
+    "message": "I-install"
+  },
+  "app.modal.install-to-play.mod-count": {
+    "message": "{count, plural, one {# mod} other {# na mod}}"
+  },
+  "app.modal.install-to-play.shared-instance": {
+    "message": "Binahaging instansiya"
+  },
+  "app.modal.install-to-play.view-contents": {
+    "message": "Tingnan ang mga kontento"
+  },
+  "app.modal.update-to-play.header": {
+    "message": "Mag-update upang malaro"
+  },
+  "app.project.install-button.already-installed": {
+    "message": "Naka-install na ang proyektong ito"
+  },
+  "app.project.install-context.back-to-browse": {
+    "message": "Bumalik sa pagtutuklas"
+  },
   "app.settings.developer-mode-enabled": {
-    "message": "Nakabukas ang moda ng nagdidibelop."
+    "message": "Binuksan ang moda ng nagdi-develop."
   },
   "app.settings.downloading": {
     "message": "Dina-download ang v{version}"
   },
   "app.settings.tabs.appearance": {
     "message": "Itsura"
-  },
-  "app.settings.tabs.default-instance-options": {
-    "message": "Mga pagpipilian sa default na instansiya"
-  },
-  "app.settings.tabs.feature-flags": {
-    "message": "Mga hudyat ng tampok"
   },
   "app.settings.tabs.java-installations": {
     "message": "Mga instalasyon ng Java"
@@ -29,35 +383,56 @@
   "app.settings.tabs.privacy": {
     "message": "Pribasiya"
   },
-  "app.settings.tabs.resource-management": {
-    "message": "Pamamahala ng paglalaan"
+  "app.skins.apply-button": {
+    "message": "Ilapat"
   },
-  "app.update-toast.body": {
-    "message": "Ang Fewrinth v{version} ay handa nang ma-install. Mag-reload upang ma-update ngayon, o awtomatiko sa pagsara ng Fewrinth."
+  "app.skins.modal.arm-style-slim": {
+    "message": "Payat"
   },
-  "app.update-toast.body.download-complete": {
-    "message": "Tapos nang ma-download ang Fewrinth v{version}. Mag-reload upang ma-update ngayon, o awtomatiko sa pagsara ng Fewrinth."
+  "app.skins.modal.arm-style-wide": {
+    "message": "Malapad"
   },
-  "app.update-toast.body.metered": {
-    "message": "Magagamit na ngayon ang Fewrinth v{version}! Hindi namin dinanload kaagad dahil naka-metro ang inyong network."
+  "app.skins.modal.cape-fallback-name": {
+    "message": "Kapa"
   },
-  "app.update-toast.changelog": {
+  "app.skins.modal.cape-section": {
+    "message": "Kapa"
+  },
+  "app.skins.modal.no-cape-tooltip": {
+    "message": "Walang kapa"
+  },
+  "app.skins.modal.none-cape-option": {
+    "message": "Wala"
+  },
+  "app.skins.modal.texture-section": {
+    "message": "Texture"
+  },
+  "app.skins.section.modrinth": {
+    "message": "Modrinth"
+  },
+  "app.skins.section.modrinth-pride": {
+    "message": "Modrinth Pride"
+  },
+  "app.update-popup.body.download-complete": {
+    "message": "Tapos nang ma-download ang Modrinth App v{version}. Mag-reload upang ma-update ngayon, o awtomatiko sa pagsara ng Modrinth App."
+  },
+  "app.update-popup.body.linux": {
+    "message": "Magagamit na ngayon ang Modrinth App v{version}. Gamitin ang iyong package manager upang i-update sa pinabagong tampok at pag-aayos!"
+  },
+  "app.update-popup.body.metered": {
+    "message": "Magagamit na ngayon ang Modrinth App v{version}! Hindi namin dinanload kaagad dahil naka-metro ang inyong network."
+  },
+  "app.update-popup.changelog": {
     "message": "Changelog"
   },
-  "app.update-toast.download": {
+  "app.update-popup.download": {
     "message": "I-download ({size})"
   },
-  "app.update-toast.downloading": {
-    "message": "Nagda-download..."
-  },
-  "app.update-toast.reload": {
-    "message": "Mag-reload"
-  },
-  "app.update-toast.title": {
-    "message": "May bagong update"
-  },
-  "app.update-toast.title.download-complete": {
+  "app.update-popup.download-complete": {
     "message": "Nakumpleto ang pagdownload"
+  },
+  "app.update-popup.title": {
+    "message": "May bagong update"
   },
   "app.update.complete-toast.text": {
     "message": "Dito pumindot upang matingnan ang changelog."
@@ -65,14 +440,20 @@
   "app.update.complete-toast.title": {
     "message": "Tagumpay na na-install ang bersiyong {version}!"
   },
-  "app.update.download-update": {
-    "message": "I-download ang update"
+  "app.world.server-modal.placeholder-address": {
+    "message": "example.modrinth.gg"
   },
-  "app.update.downloading-update": {
-    "message": "Nagdadownload ng update ({percent}%)"
+  "app.world.server-modal.select-an-option": {
+    "message": "Pumili ng opsiyon"
   },
-  "app.update.reload-to-update": {
-    "message": "Handang ma-install ang update"
+  "app.world.world-item.incompatible-version": {
+    "message": "Di-magkatugmang bersiyong {version}"
+  },
+  "app.world.world-item.not-played-yet": {
+    "message": "Hindi pa nalalaro"
+  },
+  "app.world.world-item.offline": {
+    "message": "Offline"
   },
   "friends.action.add-friend": {
     "message": "Magdagdag ng kaibigan"
@@ -144,10 +525,10 @@
     "message": "Idagdag ang server"
   },
   "instance.add-server.resource-pack.disabled": {
-    "message": "Hindi pinahihintulotan"
+    "message": "Tanggihan"
   },
   "instance.add-server.resource-pack.enabled": {
-    "message": "Pinahihintulotan"
+    "message": "Payagan"
   },
   "instance.add-server.resource-pack.prompt": {
     "message": "Magpahintulot"
@@ -159,7 +540,7 @@
     "message": "Baguhin ang server"
   },
   "instance.edit-world.hide-from-home": {
-    "message": "Huwag ipakita sa Home na pahina"
+    "message": "Itago sa pahina ng Tahanan"
   },
   "instance.edit-world.name": {
     "message": "Pangalan"
@@ -173,11 +554,11 @@
   "instance.edit-world.title": {
     "message": "Baguhin ang mundo"
   },
-  "instance.filter.disabled": {
-    "message": "Mga hindi pinapagang proyekto"
+  "instance.files.adding-files": {
+    "message": "Idinadagdag ang mga file ({completed}/{total})"
   },
-  "instance.filter.updates-available": {
-    "message": "May bagong mga update"
+  "instance.files.save-as": {
+    "message": "I-save bilang..."
   },
   "instance.server-modal.address": {
     "message": "Adres"
@@ -230,29 +611,14 @@
   "instance.settings.tabs.general.edit-icon.select": {
     "message": "Pumili ng ikono"
   },
-  "instance.settings.tabs.general.library-groups": {
-    "message": "Mga grupo ng librerya"
-  },
-  "instance.settings.tabs.general.library-groups.create": {
-    "message": "Lumikha ng bagong grupo"
-  },
-  "instance.settings.tabs.general.library-groups.description": {
-    "message": "Binibigyan ng mga grupo ng librerya na iyong maayos ang iyong mga instansiya sa iba't-ibang pangkat in iyong librerya."
-  },
-  "instance.settings.tabs.general.library-groups.enter-name": {
-    "message": "Ilagay ang pangalan ng grupo"
-  },
   "instance.settings.tabs.general.name": {
     "message": "Pangalan"
   },
-  "instance.settings.tabs.hooks": {
-    "message": "Mga launch hook"
+  "instance.settings.tabs.general.update-channel.alpha": {
+    "message": "Alpha"
   },
-  "instance.settings.tabs.hooks.custom-hooks": {
-    "message": "Mga custom na launch hook"
-  },
-  "instance.settings.tabs.hooks.description": {
-    "message": "Binibigyan-daan ng mga hook ang mga ekspertong tagagamit na makapagtakbo ng mga system command bago at pagkatapos ma-launch ang laro."
+  "instance.settings.tabs.general.update-channel.beta": {
+    "message": "Beta"
   },
   "instance.settings.tabs.hooks.post-exit": {
     "message": "Post-exist"
@@ -272,9 +638,6 @@
   "instance.settings.tabs.hooks.pre-launch.enter": {
     "message": "Ilagay ang pre-launch command..."
   },
-  "instance.settings.tabs.hooks.title": {
-    "message": "Mga launch hook ng laro"
-  },
   "instance.settings.tabs.hooks.wrapper": {
     "message": "Wrapper"
   },
@@ -287,164 +650,11 @@
   "instance.settings.tabs.installation": {
     "message": "Instalasyon"
   },
-  "instance.settings.tabs.installation.change-version.already-installed.modded": {
-    "message": "Naka-install naman ang {platform} {version} para sa Minecraft {game_version}"
-  },
-  "instance.settings.tabs.installation.change-version.already-installed.vanilla": {
-    "message": "Naka-install naman ang Vanilla {game_version}"
-  },
-  "instance.settings.tabs.installation.change-version.button": {
-    "message": "Palitan ang bersiyon"
-  },
-  "instance.settings.tabs.installation.change-version.button.install": {
-    "message": "I-install"
-  },
-  "instance.settings.tabs.installation.change-version.button.installing": {
-    "message": "Ini-install"
-  },
-  "instance.settings.tabs.installation.change-version.cannot-while-fetching": {
-    "message": "Nagfe-fetch ng mga bersiyon ng modpack"
-  },
-  "instance.settings.tabs.installation.change-version.in-progress": {
-    "message": "Ini-install ang bagong bersiyon"
-  },
-  "instance.settings.tabs.installation.currently-installed": {
-    "message": "Kasalukuyang naka-install"
-  },
-  "instance.settings.tabs.installation.debug-information": {
-    "message": "Impormasyon sa pagdebug:"
-  },
-  "instance.settings.tabs.installation.fetching-modpack-details": {
-    "message": "Nagfe-fetch ng mga detalye ng modpack"
-  },
-  "instance.settings.tabs.installation.game-version": {
-    "message": "Bersiyon ng laro"
-  },
-  "instance.settings.tabs.installation.install": {
-    "message": "I-install"
-  },
-  "instance.settings.tabs.installation.install.in-progress": {
-    "message": "Nag-i-install ngayon"
-  },
   "instance.settings.tabs.installation.loader-version": {
     "message": "Bersiyon ng {loader}"
   },
-  "instance.settings.tabs.installation.minecraft-version": {
-    "message": "Minecraft {version}"
-  },
-  "instance.settings.tabs.installation.no-connection": {
-    "message": "Hindi maka-fetch ng mga detalye ng linked modpack. Mangyaring tingnan ang iyong internet connection."
-  },
-  "instance.settings.tabs.installation.no-loader-versions": {
-    "message": "Hindi magagamit ang {loader} sa Minecraft {version}. Sumubok ng ibang mod loader."
-  },
-  "instance.settings.tabs.installation.no-modpack-found": {
-    "message": "Naka-link itong instansiya sa isang modpack, pero ang modpack na ito ay hindi makikita sa Modrinth."
-  },
-  "instance.settings.tabs.installation.platform": {
-    "message": "Plataporma"
-  },
-  "instance.settings.tabs.installation.reinstall.button": {
-    "message": "I-reinstall ang modpack"
-  },
-  "instance.settings.tabs.installation.reinstall.button.reinstalling": {
-    "message": "Ini-re-reinstall ang modpack"
-  },
-  "instance.settings.tabs.installation.reinstall.confirm.description": {
-    "message": "Ang pagrere-install ay maaaring ma-reset ang lahat ng na-install at binago na kontento sa kung anong hinahandog ng modpack, tatanggalin ang mga mods at kontentong idinagdag mo sa orihinal na modpack. Maaari nitong masiayos ang mga hindi inaasahang pag-uugali kung may pagbabagong naganap sa instansiya, ngunit kung dumedepende na ang iyong mundo sa karagdagang kontento, maaari nitong masira ang mga umiiral na mundo."
-  },
-  "instance.settings.tabs.installation.reinstall.confirm.title": {
-    "message": "Sigurado ka bang gusto mong i-reinstall ang instansiyang ito?"
-  },
-  "instance.settings.tabs.installation.reinstall.description": {
-    "message": "Mare-reset ang mga kontento ng instansiya sa orihinal niyang estado, tatanggalin ang mga mods at kontentong idinagdag mo sa orihinal na modpack."
-  },
-  "instance.settings.tabs.installation.reinstall.title": {
-    "message": "I-reinstall ang modpack"
-  },
-  "instance.settings.tabs.installation.repair.button": {
-    "message": "Ayusin"
-  },
-  "instance.settings.tabs.installation.repair.button.repairing": {
-    "message": "Inaayos"
-  },
-  "instance.settings.tabs.installation.repair.confirm.description": {
-    "message": "Sa pagre-repair, mare-reinstall ang mga dependency ng Minecraft at maghahanap ng mga kurapsiyon. Maaaring maresolbe nito ang mga isyu kung hindi malu-launch ang laro dahil sa mga launcher-related error, ngunit hindi nito mareresolbe ang mga isyu at pag-crash na dulot ng mga na-install na mod."
-  },
-  "instance.settings.tabs.installation.repair.confirm.title": {
-    "message": "Ayusin ang instansiya?"
-  },
-  "instance.settings.tabs.installation.repair.in-progress": {
-    "message": "Inaayos ngayon"
-  },
-  "instance.settings.tabs.installation.reset-selections": {
-    "message": "Sa kasalukuyan i-reset"
-  },
-  "instance.settings.tabs.installation.show-all-versions": {
-    "message": "Ipakita ang lahat ng bersiyon"
-  },
-  "instance.settings.tabs.installation.tooltip.action.change-version": {
-    "message": "palitan ang bersiyon"
-  },
-  "instance.settings.tabs.installation.tooltip.action.install": {
-    "message": "i-install"
-  },
-  "instance.settings.tabs.installation.tooltip.action.reinstall": {
-    "message": "i-reinstall"
-  },
-  "instance.settings.tabs.installation.tooltip.action.repair": {
-    "message": "ayusin"
-  },
-  "instance.settings.tabs.installation.tooltip.cannot-while-installing": {
-    "message": "Hindi makaka-{action} habang nag-i-install"
-  },
-  "instance.settings.tabs.installation.tooltip.cannot-while-offline": {
-    "message": "Hindi makaka-{action} habang nasa offline"
-  },
-  "instance.settings.tabs.installation.tooltip.cannot-while-repairing": {
-    "message": "Hindi makaka-{action} habang nag-aayos"
-  },
-  "instance.settings.tabs.installation.unknown-version": {
-    "message": "(hindi kilalang bersiyon)"
-  },
-  "instance.settings.tabs.installation.unlink.button": {
-    "message": "I-unlink sa instansiya"
-  },
-  "instance.settings.tabs.installation.unlink.confirm.description": {
-    "message": "Kapag ipagpatuloy mo, hindi mo na itong mai-link muli ng hindi gagawa ng bagong instansiya. Hindi ka makakatanggap ng mga update ng modpack at magiging normal na itong."
-  },
-  "instance.settings.tabs.installation.unlink.confirm.title": {
-    "message": "Sigurado ka bang gusto mong i-unlik ang instansiyang ito?"
-  },
-  "instance.settings.tabs.installation.unlink.description": {
-    "message": "Ang instansiyang ito ay naka-link sa isang modpack, ibig sabihin ang mga mod ay hindi mai-update at hindi mo mapapalitan ang mod loader at ang bersiyon ng Minecraft. Permanenteng madi-diskonekta ang instansiyang ito sa modpack kung mag-unlink."
-  },
-  "instance.settings.tabs.installation.unlink.title": {
-    "message": "I-unlink sa modpack"
-  },
-  "instance.settings.tabs.java": {
-    "message": "Java at memorya"
-  },
-  "instance.settings.tabs.java.environment-variables": {
-    "message": "Environment variables"
-  },
   "instance.settings.tabs.java.hooks": {
     "message": "Mga hook"
-  },
-  "instance.settings.tabs.java.java-arguments": {
-    "message": "Mga java argument"
-  },
-  "instance.settings.tabs.java.java-installation": {
-    "message": "Instalasyon ng Java"
-  },
-  "instance.settings.tabs.java.java-memory": {
-    "message": "Memoryang inilaan"
-  },
-  "instance.settings.tabs.window": {
-    "message": "Window"
-  },
-  "instance.settings.tabs.window.custom-window-settings": {
-    "message": "Mga setting sa custom na window"
   },
   "instance.settings.tabs.window.fullscreen": {
     "message": "Fullscreen"
@@ -470,9 +680,6 @@
   "instance.settings.tabs.window.width.enter": {
     "message": "Ilagay ang lapad..."
   },
-  "instance.settings.title": {
-    "message": "Mga Setting"
-  },
   "instance.worlds.a_minecraft_server": {
     "message": "Isang Minecraft Server"
   },
@@ -483,10 +690,7 @@
     "message": "Kopyahin ang adres"
   },
   "instance.worlds.dont_show_on_home": {
-    "message": "Huwag ipakita sa Home"
-  },
-  "instance.worlds.filter.available": {
-    "message": "Magagamit"
+    "message": "Huwag ipakita sa Tahanan"
   },
   "instance.worlds.game_already_open": {
     "message": "Bukas naman ang instansiya"
@@ -496,6 +700,9 @@
   },
   "instance.worlds.incompatible_server": {
     "message": "Hindi magkatugma sa server"
+  },
+  "instance.worlds.linked_server": {
+    "message": "Pinamamahala ng proyektong server"
   },
   "instance.worlds.no_contact": {
     "message": "Hindi makontak ang server"
@@ -509,17 +716,29 @@
   "instance.worlds.play_instance": {
     "message": "Laruin ang instansiya"
   },
-  "instance.worlds.type.server": {
-    "message": "Server"
-  },
-  "instance.worlds.type.singleplayer": {
-    "message": "Pang-isahang laro"
-  },
   "instance.worlds.view_instance": {
     "message": "Tingnan ang instansiya"
   },
   "instance.worlds.world_in_use": {
     "message": "Ginagamit ang mundo"
+  },
+  "minecraft-account.add-account": {
+    "message": "Maglagay ng account"
+  },
+  "minecraft-account.label": {
+    "message": "Minecraft account"
+  },
+  "minecraft-account.not-signed-in": {
+    "message": "Hindi pa naka sign in"
+  },
+  "minecraft-account.remove-account": {
+    "message": "Itanggal ang account"
+  },
+  "minecraft-account.select-account": {
+    "message": "Pumili ng account"
+  },
+  "minecraft-account.sign-in": {
+    "message": "Mag sign in kay Minecraft"
   },
   "search.filter.locked.instance": {
     "message": "Sagot na ng instansiya"
@@ -532,5 +751,8 @@
   },
   "search.filter.locked.instance.sync": {
     "message": "Maki-sync sa instansiya"
+  },
+  "search.filter.locked.server-environment.title": {
+    "message": "Mga mod sa panig ng client lamang ang maidadaragdag sa instansiyang server"
   }
 }

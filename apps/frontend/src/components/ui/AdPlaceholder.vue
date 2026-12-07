@@ -3,7 +3,7 @@
 		<AutoLink
 			:to="currentAd.link"
 			:aria-label="currentAd.description"
-			class="flex max-h-[250px] min-h-[250px] min-w-[300px] max-w-[300px] flex-col gap-4 rounded-[inherit] bg-bg-raised"
+			class="flex max-h-[250px] min-h-[250px] min-w-[300px] max-w-[300px] flex-col gap-4 rounded-[inherit] border border-solid border-surface-4 bg-surface-3"
 		>
 			<img
 				:src="currentAd.light"
@@ -19,7 +19,7 @@
 			/>
 		</AutoLink>
 		<div
-			class="absolute top-0 flex items-center justify-center overflow-hidden rounded-2xl bg-bg-raised"
+			class="absolute top-0 flex items-center justify-center overflow-hidden rounded-2xl border border-solid border-surface-4 bg-surface-3"
 		>
 			<div id="modrinth-rail-1" />
 		</div>
@@ -27,8 +27,6 @@
 </template>
 <script setup>
 import { AutoLink } from '@modrinth/ui'
-
-const flags = useFeatureFlags()
 
 useHead({
 	script: [
@@ -48,7 +46,6 @@ useHead({
 		},
 		{
 			src: '/inmobi.js',
-			async: true,
 		},
 	],
 	link: [
@@ -61,23 +58,15 @@ useHead({
 })
 
 const AD_PRESETS = {
-	medal: {
-		light: 'https://cdn-raw.modrinth.com/modrinth-hosting-medal-light.webp',
-		dark: 'https://cdn-raw.modrinth.com/modrinth-hosting-medal-dark.webp',
-		description: 'Host your next server with Modrinth Hosting',
-		link: '/hosting?plan&ref=medal',
-	},
 	'modrinth-hosting': {
-		light: 'https://cdn-raw.modrinth.com/modrinth-hosting-light.webp',
-		dark: 'https://cdn-raw.modrinth.com/modrinth-hosting-dark.webp',
-		description: 'Host your next server with Modrinth Hosting',
+		light: 'https://cdn.modrinth.com/hosting-oct-26-light.webp',
+		dark: 'https://cdn.modrinth.com/hosting-oct-26-dark.webp',
+		description: 'Get your next server on Modrinth.',
 		link: '/hosting',
 	},
 }
 
-const currentAd = computed(() =>
-	flags.value.enableMedalPromotion ? AD_PRESETS.medal : AD_PRESETS['modrinth-hosting'],
-)
+const currentAd = computed(() => AD_PRESETS['modrinth-hosting'])
 
 onMounted(() => {
 	window.tude = window.tude || { cmd: [] }
@@ -114,24 +103,15 @@ iframe[id^='google_ads_iframe'] {
 	color: var(--color-base);
 }
 
-#qc-cmp2-ui::before {
-	background: var(--color-raised-bg);
-}
-
+#qc-cmp2-ui::before,
 #qc-cmp2-ui::after {
 	background: var(--color-raised-bg);
 }
 
-#qc-cmp2-ui button[mode='primary'] {
+#qc-cmp2-ui button[mode='primary'],
+#qc-cmp2-ui button[mode='secondary'] {
 	background: var(--color-brand);
 	color: var(--color-accent-contrast);
-	border-radius: var(--radius-lg);
-	border: none;
-}
-
-#qc-cmp2-ui button[mode='secondary'] {
-	background: var(--color-button-bg);
-	color: var(--color-base);
 	border-radius: var(--radius-lg);
 	border: none;
 }

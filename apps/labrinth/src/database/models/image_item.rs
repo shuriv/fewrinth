@@ -1,11 +1,13 @@
 use super::ids::*;
-use crate::database::redis::RedisPool;
-use crate::{database::models::DatabaseError, models::images::ImageContext};
+use crate::database::PgTransaction;
+use crate::models::images::ImageContext;
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
+use xredis::RedisPool;
 
-const IMAGES_NAMESPACE: &str = "images";
+const IMAGES_NAMESPACE: &str = "images:v4";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DBImage {
@@ -28,8 +30,8 @@ pub struct DBImage {
 impl DBImage {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             INSERT INTO uploaded_images (
@@ -51,18 +53,21 @@ impl DBImage {
             self.thread_message_id.map(|x| x.0),
             self.report_id.map(|x| x.0),
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting uploaded image")?;
 
         Ok(())
     }
 
     pub async fn remove(
         id: DBImageId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        transaction: &mut PgTransaction<'_>,
         redis: &RedisPool,
-    ) -> Result<Option<()>, DatabaseError> {
-        let image = Self::get(id, &mut **transaction, redis).await?;
+    ) -> Result<Option<()>> {
+        let image = Self::get(id, &mut *transaction, redis)
+            .await
+            .context("fetching uploaded image to remove")?;
 
         if let Some(image) = image {
             sqlx::query!(
@@ -72,10 +77,13 @@ impl DBImage {
                 ",
                 id as DBImageId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("deleting uploaded image")?;
 
-            DBImage::clear_cache(image.id, redis).await?;
+            DBImage::clear_cache(image.id, redis)
+                .await
+                .context("clearing removed uploaded image cache")?;
 
             Ok(Some(()))
         } else {
@@ -85,8 +93,8 @@ impl DBImage {
 
     pub async fn get_many_contexted(
         context: ImageContext,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Vec<DBImage>, sqlx::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> std::result::Result<Vec<DBImage>, sqlx::Error> {
         // Set all of project_id, version_id, thread_message_id, report_id to None
         // Then set the one that is relevant to Some
 
@@ -137,7 +145,7 @@ impl DBImage {
             report_id.map(|x| x.0),
 
         )
-        .fetch(&mut **transaction)
+        .fetch(&mut *transaction)
         .map_ok(|row| {
             let id = DBImageId(row.id);
 
@@ -163,12 +171,13 @@ impl DBImage {
         id: DBImageId,
         executor: E,
         redis: &RedisPool,
-    ) -> Result<Option<DBImage>, DatabaseError>
+    ) -> Result<Option<DBImage>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         DBImage::get_many(&[id], executor, redis)
             .await
+            .context("fetching uploaded image")
             .map(|x| x.into_iter().next())
     }
 
@@ -176,9 +185,9 @@ impl DBImage {
         image_ids: &[DBImageId],
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBImage>, DatabaseError>
+    ) -> Result<Vec<DBImage>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         use futures::TryStreamExt;
 
@@ -186,7 +195,7 @@ impl DBImage {
             IMAGES_NAMESPACE,
             &image_ids.iter().map(|x| x.0).collect::<Vec<_>>(),
             |image_ids| async move {
-                let images = sqlx::query!(
+                sqlx::query!(
                     "
                     SELECT id, url, raw_url, size, created, owner_id, context, mod_id, version_id, thread_message_id, report_id
                     FROM uploaded_images
@@ -212,24 +221,28 @@ impl DBImage {
                         };
 
                         acc.insert(i.id, img);
-                        async move { Ok(acc) }
+                        async move { Ok::<_, sqlx::Error>(acc) }
                     })
-                    .await?;
-
-                Ok(images)
+                    .await
             },
-        ).await?;
+        )
+        .await
+        .context("fetching cached uploaded images")?;
 
         Ok(val)
     }
 
-    pub async fn clear_cache(
-        id: DBImageId,
-        redis: &RedisPool,
-    ) -> Result<(), DatabaseError> {
-        let mut redis = redis.connect().await?;
+    pub async fn clear_cache(id: DBImageId, redis: &RedisPool) -> Result<()> {
+        let mut redis = redis
+            .connect()
+            .await
+            .context("connecting to redis to clear uploaded image cache")?;
+        let key = redis.key().entity(IMAGES_NAMESPACE, id.0);
 
-        redis.delete(IMAGES_NAMESPACE, id.0).await?;
+        redis
+            .delete(&key)
+            .await
+            .context("clearing uploaded image cache")?;
         Ok(())
     }
 }

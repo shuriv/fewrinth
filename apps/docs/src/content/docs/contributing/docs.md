@@ -18,7 +18,7 @@ pnpm docs:dev
 
 The site runs on port 4321 with hot reloading enabled.
 
-#### Ready to open a PR?
+## Ready to open a PR?
 
 There is no linting requirement for documentation changes, but please check your writing and run `pnpm docs:build`
 before submitting a pull request.

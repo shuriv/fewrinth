@@ -13,6 +13,10 @@ export interface FieldConfig {
 	pattern?: string
 	validate?: (value: string) => string | null
 	autocomplete?: string
+	dependsOn?: {
+		field: string
+		value?: string | string[]
+	}
 }
 
 export interface RailConfig {
@@ -330,6 +334,10 @@ export const MURALPAY_RAILS: Record<string, RailConfig> = {
 					defaultMessage: 'Enter PIX email',
 				}),
 				autocomplete: 'email',
+				dependsOn: {
+					field: 'pixAccountType',
+					value: 'EMAIL',
+				},
 			},
 			{
 				name: 'pixPhone',
@@ -341,17 +349,28 @@ export const MURALPAY_RAILS: Record<string, RailConfig> = {
 					defaultMessage: '+55...',
 				}),
 				autocomplete: 'tel',
+				dependsOn: {
+					field: 'pixAccountType',
+					value: 'PHONE',
+				},
 			},
 			{
 				name: 'branchCode',
 				type: 'text',
-				label: defineMessage({ id: 'muralpay.field.branch-code', defaultMessage: 'Branch code' }),
+				label: defineMessage({
+					id: 'muralpay.field.random-key',
+					defaultMessage: 'Random key',
+				}),
 				required: true,
 				placeholder: defineMessage({
-					id: 'muralpay.placeholder.enter-branch-code',
-					defaultMessage: 'Enter branch code',
+					id: 'muralpay.placeholder.enter-random-key',
+					defaultMessage: 'Enter random key',
 				}),
 				autocomplete: 'off',
+				dependsOn: {
+					field: 'pixAccountType',
+					value: 'BANK_ACCOUNT',
+				},
 			},
 			{
 				name: 'documentNumber',
@@ -1003,4 +1022,37 @@ export function getRailConfig(railId: string): RailConfig | undefined {
 
 export function findRail(railCode: string): RailConfig | undefined {
 	return Object.values(MURALPAY_RAILS).find((rail) => rail.railCode === railCode)
+}
+
+export const MURALPAY_BLOCKED_COUNTRIES = ['CU', 'IR', 'KP', 'RU', 'BY', 'VE']
+export const MURALPAY_BLOCKED_SUBDIVISIONS: Record<string, MessageDescriptor> = {
+	'UA-43': defineMessage({
+		id: 'muralpay.blocked-region.crimea',
+		defaultMessage: 'Crimea',
+	}),
+	'UA-40': defineMessage({
+		id: 'muralpay.blocked-region.sevastopol',
+		defaultMessage: 'Sevastopol',
+	}),
+	'UA-14': defineMessage({
+		id: 'muralpay.blocked-region.donetsk',
+		defaultMessage: 'Donetsk',
+	}),
+	'UA-09': defineMessage({
+		id: 'muralpay.blocked-region.luhansk',
+		defaultMessage: 'Luhansk',
+	}),
+}
+
+export function getBlockedSubdivision(
+	country: string,
+	state: string,
+): MessageDescriptor | undefined {
+	if (!country || !state) return undefined
+	const code = state.startsWith(`${country}-`) ? state : `${country}-${state}`
+	return MURALPAY_BLOCKED_SUBDIVISIONS[code]
+}
+
+export function isMuralpayBlockedRegion(country: string, state: string): boolean {
+	return MURALPAY_BLOCKED_COUNTRIES.includes(country) || !!getBlockedSubdivision(country, state)
 }

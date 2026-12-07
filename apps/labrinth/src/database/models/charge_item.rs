@@ -1,9 +1,11 @@
+use crate::database::PgTransaction;
 use crate::database::models::{
-    DBChargeId, DBProductPriceId, DBUserId, DBUserSubscriptionId, DatabaseError,
+    DBChargeId, DBProductPriceId, DBUserId, DBUserSubscriptionId,
 };
 use crate::models::billing::{
     ChargeStatus, ChargeType, PaymentPlatform, PriceDuration,
 };
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use std::convert::{TryFrom, TryInto};
 
@@ -123,8 +125,8 @@ macro_rules! select_charges_with_predicate {
 impl DBCharge {
     pub async fn upsert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBChargeId, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DBChargeId> {
         sqlx::query!(
             r#"
             INSERT INTO charges (id, user_id, price_id, amount, currency_code, charge_type, status, due, last_attempt, subscription_id, subscription_interval, payment_platform, payment_platform_id, parent_charge_id, net, tax_amount, tax_platform_id, tax_last_updated, tax_drift_loss, tax_transaction_version, tax_platform_accounting_time)
@@ -173,64 +175,68 @@ impl DBCharge {
             self.tax_transaction_version,
             self.tax_platform_accounting_time,
         )
-            .execute(&mut **transaction)
-        .await?;
+            .execute(&mut *transaction)
+        .await
+        .context("upserting charge")?;
 
         Ok(self.id)
     }
 
     pub async fn get(
         id: DBChargeId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Option<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Option<DBCharge>> {
         let id = id.0;
         let res = select_charges_with_predicate!("WHERE id = $1", id)
             .fetch_optional(exec)
-            .await?;
+            .await
+            .context("fetching charge")?;
 
         Ok(res.and_then(|r| r.try_into().ok()))
     }
 
     pub async fn get_from_user(
         user_id: DBUserId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBCharge>> {
         let user_id = user_id.0;
         let res = select_charges_with_predicate!(
             "WHERE user_id = $1 ORDER BY due DESC",
             user_id
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching charges for user")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing charges for user")
     }
 
     pub async fn get_children(
         charge_id: DBChargeId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBCharge>> {
         let charge_id = charge_id.0;
         let res = select_charges_with_predicate!(
             "WHERE parent_charge_id = $1",
             charge_id
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching child charges")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing child charges")
     }
 
     pub async fn get_open_subscription(
         user_subscription_id: DBUserSubscriptionId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Option<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Option<DBCharge>> {
         let user_subscription_id = user_subscription_id.0;
         let res = select_charges_with_predicate!(
             "WHERE
@@ -240,14 +246,15 @@ impl DBCharge {
             user_subscription_id
         )
         .fetch_optional(exec)
-        .await?;
+        .await
+        .context("fetching open subscription charge")?;
 
         Ok(res.and_then(|r| r.try_into().ok()))
     }
 
     pub async fn get_chargeable(
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBCharge>> {
         let charge_type = ChargeType::Subscription.as_str();
         let res = select_charges_with_predicate!(
             r#"
@@ -261,17 +268,18 @@ impl DBCharge {
             charge_type
         )
             .fetch_all(exec)
-            .await?;
+            .await
+            .context("fetching chargeable charges")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing chargeable charges")
     }
 
     pub async fn get_unprovision(
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBCharge>> {
         let charge_type = ChargeType::Subscription.as_str();
         let res = select_charges_with_predicate!(
             r#"
@@ -288,17 +296,18 @@ impl DBCharge {
             charge_type
         )
             .fetch_all(exec)
-            .await?;
+            .await
+            .context("fetching charges to unprovision")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing charges to unprovision")
     }
 
     pub async fn get_cancellable(
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBCharge>> {
         let charge_type = ChargeType::Subscription.as_str();
         let res = select_charges_with_predicate!(
             r#"
@@ -309,12 +318,13 @@ impl DBCharge {
             charge_type
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching cancellable charges")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing cancellable charges")
     }
 
     /// Returns all charges that need to have their tax amount updated.
@@ -327,9 +337,9 @@ impl DBCharge {
     ///
     /// This also locks the charges.
     pub async fn get_updateable_lock(
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
         limit: i64,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+    ) -> Result<Vec<DBCharge>> {
         let res = select_charges_with_predicate!(
 			"
 			INNER JOIN users u ON u.id = charges.user_id
@@ -346,22 +356,23 @@ impl DBCharge {
 			limit
 		)
 		.fetch_all(exec)
-		.await?;
+		.await
+		.context("fetching charges requiring tax updates")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing charges requiring tax updates")
     }
 
     /// Returns all charges which are missing a tax identifier, that is, are succeeded and haven't been assigned a tax identifier yet.
     ///
     /// Charges are locked.
     pub async fn get_missing_tax_identifier_lock(
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
         offset: i64,
         limit: i64,
-    ) -> Result<Vec<DBCharge>, DatabaseError> {
+    ) -> Result<Vec<DBCharge>> {
         let res = select_charges_with_predicate!(
             "
 			WHERE
@@ -377,18 +388,19 @@ impl DBCharge {
             limit
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching charges missing tax identifiers")?;
 
-        Ok(res
-            .into_iter()
+        res.into_iter()
             .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .collect::<Result<Vec<_>, serde_json::Error>>()
+            .context("parsing charges missing tax identifiers")
     }
 
     pub async fn remove(
         id: DBChargeId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             DELETE FROM charges
@@ -396,8 +408,9 @@ impl DBCharge {
             ",
             id.0 as i64
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing charge")?;
 
         Ok(())
     }

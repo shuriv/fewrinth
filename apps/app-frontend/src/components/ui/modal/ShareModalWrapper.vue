@@ -1,10 +1,7 @@
+<!-- @deprecated Use ShareModal from @modrinth/ui directly. Ads/noblur now handled by injectModalBehavior. -->
 <script setup lang="ts">
 import { ShareModal } from '@modrinth/ui'
 import { ref } from 'vue'
-
-import { useTheming } from '@/store/theme.ts'
-
-const themeStore = useTheming()
 
 defineProps({
 	header: {
@@ -13,7 +10,7 @@ defineProps({
 	},
 	shareTitle: {
 		type: String,
-		default: 'Modrinth',
+		default: 'Fewrinth',
 	},
 	shareText: {
 		type: String,
@@ -49,6 +46,5 @@ defineExpose({
 		:share-text="shareText"
 		:link="link"
 		:open-in-new-tab="openInNewTab"
-		:noblur="!themeStore.advancedRendering"
 	/>
 </template>

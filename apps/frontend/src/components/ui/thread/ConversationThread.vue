@@ -1,307 +1,665 @@
 <template>
 	<div>
-		<Modal
+		<NewModal
 			ref="modalSubmit"
-			:header="isRejected(project) ? 'Resubmit for review' : 'Submit for review'"
+			:header="
+				formatMessage(
+					isRejected(project)
+						? messages.resubmitModalHeaderResubmitting
+						: messages.resubmitModalHeaderSubmitting,
+				)
+			"
 		>
-			<div class="modal-submit universal-body">
-				<span>
-					You're submitting <span class="project-title">{{ project.title }}</span> to be reviewed
-					again by the moderators.
-				</span>
-				<span>
-					Make sure you have addressed the comments from the moderation team.
-					<span class="known-errors">
-						Repeated submissions without addressing the moderators' comments may result in an
-						account suspension.
-					</span>
-				</span>
+			<div class="flex max-w-[35rem] flex-col gap-3">
+				<p class="m-0">
+					<IntlFormatted
+						:message-id="
+							isRejected(project)
+								? messages.resubmitModalDescription
+								: messages.submitModalDescription
+						"
+						:values="{ projectTitle: project.title }"
+					>
+						<template #project-title="{ children }">
+							<span class="font-semibold text-contrast">
+								<component :is="() => children" />
+							</span>
+						</template>
+					</IntlFormatted>
+				</p>
+				<p class="m-0">{{ formatMessage(messages.resubmitModalReminder) }}</p>
+				<p class="m-0 font-semibold text-red">
+					{{ formatMessage(messages.resubmitModalWarning) }}
+				</p>
 				<Checkbox
 					v-model="submissionConfirmation"
-					description="Confirm I have addressed the messages from the moderators"
+					:description="formatMessage(messages.resubmitModalConfirmationDescription)"
 				>
-					I confirm that I have properly addressed the moderators' comments.
+					{{ formatMessage(messages.resubmitModalConfirmationLabel) }}
 				</Checkbox>
-				<div class="input-group push-right">
-					<button
-						class="iconified-button moderation-button"
-						:disabled="!submissionConfirmation"
-						@click="resubmit()"
+				<div class="flex flex-wrap items-center justify-end gap-2">
+					<Button type="outlined" @click="modalSubmit.hide()">
+						<XIcon aria-hidden="true" />
+						{{ formatMessage(commonMessages.cancelButton) }}
+					</Button>
+					<Tooltip
+						:disabled="!reviewSubmissionDisabled"
+						:text="formatMessage(messages.resubmitRequiredActionsTooltip)"
 					>
-						<ScaleIcon aria-hidden="true" />
-						Resubmit for review
-					</button>
+						<Button
+							type="colored"
+							color="orange"
+							:disabled="!submissionConfirmation || isLoading || reviewSubmissionDisabled"
+							@click="runBlockingAction('resubmit-modal', resubmit)"
+						>
+							<SpinnerIcon
+								v-if="loadingAction === 'resubmit-modal'"
+								class="animate-spin"
+								aria-hidden="true"
+							/>
+							<ScaleIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.actionResubmitForReview) }}
+						</Button>
+					</Tooltip>
 				</div>
 			</div>
-		</Modal>
-		<Modal ref="modalReply" header="Reply to thread">
-			<div class="modal-submit universal-body">
-				<span>
-					Your project is already approved. As such, the moderation team does not actively monitor
-					this thread. However, they may still see your message if there is a problem with your
-					project.
-				</span>
-				<span>
-					If you need to get in contact with the moderation team, please use the
-					<a class="text-link" href="https://support.modrinth.com" target="_blank">
-						Modrinth Help Center
-					</a>
-					and click the green bubble to contact support.
-				</span>
+		</NewModal>
+		<NewModal ref="modalReply" :header="formatMessage(messages.replyModalHeader)">
+			<div class="flex max-w-[45rem] flex-col gap-3">
+				<p class="m-0">{{ formatMessage(messages.replyModalDescription) }}</p>
+				<p class="m-0">
+					<IntlFormatted :message-id="messages.replyModalHelpCenterNote">
+						<template #help-center-link="{ children }">
+							<a class="text-link" href="https://support.modrinth.com" target="_blank">
+								<component :is="() => children" />
+							</a>
+						</template>
+					</IntlFormatted>
+				</p>
 				<Checkbox
 					v-model="replyConfirmation"
-					description="Confirm moderators do not actively monitor this"
+					:description="formatMessage(messages.replyModalConfirmationDescription)"
 				>
-					I acknowledge that the moderators do not actively monitor the thread.
+					{{ formatMessage(messages.replyModalConfirmationLabel) }}
 				</Checkbox>
-				<div class="input-group push-right">
-					<button
-						class="btn btn-primary"
-						:disabled="!replyConfirmation"
-						@click="sendReplyFromModal()"
+				<div class="flex flex-wrap items-center justify-end gap-2">
+					<Button type="outlined" @click="modalReply.hide()">
+						<XIcon aria-hidden="true" />
+						{{ formatMessage(commonMessages.cancelButton) }}
+					</Button>
+					<Button
+						type="colored"
+						color="brand"
+						:disabled="!replyConfirmation || isLoading"
+						@click="runBlockingAction('reply-modal', () => sendReplyFromModal())"
 					>
-						<ReplyIcon aria-hidden="true" />
-						Reply to thread
-					</button>
+						<SpinnerIcon
+							v-if="loadingAction === 'reply-modal'"
+							class="animate-spin"
+							aria-hidden="true"
+						/>
+						<ReplyIcon v-else aria-hidden="true" />
+						{{ formatMessage(messages.actionReplyToThread) }}
+					</Button>
 				</div>
 			</div>
-		</Modal>
-		<div v-if="flags.developerMode" class="thread-id">
+		</NewModal>
+		<div v-if="flags.showThreadIds" class="mx-4 mb-3 font-semibold">
 			Thread ID:
 			<CopyCode :text="thread.id" />
 		</div>
-		<div v-if="sortedMessages.length > 0" class="messages universal-card recessed">
-			<ThreadMessage
-				v-for="message in sortedMessages"
-				:key="'message-' + message.id"
-				:thread="thread"
-				:message="message"
-				:members="members"
-				:report="report"
-				:auth="auth"
-				raised
-				@update-thread="() => updateThreadLocal()"
-			/>
-		</div>
-		<template v-if="report && report.closed">
-			<p>This thread is closed and new messages cannot be sent to it.</p>
-			<button v-if="isStaff(auth.user)" class="iconified-button" @click="reopenReport()">
-				<CheckCircleIcon aria-hidden="true" />
-				Reopen thread
-			</button>
-		</template>
-		<template v-else-if="!report || !report.closed">
-			<div class="markdown-editor-spacing">
-				<MarkdownEditor
-					v-model="replyBody"
-					:placeholder="sortedMessages.length > 0 ? 'Reply to thread...' : 'Send a message...'"
-					:on-image-upload="onUploadImage"
+		<div v-bind="$attrs" class="flex flex-col">
+			<div
+				v-if="sortedMessages.length > 0 || (isStaff(auth.user) && thread.issues?.length)"
+				class="flex flex-col pt-2"
+			>
+				<ThreadTimeline
+					:project-owner-id="projectOwnerId"
+					:messages="thread.messages"
+					:issues="thread.issues"
+					:members="members"
+					:report="report"
+					:auth="auth"
+					raised
+					image-previews
+					@update-thread="() => updateThreadLocal()"
+					@open-image="openImage"
 				/>
 			</div>
-			<div class="input-group">
-				<button
-					v-if="sortedMessages.length > 0"
-					class="btn btn-primary"
-					:disabled="!replyBody"
-					@click="isApproved(project) && !isStaff(auth.user) ? openReplyModal() : sendReply()"
-				>
-					<ReplyIcon aria-hidden="true" />
-					Reply
-				</button>
-				<button
-					v-else
-					class="btn btn-primary"
-					:disabled="!replyBody"
-					@click="isApproved(project) && !isStaff(auth.user) ? openReplyModal() : sendReply()"
-				>
-					<SendIcon aria-hidden="true" />
-					Send
-				</button>
-				<button
+			<div v-if="report && report.closed" class="m-4 mt-2 flex flex-col gap-4">
+				<p class="m-0">{{ formatMessage(messages.closedThreadDescription) }}</p>
+				<Button
 					v-if="isStaff(auth.user)"
-					class="btn"
-					:disabled="!replyBody"
-					@click="sendReply(null, true)"
+					:disabled="isLoading"
+					class="w-fit"
+					@click="runBlockingAction('reopen', () => reopenReport())"
 				>
-					<ScaleIcon aria-hidden="true" />
-					Add private note
-				</button>
-				<template v-if="currentMember && !isStaff(auth.user)">
-					<template v-if="isRejected(project)">
-						<button
-							v-if="replyBody"
-							class="iconified-button moderation-button"
-							@click="openResubmitModal(true)"
-						>
-							<ScaleIcon aria-hidden="true" />
-							Resubmit for review with reply
-						</button>
-						<button
-							v-else
-							class="iconified-button moderation-button"
-							@click="openResubmitModal(false)"
-						>
-							<ScaleIcon aria-hidden="true" />
-							Resubmit for review
-						</button>
-					</template>
-				</template>
-				<div class="spacer"></div>
-				<div class="input-group extra-options">
-					<template v-if="report">
-						<template v-if="isStaff(auth.user)">
-							<button
-								v-if="replyBody"
-								class="iconified-button danger-button"
-								@click="closeReport(true)"
-							>
-								<CheckCircleIcon aria-hidden="true" />
-								Close with reply
-							</button>
-							<button v-else class="iconified-button danger-button" @click="closeReport()">
-								<CheckCircleIcon aria-hidden="true" />
-								Close thread
-							</button>
+					<SpinnerIcon v-if="loadingAction === 'reopen'" class="animate-spin" aria-hidden="true" />
+					<CheckCircleIcon v-else aria-hidden="true" />
+					{{ formatMessage(messages.actionReopenThread) }}
+				</Button>
+			</div>
+			<template v-else-if="!report || !report.closed">
+				<div class="mx-4 mt-2">
+					<MarkdownEditor
+						ref="replyEditor"
+						v-model="replyBody"
+						:disabled="isLoading"
+						:placeholder="
+							formatMessage(
+								sortedMessages.length > 0
+									? messages.replyEditorPlaceholderReply
+									: messages.replyEditorPlaceholderSend,
+							)
+						"
+						:on-image-upload="onUploadImage"
+					>
+						<template #preview="{ value }">
+							<IssueMessage :message="value" highlighted />
 						</template>
-					</template>
-					<template v-if="project">
-						<template v-if="isStaff(auth.user)">
-							<button
-								v-if="replyBody"
-								class="btn btn-green"
-								:disabled="isApproved(project)"
-								@click="sendReply(requestedStatus)"
+					</MarkdownEditor>
+				</div>
+				<div v-if="replyFacets.length" class="mx-4 mt-3 flex flex-col gap-2">
+					<p class="m-0 text-sm text-secondary">
+						{{ formatMessage(messages.replyAddresses) }}
+					</p>
+					<Checkbox
+						v-for="facet in replyFacets"
+						:key="facet.id"
+						:model-value="selectedReplyFacetIds.includes(facet.id)"
+						:disabled="isLoading"
+						@update:model-value="selectReplyFacet(facet.id, $event)"
+					>
+						{{ facet.label }}
+					</Checkbox>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-4 p-4 pt-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<Button
+							v-if="sortedMessages.length > 0"
+							type="colored"
+							color="brand"
+							:disabled="!replyBody.trim() || isLoading"
+							@click="
+								isApproved(project) && !isStaff(auth.user)
+									? openReplyModal()
+									: runBlockingAction('reply', () => sendReply())
+							"
+						>
+							<SpinnerIcon
+								v-if="loadingAction === 'reply'"
+								class="animate-spin"
+								aria-hidden="true"
+							/>
+							<ReplyIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.actionReply) }}
+						</Button>
+						<Button
+							v-else
+							:disabled="!replyBody.trim() || isLoading"
+							@click="
+								isApproved(project) && !isStaff(auth.user)
+									? openReplyModal()
+									: runBlockingAction('send', () => sendReply())
+							"
+						>
+							<SpinnerIcon
+								v-if="loadingAction === 'send'"
+								class="animate-spin"
+								aria-hidden="true"
+							/>
+							<SendIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.actionSend) }}
+						</Button>
+						<Button
+							v-if="isStaff(auth.user)"
+							:disabled="!replyBody.trim() || isLoading"
+							@click="runBlockingAction('private-note', () => sendReply(null, true))"
+						>
+							<SpinnerIcon
+								v-if="loadingAction === 'private-note'"
+								class="animate-spin"
+								aria-hidden="true"
+							/>
+							<StickyNotePlusIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.actionAddPrivateNote) }}
+						</Button>
+						<template v-if="currentMember && !currentMember.staffOnly">
+							<template v-if="isRejected(project)">
+								<Tooltip
+									:disabled="!reviewSubmissionDisabled"
+									:text="formatMessage(messages.resubmitRequiredActionsTooltip)"
+								>
+									<Button
+										v-if="replyBody"
+										:disabled="isLoading || reviewSubmissionDisabled"
+										@click="openResubmitModal(true)"
+									>
+										<ScaleIcon aria-hidden="true" />
+										{{ formatMessage(messages.actionResubmitForReviewWithReply) }}
+									</Button>
+									<Button
+										v-else
+										:disabled="isLoading || reviewSubmissionDisabled"
+										@click="openResubmitModal(false)"
+									>
+										<ScaleIcon aria-hidden="true" />
+										{{ formatMessage(messages.actionResubmitForReview) }}
+									</Button>
+								</Tooltip>
+							</template>
+						</template>
+					</div>
+					<div class="ml-auto flex flex-wrap items-center gap-2">
+						<slot name="actions" :is-loading="isLoading" />
+						<template v-if="report">
+							<Button
+								v-if="isStaff(auth.user) && replyBody"
+								type="colored"
+								color="red"
+								:disabled="isLoading"
+								@click="runBlockingAction('close-with-reply', () => closeReport(true))"
 							>
-								<CheckIcon aria-hidden="true" />
-								Approve with reply
-							</button>
-							<button
+								<SpinnerIcon
+									v-if="loadingAction === 'close-with-reply'"
+									class="animate-spin"
+									aria-hidden="true"
+								/>
+								<CheckCircleIcon v-else aria-hidden="true" />
+								{{ formatMessage(messages.actionCloseWithReply) }}
+							</Button>
+							<Button
 								v-else
-								class="btn btn-green"
-								:disabled="isApproved(project)"
-								@click="setStatus(requestedStatus)"
+								:disabled="isLoading"
+								@click="runBlockingAction('close', () => closeReport())"
 							>
-								<CheckIcon aria-hidden="true" />
-								Approve
-							</button>
-							<div class="joined-buttons">
-								<button
+								<SpinnerIcon
+									v-if="loadingAction === 'close'"
+									class="animate-spin"
+									aria-hidden="true"
+								/>
+								<CheckCircleIcon v-else aria-hidden="true" />
+								{{ formatMessage(messages.actionCloseThread) }}
+							</Button>
+						</template>
+						<template v-if="project">
+							<template v-if="isStaff(auth.user)">
+								<Button
 									v-if="replyBody"
-									class="btn btn-danger"
-									:disabled="project.status === 'rejected'"
-									@click="sendReply('rejected')"
+									type="colored"
+									color="green"
+									:disabled="isApproved(project) || isLoading"
+									@click="runBlockingAction('approve-with-reply', () => sendReply(requestedStatus))"
 								>
-									<XIcon aria-hidden="true" />
-									Reject with reply
-								</button>
-								<button
+									<SpinnerIcon
+										v-if="loadingAction === 'approve-with-reply'"
+										class="animate-spin"
+										aria-hidden="true"
+									/>
+									<CheckIcon v-else aria-hidden="true" />
+									{{ formatMessage(messages.actionApproveWithReply) }}
+								</Button>
+								<Button
 									v-else
-									class="btn btn-danger"
-									:disabled="project.status === 'rejected'"
-									@click="setStatus('rejected')"
+									type="colored"
+									color="green"
+									:disabled="isApproved(project) || isLoading"
+									@click="runBlockingAction('approve', () => setStatus(requestedStatus))"
 								>
-									<XIcon aria-hidden="true" />
-									Reject
-								</button>
-								<OverflowMenu
-									class="btn btn-danger btn-dropdown-animation icon-only"
+									<SpinnerIcon
+										v-if="loadingAction === 'approve'"
+										class="animate-spin"
+										aria-hidden="true"
+									/>
+									<CheckIcon v-else aria-hidden="true" />
+									{{ formatMessage(messages.actionApprove) }}
+								</Button>
+								<SplitButton
+									type="colored"
+									color="red"
+									:menu-label="formatMessage(commonMessages.moreOptionsButton)"
+									:disabled="isLoading"
+									:primary-disabled="project.status === 'rejected'"
 									:options="
 										replyBody
 											? [
 													{
 														id: 'withhold-reply',
-														color: 'danger',
-														action: () => {
-															sendReply('withheld')
-														},
+														label: formatMessage(messages.actionWithholdWithReply),
+														tone: 'orange',
 														hoverFilled: true,
-														disabled: project.status === 'withheld',
+														action: () =>
+															runBlockingAction('withhold-reply', () => sendReply('withheld')),
+														disabled: project.status === 'withheld' || isLoading,
 													},
 													{
 														id: 'send-to-review-reply',
-														action: () => {
-															sendReply('processing', true)
-														},
+														label: formatMessage(messages.actionSendToReviewWithReply),
+														tone: 'orange',
 														hoverFilled: true,
-														disabled: project.status === 'processing',
+														action: () =>
+															runBlockingAction('send-to-review-reply', () =>
+																sendReply('processing', true),
+															),
+														disabled: project.status === 'processing' || isLoading,
 													},
 												]
 											: [
 													{
 														id: 'withhold',
-														color: 'danger',
-														action: () => {
-															setStatus('withheld')
-														},
+														label: formatMessage(messages.actionWithhold),
+														tone: 'orange',
 														hoverFilled: true,
-														disabled: project.status === 'withheld',
+														action: () =>
+															runBlockingAction('withhold', () => setStatus('withheld')),
+														disabled: project.status === 'withheld' || isLoading,
 													},
 													{
 														id: 'send-to-review',
-														action: () => {
-															setStatus('processing')
-														},
+														label: formatMessage(messages.actionSendToReview),
+														tone: 'orange',
 														hoverFilled: true,
-														disabled: project.status === 'processing',
+														action: () =>
+															runBlockingAction('send-to-review', () => setStatus('processing')),
+														disabled: project.status === 'processing' || isLoading,
 													},
 												]
 									"
+									@click="
+										replyBody
+											? runBlockingAction('reject-with-reply', () => sendReply('rejected'))
+											: runBlockingAction('reject', () => setStatus('rejected'))
+									"
 								>
-									<DropdownIcon style="rotate: 180deg" aria-hidden="true" />
+									<SpinnerIcon
+										v-if="loadingAction === 'reject-with-reply' || loadingAction === 'reject'"
+										class="animate-spin"
+										aria-hidden="true"
+									/>
+									<XIcon v-else aria-hidden="true" />
+									{{
+										formatMessage(
+											replyBody ? messages.actionRejectWithReply : messages.actionReject,
+										)
+									}}
 									<template #withhold-reply>
 										<EyeOffIcon aria-hidden="true" />
-										Withhold with reply
+										{{ formatMessage(messages.actionWithholdWithReply) }}
 									</template>
 									<template #withhold>
 										<EyeOffIcon aria-hidden="true" />
-										Withhold
+										{{ formatMessage(messages.actionWithhold) }}
 									</template>
 									<template #send-to-review-reply>
 										<ScaleIcon aria-hidden="true" />
-										Send to review with reply
+										{{ formatMessage(messages.actionSendToReviewWithReply) }}
 									</template>
 									<template #send-to-review>
 										<ScaleIcon aria-hidden="true" />
-										Send to review
+										{{ formatMessage(messages.actionSendToReview) }}
 									</template>
-								</OverflowMenu>
-							</div>
+								</SplitButton>
+							</template>
 						</template>
-					</template>
+					</div>
 				</div>
-			</div>
-		</template>
+			</template>
+		</div>
+		<ImageViewerEditor
+			ref="imageViewer"
+			:items="imageItems"
+			editor="disabled"
+			@hide="restoreImageFocus"
+		>
+			<template #actions="{ item }">
+				<ButtonLink
+					v-tooltip="formatMessage(messages.openImageExternally)"
+					type="quiet"
+					class="!w-9 !rounded-full !p-0"
+					:aria-label="formatMessage(messages.openImageExternally)"
+					:href="item.src"
+					target="_blank"
+				>
+					<ExternalIcon aria-hidden="true" />
+				</ButtonLink>
+			</template>
+		</ImageViewerEditor>
 	</div>
 </template>
 
 <script setup>
+import { getApiErrorMessage } from '@modrinth/api-client'
 import {
 	CheckCircleIcon,
 	CheckIcon,
-	DropdownIcon,
+	ExternalIcon,
 	EyeOffIcon,
 	ReplyIcon,
 	ScaleIcon,
 	SendIcon,
+	SpinnerIcon,
+	StickyNotePlusIcon,
 	XIcon,
 } from '@modrinth/assets'
 import {
+	Button,
+	ButtonLink,
 	Checkbox,
+	commonMessages,
 	CopyCode,
+	defineMessages,
+	ImageViewerEditor,
+	injectModrinthClient,
 	injectNotificationManager,
+	IntlFormatted,
 	MarkdownEditor,
-	OverflowMenu,
+	NewModal,
+	SplitButton,
+	Tooltip,
+	useVIntl,
 } from '@modrinth/ui'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, nextTick, ref, watch } from 'vue'
 
-import Modal from '~/components/ui/Modal.vue'
-import ThreadMessage from '~/components/ui/thread/ThreadMessage.vue'
+import IssueMessage from '~/components/ui/project-issue-card/issue-message.vue'
+import ThreadTimeline from '~/components/ui/thread/ThreadTimeline.vue'
 import { useImageUpload } from '~/composables/image-upload.ts'
 import { isApproved, isRejected } from '~/helpers/projects.js'
+import { sendThreadReply } from '~/helpers/thread-issues'
 import { isStaff } from '~/helpers/users.js'
 
+const client = injectModrinthClient()
+const queryClient = useQueryClient()
+const route = useRoute()
 const { addNotification } = injectNotificationManager()
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	replyAddresses: {
+		id: 'conversation-thread.reply.addresses',
+		defaultMessage: 'This reply addresses the following requested explanations:',
+	},
+	replyFacet: {
+		id: 'conversation-thread.reply.facet',
+		defaultMessage: 'Explanation for {issue}',
+	},
+	unknownIssue: {
+		id: 'conversation-thread.reply.unknown-issue',
+		defaultMessage: 'Moderation issue',
+	},
+	changedThread: {
+		id: 'conversation-thread.reply.changed-thread',
+		defaultMessage: 'The selected thread changed. Open it again before replying.',
+	},
+	openImageExternally: {
+		id: 'conversation-thread.image.open-externally',
+		defaultMessage: 'Open externally',
+	},
+	resubmitModalHeaderResubmitting: {
+		id: 'conversation-thread.resubmit-modal.header.resubmitting',
+		defaultMessage: 'Resubmitting for review',
+	},
+	resubmitModalHeaderSubmitting: {
+		id: 'conversation-thread.resubmit-modal.header.submitting',
+		defaultMessage: 'Submitting for review',
+	},
+	resubmitModalDescription: {
+		id: 'conversation-thread.resubmit-modal.description.auto-approval',
+		defaultMessage:
+			"You're resubmitting <project-title>{projectTitle}</project-title>. If all moderation issues are resolved, it may be approved automatically. Otherwise, it will be sent to the moderators for review.",
+	},
+	submitModalDescription: {
+		id: 'conversation-thread.submit-modal.description',
+		defaultMessage:
+			"You're submitting <project-title>{projectTitle}</project-title> to be reviewed by the moderators.",
+	},
+	resubmitModalReminder: {
+		id: 'conversation-thread.resubmit-modal.reminder',
+		defaultMessage: 'Make sure you have addressed all the comments from the moderation team.',
+	},
+	resubmitModalWarning: {
+		id: 'conversation-thread.resubmit-modal.warning',
+		defaultMessage:
+			"Repeated submissions without addressing the moderators' comments may result in an account suspension.",
+	},
+	resubmitModalConfirmationDescription: {
+		id: 'conversation-thread.resubmit-modal.confirmation.description',
+		defaultMessage: 'Confirm I have addressed the messages from the moderators',
+	},
+	resubmitModalConfirmationLabel: {
+		id: 'conversation-thread.resubmit-modal.confirmation.label',
+		defaultMessage: "I confirm that I have properly addressed the moderators' comments.",
+	},
+	replyModalHeader: {
+		id: 'conversation-thread.reply-modal.header',
+		defaultMessage: 'Reply to thread',
+	},
+	replyModalDescription: {
+		id: 'conversation-thread.reply-modal.description',
+		defaultMessage:
+			'Your project is already approved. As such, the moderation team does not actively monitor this thread. However, they may still see your message if there is a problem with your project.',
+	},
+	replyModalHelpCenterNote: {
+		id: 'conversation-thread.reply-modal.help-center-note',
+		defaultMessage:
+			'If you need to get in contact with the moderation team, please use the <help-center-link>Modrinth Help Center</help-center-link> and click the blue bubble in the bottom right corner to contact support.',
+	},
+	replyModalConfirmationDescription: {
+		id: 'conversation-thread.reply-modal.confirmation.description',
+		defaultMessage: 'Confirm moderators do not actively monitor this',
+	},
+	replyModalConfirmationLabel: {
+		id: 'conversation-thread.reply-modal.confirmation.label',
+		defaultMessage: 'I acknowledge that the moderators do not actively monitor the thread.',
+	},
+	closedThreadDescription: {
+		id: 'conversation-thread.closed-thread.description',
+		defaultMessage: 'This thread is closed and new messages cannot be sent to it.',
+	},
+	replyEditorPlaceholderReply: {
+		id: 'conversation-thread.reply-editor.placeholder.reply',
+		defaultMessage: 'Reply to thread...',
+	},
+	replyEditorPlaceholderSend: {
+		id: 'conversation-thread.reply-editor.placeholder.send',
+		defaultMessage: 'Send a message...',
+	},
+	actionResubmitForReview: {
+		id: 'conversation-thread.action.resubmit-for-review',
+		defaultMessage: 'Resubmit for review',
+	},
+	resubmitRequiredActionsTooltip: {
+		id: 'conversation-thread.resubmit-required-actions-tooltip',
+		defaultMessage: 'You must complete all required actions above to resubmit',
+	},
+	actionReplyToThread: {
+		id: 'conversation-thread.action.reply-to-thread',
+		defaultMessage: 'Reply to thread',
+	},
+	actionReopenThread: {
+		id: 'conversation-thread.action.reopen-thread',
+		defaultMessage: 'Reopen thread',
+	},
+	actionReply: {
+		id: 'conversation-thread.action.reply',
+		defaultMessage: 'Reply',
+	},
+	actionSend: {
+		id: 'conversation-thread.action.send',
+		defaultMessage: 'Send',
+	},
+	actionAddPrivateNote: {
+		id: 'conversation-thread.action.add-private-note',
+		defaultMessage: 'Add private note',
+	},
+	actionResubmitForReviewWithReply: {
+		id: 'conversation-thread.action.resubmit-for-review-with-reply',
+		defaultMessage: 'Resubmit for review with reply',
+	},
+	actionCloseWithReply: {
+		id: 'conversation-thread.action.close-with-reply',
+		defaultMessage: 'Close with reply',
+	},
+	actionCloseThread: {
+		id: 'conversation-thread.action.close-report',
+		defaultMessage: 'Close report',
+	},
+	actionApproveWithReply: {
+		id: 'conversation-thread.action.approve-with-reply',
+		defaultMessage: 'Approve with reply',
+	},
+	actionApprove: {
+		id: 'conversation-thread.action.approve',
+		defaultMessage: 'Approve',
+	},
+	actionRejectWithReply: {
+		id: 'conversation-thread.action.reject-with-reply',
+		defaultMessage: 'Reject with reply',
+	},
+	actionReject: {
+		id: 'conversation-thread.action.reject',
+		defaultMessage: 'Reject',
+	},
+	actionWithholdWithReply: {
+		id: 'conversation-thread.action.withhold-with-reply',
+		defaultMessage: 'Withhold with reply',
+	},
+	actionWithhold: {
+		id: 'conversation-thread.action.withhold',
+		defaultMessage: 'Withhold',
+	},
+	actionSendToReviewWithReply: {
+		id: 'conversation-thread.action.send-to-review-with-reply',
+		defaultMessage: 'Send to review with reply',
+	},
+	actionSendToReview: {
+		id: 'conversation-thread.action.send-to-review',
+		defaultMessage: 'Send to review',
+	},
+	errorSendingMessage: {
+		id: 'conversation-thread.error.sending-message',
+		defaultMessage: 'Error sending message',
+	},
+	errorClosingReport: {
+		id: 'conversation-thread.error.closing-report',
+		defaultMessage: 'Error closing report',
+	},
+	errorReopeningReport: {
+		id: 'conversation-thread.error.reopening-report',
+		defaultMessage: 'Error reopening report',
+	},
+})
 
 const props = defineProps({
+	projectOwnerId: {
+		type: String,
+		default: null,
+	},
+	reviewSubmissionDisabled: {
+		type: Boolean,
+		default: false,
+	},
 	thread: {
 		type: Object,
 		required: true,
@@ -347,6 +705,78 @@ const members = computed(() => {
 })
 
 const replyBody = ref('')
+const replyEditor = ref(null)
+const selectedReplyFacetIds = ref([])
+const replyFacets = computed(() =>
+	props.project && (props.currentMember?.accepted || isStaff(props.auth.user))
+		? (props.thread.issues ?? []).flatMap((issue) =>
+				issue.facets
+					.filter(
+						(facet) =>
+							facet.verdict === 'open' &&
+							facet.what.type === 'acknowledge' &&
+							facet.what.value.mode === 'reply',
+					)
+					.map((facet) => ({
+						id: facet.id,
+						label: formatMessage(messages.replyFacet, {
+							issue: issue.why?.title ?? formatMessage(messages.unknownIssue),
+						}),
+					})),
+			)
+		: [],
+)
+function selectReplyFacet(id, selected) {
+	selectedReplyFacetIds.value = selected
+		? [...new Set([...selectedReplyFacetIds.value, id])]
+		: selectedReplyFacetIds.value.filter((entry) => entry !== id)
+}
+watch(
+	[() => route.query.reply_to_facet, replyFacets, replyEditor],
+	async ([id, facets]) => {
+		const ids = (Array.isArray(id) ? id : [id]).filter(
+			(id) => typeof id === 'string' && facets.some((facet) => facet.id === id),
+		)
+		if (!ids.length) return
+		for (const id of ids) selectReplyFacet(id, true)
+		await nextTick()
+		await replyEditor.value?.focus?.()
+	},
+	{ immediate: true, flush: 'post' },
+)
+watch(
+	() => props.thread.id,
+	() => {
+		replyBody.value = ''
+		selectedReplyFacetIds.value = []
+		imageIDs.value = []
+	},
+)
+
+const imageViewer = ref(null)
+const imageItems = ref([])
+let imageTrigger
+
+async function openImage(image) {
+	imageTrigger = image.element
+	imageItems.value = [{ id: image.src, src: image.src, alt: image.alt }]
+	await nextTick()
+	imageViewer.value?.show(0)
+}
+
+function restoreImageFocus() {
+	if (imageTrigger?.isConnected) imageTrigger.focus({ preventScroll: true })
+	imageTrigger = undefined
+}
+
+watch(
+	() => props.thread?.id,
+	() => {
+		imageTrigger = undefined
+		imageViewer.value?.hide()
+		imageItems.value = []
+	},
+)
 
 const sortedMessages = computed(() => {
 	if (props.thread !== null) {
@@ -360,77 +790,135 @@ const sortedMessages = computed(() => {
 const modalSubmit = ref(null)
 const modalReply = ref(null)
 
-async function updateThreadLocal() {
-	let threadId = null
-	if (props.project) {
-		threadId = props.project.thread_id
-	} else if (props.report) {
-		threadId = props.report.thread_id
+const loadingAction = ref(null)
+const isLoading = computed(() => loadingAction.value !== null)
+
+async function runBlockingAction(actionId, action) {
+	if (loadingAction.value !== null) {
+		return
 	}
-	let thread = null
-	if (threadId) {
-		thread = await useBaseFetch(`thread/${threadId}`)
+	loadingAction.value = actionId
+	try {
+		await action()
+	} finally {
+		loadingAction.value = null
 	}
-	emit('update-thread', thread)
+}
+
+async function updateThreadLocal(threadId = props.thread.id) {
+	const thread = await queryClient.fetchQuery({
+		queryKey: ['thread', threadId],
+		queryFn: () => client.labrinth.threads_v3.getThread(threadId),
+		staleTime: 0,
+	})
+	if (props.thread.id === threadId) emit('update-thread', thread)
 }
 
 const imageIDs = ref([])
 
 async function onUploadImage(file) {
-	const response = await useImageUpload(file, { context: 'thread_message' })
+	try {
+		const response = await useImageUpload(file, { context: 'thread_message' })
 
-	imageIDs.value.push(response.id)
-	// Keep the last 10 entries of image IDs
-	imageIDs.value = imageIDs.value.slice(-10)
+		imageIDs.value.push(response.id)
+		imageIDs.value = imageIDs.value.slice(-10)
 
-	return response.url
+		return response.url
+	} catch (error) {
+		addNotification({
+			title: formatMessage(commonMessages.errorNotificationTitle),
+			text: error instanceof Error ? error.message : String(error),
+			type: 'error',
+		})
+		throw error
+	}
 }
 
+const replyMutation = useMutation({
+	mutationFn: async ({ threadId, projectId, status, privateMessage }) => {
+		const assertCurrent = () => {
+			if (props.thread.id !== threadId) throw new Error(formatMessage(messages.changedThread))
+		}
+		const reviewReason = replyBody.value.trim() || undefined
+		if (reviewReason) {
+			const reply = {
+				threadId,
+				body: replyBody.value,
+				images: [...imageIDs.value],
+				privateMessage,
+			}
+			const facetIds = privateMessage
+				? []
+				: (props.thread.issues ?? []).flatMap((issue) =>
+						issue.facets.some((facet) => selectedReplyFacetIds.value.includes(facet.id))
+							? issue.facets
+									.filter(
+										(facet) =>
+											facet.verdict === 'open' &&
+											facet.what.type === 'acknowledge' &&
+											(facet.what.value.mode === 'checkbox' ||
+												selectedReplyFacetIds.value.includes(facet.id)),
+									)
+									.map(({ id }) => id)
+							: [],
+					)
+			await sendThreadReply(reply, client, assertCurrent)
+			replyBody.value = ''
+			imageIDs.value = []
+			selectedReplyFacetIds.value = []
+			for (const facetId of facetIds) {
+				assertCurrent()
+				await client.labrinth.threads_v3.user_addressed(facetId)
+			}
+		}
+		assertCurrent()
+		await updateThreadLocal(threadId)
+		if (projectId)
+			await queryClient.invalidateQueries({
+				queryKey: ['project', projectId, 'validation'],
+			})
+		assertCurrent()
+		if (status !== null) return (await props.setStatus(status, reviewReason)) !== false
+		return true
+	},
+	onError: (error) =>
+		addNotification({
+			title: formatMessage(messages.errorSendingMessage),
+			text: error instanceof Error ? error.message : String(error),
+			type: 'error',
+		}),
+	onSettled: async (_, __, { threadId, projectId }) => {
+		await Promise.all([
+			queryClient.invalidateQueries({ queryKey: ['thread', threadId] }),
+			projectId
+				? queryClient.invalidateQueries({
+						queryKey: ['project', projectId, 'validation'],
+					})
+				: Promise.resolve(),
+		])
+	},
+})
+
 async function sendReplyFromModal(status = null, privateMessage = false) {
-	modalReply.value.hide()
-	await sendReply(status, privateMessage)
+	if (await sendReply(status, privateMessage)) modalReply.value.hide()
 }
 
 async function sendReply(status = null, privateMessage = false) {
-	try {
-		const body = {
-			body: {
-				type: 'text',
-				body: replyBody.value,
-				private: privateMessage,
-			},
-		}
-
-		if (imageIDs.value.length > 0) {
-			body.body = {
-				...body.body,
-				uploaded_images: imageIDs.value,
-			}
-		}
-
-		await useBaseFetch(`thread/${props.thread.id}`, {
-			method: 'POST',
-			body,
+	if (status === 'processing' && props.reviewSubmissionDisabled && !isStaff(props.auth.user))
+		return false
+	return await replyMutation
+		.mutateAsync({
+			threadId: props.thread.id,
+			projectId: props.project?.id,
+			status,
+			privateMessage,
 		})
-
-		replyBody.value = ''
-
-		await updateThreadLocal()
-		if (status !== null) {
-			props.setStatus(status)
-		}
-	} catch (err) {
-		addNotification({
-			title: 'Error sending message',
-			text: err.data ? err.data.description : err,
-			type: 'error',
-		})
-	}
+		.catch(() => false)
 }
 
 async function closeReport(reply) {
 	if (reply) {
-		await sendReply()
+		if (!(await sendReply())) return
 	}
 
 	try {
@@ -443,8 +931,8 @@ async function closeReport(reply) {
 		await updateThreadLocal()
 	} catch (err) {
 		addNotification({
-			title: 'Error closing report',
-			text: err.data ? err.data.description : err,
+			title: formatMessage(messages.errorClosingReport),
+			text: getApiErrorMessage(err),
 			type: 'error',
 		})
 	}
@@ -461,8 +949,8 @@ async function reopenReport() {
 		await updateThreadLocal()
 	} catch (err) {
 		addNotification({
-			title: 'Error reopening report',
-			text: err.data ? err.data.description : err,
+			title: formatMessage(messages.errorReopeningReport),
+			text: getApiErrorMessage(err),
 			type: 'error',
 		})
 	}
@@ -484,70 +972,22 @@ function openReplyModal() {
 }
 
 async function resubmit() {
+	if (props.reviewSubmissionDisabled) return
 	if (replyWithSubmission.value) {
-		await sendReply('processing')
+		if (!(await sendReply('processing'))) return
 	} else {
-		await props.setStatus('processing')
+		if ((await props.setStatus('processing')) === false) return
 	}
 	modalSubmit.value.hide()
 }
 
-const requestedStatus = computed(() => props.project.requested_status ?? 'approved')
+const requestedStatus = computed(() =>
+	['approved', 'unlisted', 'private'].includes(props.project?.requested_status)
+		? props.project.requested_status
+		: 'approved',
+)
+
+defineOptions({
+	inheritAttrs: false,
+})
 </script>
-
-<style lang="scss" scoped>
-.markdown-editor-spacing {
-	margin-bottom: var(--gap-md);
-}
-
-.messages {
-	display: flex;
-	flex-direction: column;
-	padding: var(--spacing-card-md);
-}
-
-.resizable-textarea-wrapper {
-	margin-bottom: var(--spacing-card-sm);
-
-	textarea {
-		padding: var(--spacing-card-bg);
-		width: 100%;
-	}
-
-	.chips {
-		margin-bottom: var(--spacing-card-md);
-	}
-
-	.preview {
-		overflow-y: auto;
-	}
-}
-
-.thread-id {
-	margin-bottom: var(--spacing-card-md);
-	font-weight: bold;
-	color: var(--color-heading);
-}
-
-.input-group {
-	.spacer {
-		flex-grow: 1;
-		flex-shrink: 1;
-	}
-
-	.extra-options {
-		flex-basis: fit-content;
-	}
-}
-
-.modal-submit {
-	padding: var(--spacing-card-bg);
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing-card-lg);
-
-	.project-title {
-		font-weight: bold;
-	}
-}
-</style>

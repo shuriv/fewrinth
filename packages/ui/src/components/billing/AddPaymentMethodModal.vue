@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { PlusIcon, XIcon } from '@modrinth/assets'
+import type Stripe from 'stripe'
 import { nextTick, ref, useTemplateRef } from 'vue'
+
+import { Button } from '#ui/components/base/buttons'
 
 import { defineMessages, useVIntl } from '../../composables/i18n'
 import { commonMessages } from '../../utils'
-import { ButtonStyled, NewModal } from '../index'
+import { NewModal } from '../index'
 import type { AddPaymentMethodProps } from './AddPaymentMethod.vue'
 import AddPaymentMethod from './AddPaymentMethod.vue'
 
@@ -56,18 +59,14 @@ defineExpose({
 				@stop-loading="loading = false"
 			/>
 			<div class="input-group mt-auto pt-4">
-				<ButtonStyled color="brand">
-					<button :disabled="loading" @click="addPaymentMethod.submit()">
-						<PlusIcon />
-						{{ formatMessage(messages.paymentMethodAdd) }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled>
-					<button @click="modal.hide()">
-						<XIcon />
-						{{ formatMessage(commonMessages.cancelButton) }}
-					</button>
-				</ButtonStyled>
+				<Button type="colored" color="brand" :disabled="loading" @click="addPaymentMethod.submit()">
+					<PlusIcon />
+					{{ formatMessage(messages.paymentMethodAdd) }}
+				</Button>
+				<Button @click="modal.hide()">
+					<XIcon />
+					{{ formatMessage(commonMessages.cancelButton) }}
+				</Button>
 			</div>
 		</div>
 	</NewModal>

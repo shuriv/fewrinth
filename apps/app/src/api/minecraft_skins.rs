@@ -2,8 +2,11 @@ use crate::api::Result;
 
 use std::path::Path;
 use theseus::minecraft_skins::{
-    self, Bytes, Cape, MinecraftSkinVariant, Skin, UrlOrBlob,
+    self, Bytes, Cape, MinecraftSkinVariant, Skin, SkinEars, UrlOrBlob,
 };
+use url::Url;
+
+use super::utils::tauri_convert_file_src;
 
 pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("minecraft-skins")
@@ -11,12 +14,18 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             get_available_capes,
             get_available_skins,
             add_and_equip_custom_skin,
-            set_default_cape,
             equip_skin,
             remove_custom_skin,
+            save_custom_skin,
+            set_custom_skin_order,
             unequip_skin,
+            flush_pending_skin_change,
+            flush_pending_skin_change_for_profile,
             normalize_skin_texture,
             get_dragged_skin_data,
+            render_skin_preview,
+            render_skin_head,
+            get_skin_ears,
         ])
         .build()
 }
@@ -37,29 +46,19 @@ pub async fn get_available_skins() -> Result<Vec<Skin>> {
     Ok(minecraft_skins::get_available_skins().await?)
 }
 
-/// `invoke('plugin:minecraft-skins|add_and_equip_custom_skin', texture_blob, variant, cape_override)`
+/// `invoke('plugin:minecraft-skins|add_and_equip_custom_skin', texture_blob, variant, cape)`
 ///
 /// See also: [minecraft_skins::add_and_equip_custom_skin]
 #[tauri::command]
 pub async fn add_and_equip_custom_skin(
     texture_blob: Bytes,
     variant: MinecraftSkinVariant,
-    cape_override: Option<Cape>,
-) -> Result<()> {
-    Ok(minecraft_skins::add_and_equip_custom_skin(
-        texture_blob,
-        variant,
-        cape_override,
+    cape: Option<Cape>,
+) -> Result<Skin> {
+    Ok(
+        minecraft_skins::add_and_equip_custom_skin(texture_blob, variant, cape)
+            .await?,
     )
-    .await?)
-}
-
-/// `invoke('plugin:minecraft-skins|set_default_cape', cape)`
-///
-/// See also: [minecraft_skins::set_default_cape]
-#[tauri::command]
-pub async fn set_default_cape(cape: Option<Cape>) -> Result<()> {
-    Ok(minecraft_skins::set_default_cape(cape).await?)
 }
 
 /// `invoke('plugin:minecraft-skins|equip_skin', skin)`
@@ -78,12 +77,62 @@ pub async fn remove_custom_skin(skin: Skin) -> Result<()> {
     Ok(minecraft_skins::remove_custom_skin(skin).await?)
 }
 
+/// `invoke('plugin:minecraft-skins|save_custom_skin', skin, texture_blob, variant, cape, replace_texture)`
+///
+/// See also: [minecraft_skins::save_custom_skin]
+#[tauri::command]
+pub async fn save_custom_skin(
+    skin: Skin,
+    texture_blob: Bytes,
+    variant: MinecraftSkinVariant,
+    cape: Option<Cape>,
+    replace_texture: bool,
+) -> Result<Skin> {
+    Ok(minecraft_skins::save_custom_skin(
+        skin,
+        texture_blob,
+        variant,
+        cape,
+        replace_texture,
+    )
+    .await?)
+}
+
+/// `invoke('plugin:minecraft-skins|set_custom_skin_order', texture_keys)`
+///
+/// See also: [minecraft_skins::set_custom_skin_order]
+#[tauri::command]
+pub async fn set_custom_skin_order(texture_keys: Vec<String>) -> Result<()> {
+    Ok(minecraft_skins::set_custom_skin_order(texture_keys).await?)
+}
+
 /// `invoke('plugin:minecraft-skins|unequip_skin')`
 ///
 /// See also: [minecraft_skins::unequip_skin]
 #[tauri::command]
 pub async fn unequip_skin() -> Result<()> {
     Ok(minecraft_skins::unequip_skin().await?)
+}
+
+/// `invoke('plugin:minecraft-skins|flush_pending_skin_change')`
+///
+/// See also: [minecraft_skins::flush_pending_skin_change]
+#[tauri::command]
+pub async fn flush_pending_skin_change() -> Result<()> {
+    Ok(minecraft_skins::flush_pending_skin_change().await?)
+}
+
+/// `invoke('plugin:minecraft-skins|flush_pending_skin_change_for_profile', profile_id)`
+///
+/// See also: [minecraft_skins::flush_pending_skin_change_for_profile]
+#[tauri::command]
+pub async fn flush_pending_skin_change_for_profile(
+    profile_id: uuid::Uuid,
+) -> Result<()> {
+    Ok(
+        minecraft_skins::flush_pending_skin_change_for_profile(profile_id)
+            .await?,
+    )
 }
 
 /// `invoke('plugin:minecraft-skins|normalize_skin_texture')`
@@ -101,4 +150,38 @@ pub async fn normalize_skin_texture(texture: UrlOrBlob) -> Result<Bytes> {
 pub async fn get_dragged_skin_data(path: String) -> Result<Bytes> {
     let path = Path::new(&path);
     Ok(minecraft_skins::get_dragged_skin_data(path).await?)
+}
+
+/// `invoke('plugin:minecraft-skins|render_skin_preview', skin, cape_texture)`
+///
+/// See also: [minecraft_skins::render_skin_preview]
+#[tauri::command]
+pub async fn render_skin_preview(
+    skin: Skin,
+    cape_texture: Option<Url>,
+) -> Result<String> {
+    let path =
+        minecraft_skins::render_skin_preview(&skin, cape_texture.as_ref())
+            .await?;
+    Ok(tauri_convert_file_src(&path)?.to_string())
+}
+
+/// `invoke('plugin:minecraft-skins|render_skin_head', skin)`
+///
+/// See also: [minecraft_skins::render_skin_head]
+#[tauri::command]
+pub async fn render_skin_head(skin: Skin) -> Result<String> {
+    let path = minecraft_skins::render_skin_head(&skin).await?;
+    Ok(tauri_convert_file_src(&path)?.to_string())
+}
+
+/// `invoke('plugin:minecraft-skins|get_skin_ears', texture, slim)`
+///
+/// See also: [minecraft_skins::get_skin_ears]
+#[tauri::command]
+pub async fn get_skin_ears(
+    texture: UrlOrBlob,
+    slim: bool,
+) -> Result<Option<SkinEars>> {
+    Ok(minecraft_skins::get_skin_ears(&texture, slim).await?)
 }

@@ -54,59 +54,57 @@
 			<MuralpayDetailsStage v-else-if="currentStage === 'muralpay-details'" />
 			<LegacyPaypalDetailsStage v-else-if="currentStage === 'paypal-details'" />
 			<CompletionStage v-else-if="currentStage === 'completion'" />
-			<div v-else>Something went wrong</div>
+			<div v-else>{{ formatMessage(commonMessages.errorNotificationTitle) }}</div>
 		</div>
 		<template #actions>
 			<div v-if="currentStage === 'completion'" class="mt-4 flex w-full gap-3">
-				<ButtonStyled class="flex-1">
-					<button class="w-full text-contrast" @click="handleClose">
-						{{ formatMessage(messages.closeButton) }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled class="flex-1">
-					<button class="w-full text-contrast" @click="handleViewTransactions">
-						{{ formatMessage(messages.transactionsButton) }}
-					</button>
-				</ButtonStyled>
+				<Button class="w-full flex-1 text-contrast" @click="handleClose">
+					{{ formatMessage(commonMessages.closeButton) }}
+				</Button>
+				<Button class="w-full flex-1 text-contrast" @click="handleViewTransactions">
+					{{ formatMessage(messages.transactionsButton) }}
+				</Button>
 			</div>
 			<div v-else class="mt-4 flex flex-col justify-end gap-2 sm:flex-row">
-				<ButtonStyled type="outlined">
-					<button
-						class="!border-surface-5"
-						:disabled="leftButtonConfig.disabled"
-						@click="leftButtonConfig.handler"
-					>
-						<component :is="leftButtonConfig.icon" />
-						{{ leftButtonConfig.label }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled :color="rightButtonConfig.color">
-					<button :disabled="rightButtonConfig.disabled" @click="rightButtonConfig.handler">
-						<component
-							:is="rightButtonConfig.icon"
-							v-if="rightButtonConfig.iconPosition === 'before'"
-							:class="rightButtonConfig.iconClass"
-						/>
-						{{ rightButtonConfig.label }}
-						<component
-							:is="rightButtonConfig.icon"
-							v-if="rightButtonConfig.iconPosition === 'after'"
-							:class="rightButtonConfig.iconClass"
-						/>
-					</button>
-				</ButtonStyled>
+				<Button
+					type="outlined"
+					:disabled="leftButtonConfig.disabled"
+					@click="leftButtonConfig.handler"
+				>
+					<component :is="leftButtonConfig.icon" />
+					{{ leftButtonConfig.label }}
+				</Button>
+				<Button
+					:type="rightButtonConfig.color === 'standard' ? 'base' : 'colored'"
+					:color="rightButtonConfig.color === 'standard' ? undefined : rightButtonConfig.color"
+					:disabled="rightButtonConfig.disabled"
+					@click="rightButtonConfig.handler"
+				>
+					<component
+						:is="rightButtonConfig.icon"
+						v-if="rightButtonConfig.iconPosition === 'before'"
+						:class="rightButtonConfig.iconClass"
+					/>
+					{{ rightButtonConfig.label }}
+					<component
+						:is="rightButtonConfig.icon"
+						v-if="rightButtonConfig.iconPosition === 'after'"
+						:class="rightButtonConfig.iconClass"
+					/>
+				</Button>
 			</div>
 		</template>
 	</NewModal>
 	<CreatorTaxFormModal
 		ref="taxFormModal"
-		close-button-text="Continue"
+		:close-button-text="formatMessage(commonMessages.continueButton)"
 		@success="onTaxFormSuccess"
 		@cancelled="onTaxFormCancelled"
 	/>
 </template>
 
 <script setup lang="ts">
+import { getApiErrorMessage, type Labrinth } from '@modrinth/api-client'
 import {
 	ArrowLeftRightIcon,
 	ChevronRightIcon,
@@ -117,7 +115,7 @@ import {
 	XIcon,
 } from '@modrinth/assets'
 import {
-	ButtonStyled,
+	Button,
 	commonMessages,
 	defineMessages,
 	injectNotificationManager,
@@ -128,12 +126,14 @@ import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import {
 	createWithdrawContext,
+	getTaxThreshold,
+	getTaxThresholdActual,
 	type PaymentProvider,
-	type PayoutMethod,
 	provideWithdrawContext,
-	TAX_THRESHOLD_ACTUAL,
 	type WithdrawStage,
 } from '@/providers/creator-withdraw.ts'
+import { useGeneratedState } from '~/composables/generated'
+import { isReauthCancelled } from '~/composables/reauth.ts'
 
 import CreatorTaxFormModal from './CreatorTaxFormModal.vue'
 import CompletionStage from './withdraw-stages/CompletionStage.vue'
@@ -144,22 +144,9 @@ import MuralpayKycStage from './withdraw-stages/MuralpayKycStage.vue'
 import TaxFormStage from './withdraw-stages/TaxFormStage.vue'
 import TremendousDetailsStage from './withdraw-stages/TremendousDetailsStage.vue'
 
-type FormCompletionStatus = 'unknown' | 'unrequested' | 'unsigned' | 'tin-mismatch' | 'complete'
-
-interface UserBalanceResponse {
-	available: number
-	withdrawn_lifetime: number
-	withdrawn_ytd: number
-	pending: number
-	dates: Record<string, number>
-	requested_form_type: string | null
-	form_completion_status: FormCompletionStatus | null
-}
-
 const props = defineProps<{
-	balance: UserBalanceResponse | null
-	preloadedPaymentData?: { country: string; methods: PayoutMethod[] } | null
-	userBadges?: number
+	balance: Labrinth.Payout.v3.PayoutBalance | null | undefined
+	preloadedPaymentData?: { country: string; methods: Labrinth.Payout.v3.PayoutMethod[] } | null
 }>()
 
 const emit = defineEmits<{
@@ -192,10 +179,13 @@ defineExpose({
 const { formatMessage } = useVIntl()
 const { addNotification } = injectNotificationManager()
 
+const generatedState = useGeneratedState()
+const taxComplianceThresholds = computed(() => generatedState.value.taxComplianceThresholds)
+
 const withdrawContext = createWithdrawContext(
 	props.balance,
 	props.preloadedPaymentData || undefined,
-	props.userBadges,
+	taxComplianceThresholds.value,
 )
 provideWithdrawContext(withdrawContext)
 
@@ -251,13 +241,13 @@ const needsTaxForm = computed(() => {
 	const ytd = props.balance.withdrawn_ytd ?? 0
 	const available = props.balance.available ?? 0
 	const status = props.balance.form_completion_status
-	return status !== 'complete' && ytd + available >= 600
+	return status !== 'complete' && ytd + available >= getTaxThreshold(taxComplianceThresholds.value)
 })
 
 const remainingLimit = computed(() => {
 	if (!props.balance) return 0
 	const ytd = props.balance.withdrawn_ytd ?? 0
-	const raw = TAX_THRESHOLD_ACTUAL - ytd
+	const raw = getTaxThresholdActual(taxComplianceThresholds.value) - ytd
 	if (raw <= 0) return 0
 	const cents = Math.floor(raw * 100)
 	return cents / 100
@@ -395,8 +385,18 @@ function getWithdrawalError(
 	error: any,
 	provider: PaymentProvider | null,
 ): { title: string; text: string; supportData: Record<string, unknown> } {
-	const description = error?.data?.description?.toLowerCase() || ''
+	const message = getApiErrorMessage(error, '')
+	const description = message.toLowerCase()
 	const supportData = buildSupportData(error)
+	const response = error?.data ?? error?.v1Error ?? error?.responseData
+
+	if (response?.error === 'request_error' && message.length > 0) {
+		return {
+			title: formatMessage(messages.errorGenericTitle),
+			text: message,
+			supportData,
+		}
+	}
 
 	// === Common patterns (all providers) ===
 	// Tax form error
@@ -441,6 +441,18 @@ function getWithdrawalError(
 
 	// === MuralPay-only patterns ===
 	if (provider === 'muralpay') {
+		const muralError = response?.details
+		if (
+			muralError?.name === 'PayoutMethodError' &&
+			muralError?.params?.payoutMethodErrorReason === 'DISABLED_BY_PROVIDER'
+		) {
+			return {
+				title: formatMessage(messages.errorPayoutMethodDisabledTitle),
+				text: formatBilingualText(messages.errorPayoutMethodDisabledText),
+				supportData,
+			}
+		}
+
 		// Invalid crypto wallet address
 		if (
 			(description.includes('wallet') && description.includes('invalid')) ||
@@ -511,7 +523,7 @@ function getWithdrawalError(
 	}
 
 	// Generic fallback
-	const errorDescription = error?.data?.description || ''
+	const errorDescription = message
 	return {
 		title: formatMessage(messages.errorGenericTitle),
 		text: formatBilingualText(messages.errorGenericText, { error: errorDescription }),
@@ -527,6 +539,9 @@ async function handleWithdraw() {
 		await submitWithdrawal()
 		setStage('completion')
 	} catch (error) {
+		if (isReauthCancelled(error)) {
+			return
+		}
 		console.error('Withdrawal failed:', error)
 
 		const { title, text, supportData } = getWithdrawalError(
@@ -603,25 +618,9 @@ const messages = defineMessages({
 		id: 'dashboard.creator-withdraw-modal.stage.method-selection',
 		defaultMessage: 'Method',
 	},
-	tremendousDetailsStage: {
-		id: 'dashboard.creator-withdraw-modal.stage.tremendous-details',
-		defaultMessage: 'Details',
-	},
-	muralpayKycStage: {
-		id: 'dashboard.creator-withdraw-modal.stage.muralpay-kyc',
-		defaultMessage: 'Verification',
-	},
-	muralpayDetailsStage: {
-		id: 'dashboard.creator-withdraw-modal.stage.muralpay-details',
-		defaultMessage: 'Account Details',
-	},
 	completionStage: {
 		id: 'dashboard.creator-withdraw-modal.stage.completion',
 		defaultMessage: 'Complete',
-	},
-	detailsLabel: {
-		id: 'dashboard.creator-withdraw-modal.details-label',
-		defaultMessage: 'Details',
 	},
 	completeTaxForm: {
 		id: 'dashboard.creator-withdraw-modal.complete-tax-form',
@@ -631,13 +630,13 @@ const messages = defineMessages({
 		id: 'dashboard.creator-withdraw-modal.continue-with-limit',
 		defaultMessage: 'Continue with limit',
 	},
+	detailsLabel: {
+		id: 'dashboard.creator-withdraw-modal.details-label',
+		defaultMessage: 'Details',
+	},
 	withdrawButton: {
 		id: 'dashboard.creator-withdraw-modal.withdraw-button',
 		defaultMessage: 'Withdraw',
-	},
-	closeButton: {
-		id: 'dashboard.withdraw.completion.close-button',
-		defaultMessage: 'Close',
 	},
 	transactionsButton: {
 		id: 'dashboard.withdraw.completion.transactions-button',
@@ -668,6 +667,15 @@ const messages = defineMessages({
 		id: 'dashboard.withdraw.error.invalid-bank.text',
 		defaultMessage:
 			'The bank account details you provided are invalid. Please verify your information.',
+	},
+	errorPayoutMethodDisabledTitle: {
+		id: 'dashboard.withdraw.error.payout-method-disabled.title',
+		defaultMessage: 'Payout method unavailable',
+	},
+	errorPayoutMethodDisabledText: {
+		id: 'dashboard.withdraw.error.payout-method-disabled.text',
+		defaultMessage:
+			'This payout method has been disabled by the payment provider. Please use a different payout method or contact support.',
 	},
 	errorInvalidAddressTitle: {
 		id: 'dashboard.withdraw.error.invalid-address.title',

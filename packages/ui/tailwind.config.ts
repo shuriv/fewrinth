@@ -3,10 +3,9 @@ import type { Config } from 'tailwindcss'
 
 const config: Config = {
 	content: [
-		'./src/components/**/*.{js,vue,ts}',
-		'./src/pages/**/*.{js,vue,ts}',
-		'./src/stories/**/*.{js,vue,ts,mdx}',
+		'./src/**/*.{js,vue,ts,mdx}',
 		'./.storybook/**/*.{ts,js}',
+		'../../apps/frontend/src/**/*.{js,vue,ts,mdx}',
 	],
 	presets: [preset],
 }

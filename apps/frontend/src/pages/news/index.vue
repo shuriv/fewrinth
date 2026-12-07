@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ChevronRightIcon, GitGraphIcon, RssIcon } from '@modrinth/assets'
 import { articles as rawArticles } from '@modrinth/blog'
-import { ButtonStyled, NewsArticleCard } from '@modrinth/ui'
-import dayjs from 'dayjs'
+import { ButtonLink, NewsArticleCard, useFormatDateTime } from '@modrinth/ui'
 import { computed, ref } from 'vue'
 
 import NewsletterButton from '~/components/ui/NewsletterButton.vue'
+
+const formatDate = useFormatDateTime({ dateStyle: 'long' })
 
 const articles = ref(
 	rawArticles
@@ -40,23 +41,24 @@ useSeoMeta({
 </script>
 
 <template>
-	<div class="page experimental-styles-within py-6">
+	<div class="page py-6">
 		<div class="flex flex-wrap items-center justify-between gap-4 px-6">
 			<div>
-				<h1 class="m-0 text-3xl font-extrabold">News</h1>
+				<h1 class="m-0 text-3xl font-semibold">News</h1>
 			</div>
 			<div class="flex gap-2">
 				<NewsletterButton />
-				<ButtonStyled circular>
-					<a v-tooltip="`RSS feed`" aria-label="RSS feed" href="/news/feed/rss.xml" target="_blank">
-						<RssIcon />
-					</a>
-				</ButtonStyled>
-				<ButtonStyled circular icon-only>
-					<a v-tooltip="`Changelog`" href="/news/changelog" aria-label="Changelog">
-						<GitGraphIcon />
-					</a>
-				</ButtonStyled>
+				<ButtonLink
+					v-tooltip="`RSS feed`"
+					href="/news/feed/rss.xml"
+					target="_blank"
+					class="!w-9 !rounded-full !px-0"
+				>
+					<RssIcon />
+				</ButtonLink>
+				<ButtonLink v-tooltip="`Changelog`" href="/news/changelog" class="!w-9 !rounded-full !px-0">
+					<GitGraphIcon />
+				</ButtonLink>
 			</div>
 		</div>
 
@@ -83,7 +85,7 @@ useSeoMeta({
 							</h3>
 							<p class="m-0 text-lg leading-tight">{{ featuredArticle?.summary }}</p>
 							<div class="mt-auto text-secondary">
-								{{ dayjs(featuredArticle?.date).format('MMMM D, YYYY') }}
+								{{ formatDate(featuredArticle?.date) }}
 							</div>
 						</div>
 					</article>

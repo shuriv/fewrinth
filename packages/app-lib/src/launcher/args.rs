@@ -1,50 +1,44 @@
 //! Minecraft CLI argument logic
+use crate::instance::QuickPlayType;
+use crate::launcher::library::LibraryExt;
 use crate::launcher::quick_play_version::QuickPlayServerVersion;
 use crate::launcher::{QuickPlayVersion, parse_rules};
-use crate::profile::QuickPlayType;
-use crate::state::Credentials;
 use crate::{
     state::{MemorySettings, WindowSize},
     util::{io::IOError, platform::classpath_separator},
 };
-use daedalus::minecraft::LoggingConfiguration;
-use daedalus::{
-    get_path_from_artifact,
-    minecraft::{Argument, ArgumentValue, Library, VersionType},
-    modded::SidedDataEntry,
-};
+
+use anyhow::Context;
 use dunce::canonicalize;
 use itertools::Itertools;
+use minecraft_meta_manifest::{
+    minecraft::{Argument, ArgumentValue, Library, VersionType},
+    profile::SidedDataEntry,
+    util::get_path_from_artifact,
+};
+use modrinth_sandbox::minecraft::JVM_ARGUMENTS;
 use std::io::{BufRead, BufReader, ErrorKind};
-use std::net::SocketAddr;
-use std::{collections::HashMap, path::Path};
+
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 // Replaces the space separator with a newline character, as to not split the arguments
 const TEMPORARY_REPLACE_CHAR: &str = "\n";
 
+const LAUNCHER_MANAGED_JVM_ARGUMENTS: &[&str] = &[
+    "-Dmodrinth.internal.ipc.host",
+    "-Dmodrinth.internal.ipc.port",
+];
+
 pub fn get_class_paths(
     libraries_path: &Path,
     libraries: &[Library],
-    launcher_class_path: &[&Path],
     java_arch: &str,
     minecraft_updated: bool,
-) -> crate::Result<String> {
-    launcher_class_path
+) -> crate::Result<Vec<PathBuf>> {
+    libraries
         .iter()
-        .map(|path| {
-            Ok(canonicalize(path)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified class path {} does not exist",
-                        path.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
-                .to_string_lossy()
-                .to_string())
-        })
-        .chain(libraries.iter().filter_map(|library| {
+        .filter_map(|library| {
             if let Some(rules) = &library.rules
                 && !parse_rules(
                     rules,
@@ -56,19 +50,16 @@ pub fn get_class_paths(
                 return None;
             }
 
-            if !library.include_in_classpath {
+            if !library.include_in_classpath || library.is_native() {
                 return None;
             }
 
-            Some(get_lib_path(
-                libraries_path,
-                &library.name,
-                library.natives_os_key_and_classifiers(java_arch).is_some(),
-            ))
-        }))
-        .process_results(|iter| {
-            iter.unique().join(classpath_separator(java_arch))
+            Some(
+                get_lib_path(libraries_path, &library.name, false)
+                    .map(PathBuf::from),
+            )
         })
+        .process_results(|iter| iter.unique().collect())
 }
 
 pub fn get_class_paths_jar<T: AsRef<str>>(
@@ -97,34 +88,27 @@ pub fn get_lib_path(
             path
         }
         Err(err) => {
-            return Err(crate::ErrorKind::LauncherError(format!(
-                "Could not canonicalize library path {}: {err}",
+            return Err(err).context(crate::ErrorKind::LauncherError(format!(
+                "could not canonicalize library path {}",
                 path.display()
-            ))
-            .as_error());
+            )));
         }
     };
 
     Ok(path.to_string_lossy().to_string())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn get_jvm_arguments(
     arguments: Option<&[Argument]>,
     natives_path: &Path,
     libraries_path: &Path,
-    log_configs_path: &Path,
-    class_paths: &str,
-    agent_path: &Path,
-    authlib_injector: Option<&Path>,
     version_name: &str,
     memory: MemorySettings,
     custom_args: Vec<String>,
     java_arch: &str,
+    java_major_version: u32,
     quick_play_type: &QuickPlayType,
     quick_play_version: QuickPlayVersion,
-    log_config: Option<&LoggingConfiguration>,
-    ipc_addr: SocketAddr,
 ) -> crate::Result<Vec<String>> {
     let mut parsed_arguments = Vec::new();
 
@@ -137,7 +121,6 @@ pub fn get_jvm_arguments(
                     arg.to_string(),
                     natives_path,
                     libraries_path,
-                    class_paths,
                     version_name,
                     java_arch,
                 )
@@ -145,65 +128,11 @@ pub fn get_jvm_arguments(
             java_arch,
             quick_play_type,
         )?;
-    } else {
-        parsed_arguments.push(format!(
-            "-Djava.library.path={}",
-            canonicalize(natives_path)
-                .map_err(|_| crate::ErrorKind::LauncherError(format!(
-                    "Specified natives path {} does not exist",
-                    natives_path.to_string_lossy()
-                ))
-                .as_error())?
-                .to_string_lossy()
-        ));
-        parsed_arguments.push("-cp".to_string());
-        parsed_arguments.push(class_paths.to_string());
+        parsed_arguments
+            .retain(|argument| !is_launcher_managed_jvm_argument(argument));
     }
 
     parsed_arguments.push(format!("-Xmx{}M", memory.maximum));
-
-    if let Some(LoggingConfiguration::Log4j2Xml { argument, file }) = log_config
-    {
-        let full_path = log_configs_path.join(&file.id);
-        let full_path = full_path.to_string_lossy();
-        parsed_arguments.push(argument.replace("${path}", &full_path));
-    }
-
-    parsed_arguments.push(format!(
-        "-javaagent:{}",
-        canonicalize(agent_path)
-            .map_err(|_| {
-                crate::ErrorKind::LauncherError(format!(
-                    "Specified Java Agent path {} does not exist",
-                    libraries_path.to_string_lossy()
-                ))
-                .as_error()
-            })?
-            .to_string_lossy()
-    ));
-
-    // For Ely.by accounts, inject authlib-injector so that authentication,
-    // skins, and capes are served by Ely.by instead of Mojang's session server.
-    if let Some(authlib_injector) = authlib_injector {
-        parsed_arguments.push(format!(
-            "-javaagent:{}=ely.by",
-            canonicalize(authlib_injector)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified authlib-injector path {} does not exist",
-                        authlib_injector.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
-                .to_string_lossy()
-        ));
-    }
-
-    parsed_arguments
-        .push(format!("-Dmodrinth.internal.ipc.host={}", ipc_addr.ip()));
-    parsed_arguments
-        .push(format!("-Dmodrinth.internal.ipc.port={}", ipc_addr.port()));
-
     parsed_arguments.push(format!(
         "-Dmodrinth.internal.quickPlay.serverVersion={}",
         serde_json::to_value(quick_play_version.server)?
@@ -220,20 +149,38 @@ pub fn get_jvm_arguments(
         ]);
     }
 
-    for arg in custom_args {
-        if !arg.is_empty() {
-            parsed_arguments.push(arg);
+    if java_major_version >= MIN_JAVA_FOR_BASE64_INTRINSICS_FLAG
+        && !parsed_arguments
+            .iter()
+            .any(|arg| arg == DISABLE_BASE64_INTRINSICS)
+    {
+        parsed_arguments.push(DISABLE_BASE64_INTRINSICS.to_string());
+    }
+
+    for argument in custom_args {
+        if argument.is_empty() {
+            continue;
         }
+        if is_launcher_managed_jvm_argument(&argument) {
+            return Err(crate::ErrorKind::LauncherError(format!(
+                "Java argument `{argument}` overrides a launcher-managed option"
+            ))
+            .into());
+        }
+        parsed_arguments.push(argument);
     }
 
     Ok(parsed_arguments)
 }
 
+// CVE-2026-114938
+const DISABLE_BASE64_INTRINSICS: &str = "-XX:-UseBASE64Intrinsics";
+const MIN_JAVA_FOR_BASE64_INTRINSICS_FLAG: u32 = 17;
+
 fn parse_jvm_argument(
     mut argument: String,
     natives_path: &Path,
     libraries_path: &Path,
-    class_paths: &str,
     version_name: &str,
     java_arch: &str,
 ) -> crate::Result<String> {
@@ -242,39 +189,50 @@ fn parse_jvm_argument(
         .replace(
             "${natives_directory}",
             &canonicalize(natives_path)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified natives path {} does not exist",
-                        natives_path.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
+                .context(crate::ErrorKind::LauncherError(format!(
+                    "specified natives path {} does not exist",
+                    natives_path.display()
+                )))?
                 .to_string_lossy(),
         )
         .replace(
             "${library_directory}",
             &canonicalize(libraries_path)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified libraries path {} does not exist",
-                        libraries_path.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
+                .context(crate::ErrorKind::LauncherError(format!(
+                    "specified libraries path {} does not exist",
+                    libraries_path.display()
+                )))?
                 .to_string_lossy(),
         )
         .replace("${classpath_separator}", classpath_separator(java_arch))
         .replace("${launcher_name}", "theseus")
         .replace("${launcher_version}", env!("CARGO_PKG_VERSION"))
-        .replace("${version_name}", version_name)
-        .replace("${classpath}", class_paths))
+        .replace("${version_name}", version_name))
+}
+
+fn is_launcher_managed_jvm_argument(argument: &str) -> bool {
+    let argument_name = argument
+        .find(['=', ':'])
+        .map_or(argument, |separator| &argument[..separator]);
+    let argument_name = match argument_name {
+        "--class-path" | "-classpath" => "-cp",
+        argument_name => argument_name,
+    };
+
+    JVM_ARGUMENTS.contains(&argument_name)
+        || LAUNCHER_MANAGED_JVM_ARGUMENTS.contains(&argument_name)
+        || argument.contains("${classpath}")
+        || argument.contains("${natives_directory}")
+        || argument.contains("${library_directory}")
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn get_minecraft_arguments(
+pub fn get_minecraft_arguments(
     arguments: Option<&[Argument]>,
     legacy_arguments: Option<&str>,
-    credentials: &Credentials,
+    access_token: &str,
+    username: &str,
+    uuid: Uuid,
     user_type: &str,
     version: &str,
     asset_index_name: &str,
@@ -286,8 +244,6 @@ pub async fn get_minecraft_arguments(
     quick_play_type: &QuickPlayType,
     quick_play_version: QuickPlayVersion,
 ) -> crate::Result<Vec<String>> {
-    let access_token = credentials.access_token.clone();
-    let profile = credentials.maybe_online_profile().await;
     let mut parsed_arguments = Vec::new();
 
     if let Some(arguments) = arguments {
@@ -297,9 +253,9 @@ pub async fn get_minecraft_arguments(
             |arg| {
                 parse_minecraft_argument(
                     arg,
-                    &access_token,
-                    &profile.name,
-                    profile.id,
+                    access_token,
+                    username,
+                    uuid,
                     user_type,
                     version,
                     asset_index_name,
@@ -317,9 +273,9 @@ pub async fn get_minecraft_arguments(
         for x in legacy_arguments.split(' ') {
             parsed_arguments.push(parse_minecraft_argument(
                 &x.replace(' ', TEMPORARY_REPLACE_CHAR),
-                &access_token,
-                &profile.name,
-                profile.id,
+                access_token,
+                username,
+                uuid,
                 user_type,
                 version,
                 asset_index_name,
@@ -376,42 +332,9 @@ fn parse_minecraft_argument(
         .replace("${user_type}", user_type)
         .replace("${version_name}", version)
         .replace("${assets_index_name}", asset_index_name)
-        .replace(
-            "${game_directory}",
-            &canonicalize(game_directory)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified game directory {} does not exist",
-                        game_directory.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
-                .to_string_lossy(),
-        )
-        .replace(
-            "${assets_root}",
-            &canonicalize(assets_directory)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified assets directory {} does not exist",
-                        assets_directory.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
-                .to_string_lossy(),
-        )
-        .replace(
-            "${game_assets}",
-            &canonicalize(assets_directory)
-                .map_err(|_| {
-                    crate::ErrorKind::LauncherError(format!(
-                        "Specified assets directory {} does not exist",
-                        assets_directory.to_string_lossy()
-                    ))
-                    .as_error()
-                })?
-                .to_string_lossy(),
-        )
+        .replace("${game_directory}", &game_directory.to_string_lossy())
+        .replace("${assets_root}", &assets_directory.to_string_lossy())
+        .replace("${game_assets}", &assets_directory.to_string_lossy())
         .replace("${version_type}", version_type.as_str())
         .replace("${resolution_width}", &resolution.0.to_string())
         .replace("${resolution_height}", &resolution.1.to_string())
@@ -477,7 +400,7 @@ where
 pub fn get_processor_arguments(
     libraries_path: &Path,
     arguments: &[impl AsRef<str>],
-    data: &HashMap<String, SidedDataEntry>,
+    data: &indexmap::IndexMap<String, SidedDataEntry>,
 ) -> crate::Result<Vec<String>> {
     // We use iterator combinators to make sure that 1 input argument maps
     // to exactly 1 output argument. Otherwise you might get issues that take
@@ -540,19 +463,17 @@ pub async fn get_processor_main_class(
     let main_class = tokio::task::spawn_blocking(move || {
         let zipfile = std::fs::File::open(&path)
             .map_err(|e| IOError::with_path(e, &path))?;
-        let mut archive = zip::ZipArchive::new(zipfile).map_err(|_| {
+        let mut archive = zip::ZipArchive::new(zipfile).context(
             crate::ErrorKind::LauncherError(format!(
-                "Cannot read processor at {path}"
-            ))
-            .as_error()
-        })?;
+                "cannot read processor at {path}"
+            )),
+        )?;
 
-        let file = archive.by_name("META-INF/MANIFEST.MF").map_err(|_| {
+        let file = archive.by_name("META-INF/MANIFEST.MF").context(
             crate::ErrorKind::LauncherError(format!(
-                "Cannot read processor manifest at {path}"
-            ))
-            .as_error()
-        })?;
+                "cannot read processor manifest at {path}"
+            )),
+        )?;
 
         let reader = BufReader::new(file);
 
@@ -572,4 +493,64 @@ pub async fn get_processor_main_class(
     .await??;
 
     Ok(main_class)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launcher::quick_play_version::{
+        QuickPlayServerVersion, QuickPlaySingleplayerVersion,
+    };
+
+    #[test]
+    fn module_path_arguments_are_preserved() -> crate::Result<()> {
+        // NeoForge passes `-p ${library_directory}/...` as separate arguments.
+        // `-p` must keep its resolved value, otherwise Java fails at startup
+        // with "-p requires module path specification".
+        let natives = tempfile::tempdir()?;
+        let libraries = tempfile::tempdir()?;
+        let libraries_path = canonicalize(libraries.path())?
+            .to_string_lossy()
+            .to_string();
+
+        let arguments = vec![
+            Argument::Normal("-p".to_string()),
+            Argument::Normal("${library_directory}/lib.jar".to_string()),
+            Argument::Normal(
+                "-DlibraryDirectory=${library_directory}".to_string(),
+            ),
+            Argument::Normal("-cp".to_string()),
+            Argument::Normal("${classpath}".to_string()),
+        ];
+
+        let parsed = get_jvm_arguments(
+            Some(&arguments),
+            natives.path(),
+            libraries.path(),
+            "1.21.1",
+            MemorySettings { maximum: 4096 },
+            Vec::new(),
+            "amd64",
+            21,
+            &QuickPlayType::None,
+            QuickPlayVersion {
+                server: QuickPlayServerVersion::Builtin,
+                singleplayer: QuickPlaySingleplayerVersion::Builtin,
+            },
+        )?;
+
+        assert!(parsed.iter().any(|arg| arg == "-p"));
+        assert!(
+            parsed
+                .iter()
+                .any(|arg| arg == &format!("{libraries_path}/lib.jar"))
+        );
+        assert!(parsed.iter().any(|arg| {
+            arg == &format!("-DlibraryDirectory={libraries_path}")
+        }));
+        assert!(!parsed.iter().any(|arg| arg == "-cp"));
+        assert!(!parsed.iter().any(|arg| arg.contains("${classpath}")));
+
+        Ok(())
+    }
 }

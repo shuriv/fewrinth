@@ -1,5 +1,6 @@
+use crate::util::error::ApiContext as _;
+use anyhow::anyhow;
 use chrono::Utc;
-use eyre::eyre;
 use modrinth_util::decimal::Decimal2dp;
 use reqwest::Method;
 use rust_decimal::{Decimal, RoundingStrategy, dec};
@@ -8,6 +9,7 @@ use serde_json::json;
 
 use crate::{
     database::models::payout_item::DBPayout,
+    env::ENV,
     models::payouts::{
         PayoutMethod, PayoutMethodFee, PayoutMethodType, PayoutStatus,
         TremendousCurrency, TremendousDetails, TremendousForexResponse,
@@ -41,19 +43,19 @@ pub(super) async fn create(
     let forex: TremendousForexResponse = queue
         .make_tremendous_request(Method::GET, "forex", None::<()>)
         .await
-        .wrap_internal_err("failed to fetch Tremendous forex data")?;
+        .internal_context("failed to fetch Tremendous forex data")?;
     let usd_to_currency_for = |currency_code: &str| {
         forex
             .forex
             .get(currency_code)
             .copied()
-            .wrap_internal_err_with(|| {
-                eyre!("no Tremendous forex rate for '{currency_code}'")
+            .internal_context_with(|| {
+                anyhow!("no Tremendous forex rate for '{currency_code}'")
             })
     };
 
-    let category = method.category.as_ref().wrap_internal_err_with(|| {
-        eyre!("method '{}' should have a category", method.id)
+    let category = method.category.as_ref().internal_context_with(|| {
+        anyhow!("method '{}' should have a category", method.id)
     })?;
 
     let delivery_email = details.delivery_email;
@@ -63,7 +65,8 @@ pub(super) async fn create(
         "paypal" | "venmo" => {
             let currency = details.currency.unwrap_or(TremendousCurrency::Usd);
             let currency_code = currency.to_string();
-            let usd_to_currency = usd_to_currency_for(&currency_code)?;
+            let usd_to_currency = usd_to_currency_for(&currency_code)
+                .api_context("executing `usd_to_currency_for`")?;
 
             let fee = PayoutMethodFee {
                 // If a user withdraws $10:
@@ -82,13 +85,18 @@ pub(super) async fn create(
             };
 
             let gross_usd =
-                Decimal2dp::new(amount).wrap_request_err("invalid amount")?;
+                Decimal2dp::new(amount).request_context("invalid amount")?;
 
             let total_fee_usd = Decimal2dp::rounded(
                 fee.compute_fee(amount),
                 RoundingStrategy::AwayFromZero,
             );
             let net_usd = gross_usd - total_fee_usd;
+
+            let net_local = net_usd.mul_round(
+                usd_to_currency,
+                RoundingStrategy::MidpointTowardZero,
+            );
 
             Ok(PayoutFlow {
                 net_usd,
@@ -105,8 +113,8 @@ pub(super) async fn create(
                     // To offset this, we (the platform) take the fees off before
                     // we send the request to Tremendous. Afterwards, the method
                     // (Tremendous) will take 0% off the top of our $10.
-                    value_denomination: net_usd.get(),
-                    value_currency_code: TremendousCurrency::Usd.to_string(),
+                    value_denomination: net_local.get(),
+                    value_currency_code: currency_code,
                     net_usd,
                     total_fee_usd,
                     delivery_email,
@@ -121,7 +129,8 @@ pub(super) async fn create(
                 } else {
                     TremendousCurrency::Usd.to_string()
                 };
-            let usd_to_currency = usd_to_currency_for(&currency_code)?;
+            let usd_to_currency = usd_to_currency_for(&currency_code)
+                .api_context("executing `usd_to_currency_for`")?;
             let currency_to_usd = dec!(1) / usd_to_currency;
 
             // no fees
@@ -184,7 +193,8 @@ pub(super) async fn execute(
         pub order: Order,
     }
 
-    let user_email = get_verified_email(user)?;
+    let user_email =
+        get_verified_email(user).api_context("fetching verified user email")?;
 
     let order_req = json!({
         "payment": {
@@ -205,14 +215,14 @@ pub(super) async fn execute(
             "products": [
                 method_id,
             ],
-            "campaign_id": dotenvy::var("TREMENDOUS_CAMPAIGN_ID")?,
+            "campaign_id": ENV.TREMENDOUS_CAMPAIGN_ID.as_str(),
         }]
     });
 
     let order_res: TremendousResponse = queue
         .make_tremendous_request(Method::POST, "orders", Some(order_req))
         .await
-        .wrap_internal_err("failed to make Tremendous order request")?;
+        .internal_context("failed to make Tremendous order request")?;
 
     let platform_id = order_res
         .order
@@ -234,12 +244,12 @@ pub(super) async fn execute(
     }
     .insert(&mut transaction)
     .await
-    .wrap_internal_err("failed to insert payout")?;
+    .internal_context("failed to insert payout")?;
 
     transaction
         .commit()
         .await
-        .wrap_internal_err("failed to commit transaction")?;
+        .internal_context("failed to commit transaction")?;
 
     Ok(())
 }

@@ -1,20 +1,37 @@
+import { isCancelledError } from '@tanstack/vue-query'
+import type { Component } from 'vue'
+
 import { createContext } from '.'
+
+export interface WebNotificationButton {
+	label: string
+	action: () => void | Promise<void>
+	icon?: Component
+	color?: 'brand' | 'red' | 'orange' | 'green' | 'blue' | 'standard'
+	keepOpen?: boolean
+}
 
 export interface WebNotification {
 	id: string | number
 	title?: string
 	text?: string
-	type?: 'error' | 'warning' | 'success' | 'info'
+	type?: 'error' | 'warning' | 'success' | 'info' | 'neutral'
 	errorCode?: string
 	count?: number
+	autoCloseMs?: number | null // null means do not dismiss automatically
 	timer?: NodeJS.Timeout
 	supportData?: Record<string, unknown>
+	containerClass?: string
+	noIcon?: boolean
+	buttons?: WebNotificationButton[]
+	dismissible?: boolean
+	copyable?: boolean
 }
 
 export type NotificationPanelLocation = 'left' | 'right'
 
 export abstract class AbstractWebNotificationManager {
-	protected readonly AUTO_DISMISS_DELAY_MS = 30 * 1000
+	protected readonly DEFAULT_AUTO_DISMISS_DELAY_MS = 30 * 1000
 
 	abstract getNotifications(): WebNotification[]
 	abstract getNotificationLocation(): NotificationPanelLocation
@@ -41,9 +58,14 @@ export abstract class AbstractWebNotificationManager {
 	}
 
 	/**
+	 * Query cancellations (e.g. navigating away mid-fetch) are ignored, as they are not user-facing failures.
+	 *
 	 * @deprecated You should use `addNotification` instead to provide a more human-readable error message to the user.
 	 */
 	handleError = (error: Error): void => {
+		if (isCancelledError(error)) return
+
+		console.error(error)
 		this.addNotification({
 			title: 'An error occurred',
 			text: error.message ?? error,
@@ -90,9 +112,13 @@ export abstract class AbstractWebNotificationManager {
 
 		this.clearNotificationTimer(notification)
 
+		if (notification.autoCloseMs === null) return
+
+		const delay = notification.autoCloseMs ?? this.DEFAULT_AUTO_DISMISS_DELAY_MS
+
 		notification.timer = setTimeout(() => {
 			this.removeNotification(notification.id)
-		}, this.AUTO_DISMISS_DELAY_MS)
+		}, delay)
 	}
 
 	stopNotificationTimer = (notification: WebNotification): void => {
@@ -124,7 +150,7 @@ export abstract class AbstractWebNotificationManager {
 	private createNotification(notification: Partial<WebNotification>): WebNotification {
 		return {
 			...notification,
-			id: new Date().getTime(),
+			id: notification.id ?? new Date().getTime(),
 			count: 1,
 		} as WebNotification
 	}

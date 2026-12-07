@@ -1,9 +1,12 @@
 use crate::auth::checks::is_visible_collection;
-use crate::auth::{filter_visible_collections, get_user_from_headers};
-use crate::database::models::{
-    collection_item, generate_collection_id, project_item,
+use crate::auth::{
+    filter_visible_collections, get_user_from_headers, require_verified_email,
 };
-use crate::database::redis::RedisPool;
+use crate::database;
+use crate::database::PgPool;
+use crate::database::models::{
+    DBUser, collection_item, generate_collection_id, project_item,
+};
 use crate::file_hosting::{FileHost, FileHostPublicity};
 use crate::models::collections::{Collection, CollectionStatus};
 use crate::models::ids::{CollectionId, ProjectId};
@@ -11,38 +14,34 @@ use crate::models::pats::Scopes;
 use crate::models::v3::user_limits::UserLimits;
 use crate::queue::session::AuthQueue;
 use crate::routes::ApiError;
+use crate::routes::internal::globals::GLOBALS;
 use crate::routes::v3::project_creation::CreateError;
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
 use crate::util::img::delete_old_images;
 use crate::util::routes::read_limited_from_payload;
 use crate::util::validate::validation_errors_to_string;
-use crate::{database, models};
 use actix_web::web::Data;
-use actix_web::{HttpRequest, HttpResponse, web};
-use ariadne::ids::base62_impl::parse_base62;
+use actix_web::{HttpRequest, HttpResponse, delete, get, patch, post, web};
+use anyhow::anyhow;
+use ariadne::ids::{UserId, base62_impl::parse_base62};
 use chrono::Utc;
-use eyre::eyre;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use std::sync::Arc;
 use validator::Validate;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.route("collections", web::get().to(collections_get));
-    cfg.route("collection", web::post().to(collection_create));
-
-    cfg.service(
-        web::scope("collection")
-            .route("{id}", web::get().to(collection_get))
-            .route("{id}", web::delete().to(collection_delete))
-            .route("{id}", web::patch().to(collection_edit))
-            .route("{id}/icon", web::patch().to(collection_icon_edit))
-            .route("{id}/icon", web::delete().to(delete_collection_icon)),
-    );
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(collections_get)
+        .service(collection_create)
+        .service(collection_get)
+        .service(collection_delete)
+        .service(collection_edit)
+        .service(collection_icon_edit)
+        .service(delete_collection_icon);
 }
 
-#[derive(Serialize, Deserialize, Validate, Clone)]
+#[derive(Serialize, Deserialize, Validate, Clone, utoipa::ToSchema)]
 pub struct CollectionCreateData {
     #[validate(
         length(min = 3, max = 64),
@@ -57,8 +56,15 @@ pub struct CollectionCreateData {
     #[serde(default = "Vec::new")]
     /// A list of initial projects to use with the created collection
     pub projects: Vec<String>,
+    #[serde(default)]
+    /// The owner of the collection.
+    ///
+    /// MODERATION_WRITE scope may set this to another user's ID. When omitted, the authenticated user owns the collection.
+    pub user_id: Option<UserId>,
 }
 
+#[utoipa::path(tag = "collections", responses((status = OK)))]
+#[post("/collection")]
 pub async fn collection_create(
     req: HttpRequest,
     collection_create_data: web::Json<CollectionCreateData>,
@@ -66,7 +72,7 @@ pub async fn collection_create(
     redis: Data<RedisPool>,
     session_queue: Data<AuthQueue>,
 ) -> Result<HttpResponse, CreateError> {
-    let collection_create_data = collection_create_data.into_inner();
+    let mut collection_create_data = collection_create_data.into_inner();
 
     // The currently logged in user
     let current_user = get_user_from_headers(
@@ -76,11 +82,24 @@ pub async fn collection_create(
         &session_queue,
         Scopes::COLLECTION_CREATE,
     )
-    .await?
-    .1;
+    .await?;
 
-    let limits =
-        UserLimits::get_for_collections(&current_user, &client).await?;
+    require_verified_email(&current_user.user)?;
+
+    let owner_id = collection_owner_id(
+        &current_user,
+        collection_create_data.user_id,
+        &client,
+        &redis,
+    )
+    .await?;
+
+    let limits = UserLimits::get_for_collections_owned_by(
+        owner_id,
+        &current_user,
+        &client,
+    )
+    .await?;
     if limits.current >= limits.max {
         return Err(CreateError::LimitReached);
     }
@@ -89,6 +108,14 @@ pub async fn collection_create(
         CreateError::InvalidInput(validation_errors_to_string(err, None))
     })?;
 
+    crate::routes::resolve_body_refs(
+        collection_create_data.projects.iter_mut().collect(),
+        &Some(current_user.clone()),
+        &client,
+        &redis,
+    )
+    .await?;
+
     let mut transaction = client.begin().await?;
 
     let collection_id: CollectionId =
@@ -96,17 +123,18 @@ pub async fn collection_create(
 
     let initial_project_ids = project_item::DBProject::get_many(
         &collection_create_data.projects,
-        &mut *transaction,
+        &mut transaction,
         &redis,
     )
-    .await?
+    .await
+    .internal_context("failed to fetch created projects")?
     .into_iter()
     .map(|x| x.inner.id.into())
     .collect::<Vec<ProjectId>>();
 
     let collection_builder_actual = collection_item::CollectionBuilder {
         collection_id: collection_id.into(),
-        user_id: current_user.id.into(),
+        user_id: owner_id,
         name: collection_create_data.name,
         description: collection_create_data.description,
         status: CollectionStatus::Listed,
@@ -129,6 +157,7 @@ pub async fn collection_create(
         created: now,
         updated: now,
         icon_url: None,
+        raw_icon_url: None,
         color: None,
         status: collection_builder.status,
         projects: initial_project_ids,
@@ -142,6 +171,12 @@ pub async fn collection_create(
 pub struct CollectionIds {
     pub ids: String,
 }
+#[utoipa::path(
+	tag = "collections",
+	params(("ids" = String, Query)),
+	responses((status = OK))
+)]
+#[get("/collections")]
 pub async fn collections_get(
     req: HttpRequest,
     web::Query(ids): web::Query<CollectionIds>,
@@ -149,16 +184,20 @@ pub async fn collections_get(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let ids = serde_json::from_str::<Vec<&str>>(&ids.ids)?;
+    let ids = serde_json::from_str::<Vec<&str>>(&ids.ids)
+        .request_context("deserializing JSON data")?;
     let ids = ids
         .into_iter()
         .map(|x| {
             parse_base62(x).map(|x| database::models::DBCollectionId(x as i64))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .request_context("parsing collection IDs")?;
 
     let collections_data =
-        database::models::DBCollection::get_many(&ids, &**pool, &redis).await?;
+        database::models::DBCollection::get_many(&ids, &**pool, &redis)
+            .await
+            .internal_context("fetching collections from database")?;
 
     let user_option = get_user_from_headers(
         &req,
@@ -168,16 +207,18 @@ pub async fn collections_get(
         Scopes::COLLECTION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     let collections =
         filter_visible_collections(collections_data, &user_option, false)
-            .await?;
+            .await
+            .api_context("filtering visible collections")?;
 
     Ok(HttpResponse::Ok().json(collections))
 }
 
+#[utoipa::path(tag = "collections", responses((status = OK)))]
+#[get("/collection/{id}")]
 pub async fn collection_get(
     req: HttpRequest,
     info: web::Path<(String,)>,
@@ -187,9 +228,13 @@ pub async fn collection_get(
 ) -> Result<HttpResponse, ApiError> {
     let string = info.into_inner().0;
 
-    let id = database::models::DBCollectionId(parse_base62(&string)? as i64);
+    let id = database::models::DBCollectionId(
+        parse_base62(&string).request_context("parsing collection ID")? as i64,
+    );
     let collection_data =
-        database::models::DBCollection::get(id, &**pool, &redis).await?;
+        database::models::DBCollection::get(id, &**pool, &redis)
+            .await
+            .internal_context("fetching collection from database")?;
     let user_option = get_user_from_headers(
         &req,
         &**pool,
@@ -198,18 +243,19 @@ pub async fn collection_get(
         Scopes::COLLECTION_READ,
     )
     .await
-    .map(|x| x.1)
     .ok();
 
     if let Some(data) = collection_data
-        && is_visible_collection(&data, &user_option, false).await?
+        && is_visible_collection(&data, &user_option, false)
+            .await
+            .api_context("checking collection visibility")?
     {
         return Ok(HttpResponse::Ok().json(Collection::from(data)));
     }
-    Err(ApiError::NotFound)
+    Err(ApiError::NotFound(anyhow!("resource not found")))
 }
 
-#[derive(Deserialize, Validate)]
+#[derive(Deserialize, Validate, utoipa::ToSchema)]
 pub struct EditCollection {
     #[validate(
         length(min = 3, max = 64),
@@ -223,11 +269,14 @@ pub struct EditCollection {
         with = "::serde_with::rust::double_option"
     )]
     pub description: Option<Option<String>>,
+    #[schema(value_type = Option<String>)]
     pub status: Option<CollectionStatus>,
     #[validate(length(max = 1024))]
     pub new_projects: Option<Vec<String>>,
 }
 
+#[utoipa::path(tag = "collections", responses((status = NO_CONTENT)))]
+#[patch("/collection/{id}")]
 pub async fn collection_edit(
     req: HttpRequest,
     info: web::Path<(String,)>,
@@ -236,6 +285,7 @@ pub async fn collection_edit(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
+    let mut new_collection = new_collection.into_inner();
     let user = get_user_from_headers(
         &req,
         &**pool,
@@ -243,17 +293,31 @@ pub async fn collection_edit(
         &session_queue,
         Scopes::COLLECTION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
-    new_collection.validate().map_err(|err| {
-        ApiError::Validation(validation_errors_to_string(err, None))
-    })?;
+    new_collection
+        .validate()
+        .map_err(|err| anyhow!(err))
+        .request_context("validating request")?;
+
+    if let Some(projects) = &mut new_collection.new_projects {
+        crate::routes::resolve_body_refs(
+            projects.iter_mut().collect(),
+            &Some(user.clone()),
+            &pool,
+            &redis,
+        )
+        .await?;
+    }
 
     let string = info.into_inner().0;
-    let id = database::models::DBCollectionId(parse_base62(&string)? as i64);
-    let result =
-        database::models::DBCollection::get(id, &**pool, &redis).await?;
+    let id = database::models::DBCollectionId(
+        parse_base62(&string).request_context("parsing collection ID")? as i64,
+    );
+    let result = database::models::DBCollection::get(id, &**pool, &redis)
+        .await
+        .internal_context("fetching collection from database")?;
 
     if let Some(collection_item) = result {
         if !can_modify_collection(&collection_item, &user) {
@@ -262,7 +326,10 @@ pub async fn collection_edit(
 
         let id = collection_item.id;
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         if let Some(name) = &new_collection.name {
             sqlx::query!(
@@ -274,8 +341,9 @@ pub async fn collection_edit(
                 name.trim(),
                 id as database::models::ids::DBCollectionId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `collection_edit`")?;
         }
 
         if let Some(description) = &new_collection.description {
@@ -288,18 +356,19 @@ pub async fn collection_edit(
                 description.as_ref(),
                 id as database::models::ids::DBCollectionId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `collection_edit`")?;
         }
 
         if let Some(status) = &new_collection.status {
-            if !(user.role.is_mod()
+            if !(user.scopes.contains(Scopes::MODERATION_WRITE)
                 || collection_item.status.is_approved()
                     && status.can_be_requested())
             {
-                return Err(ApiError::CustomAuthentication(
-                    "You don't have permission to set this status!".to_string(),
-                ));
+                return Err(ApiError::Auth(anyhow!(
+                    "You don't have permission to set this status!",
+                )));
             }
 
             sqlx::query!(
@@ -311,8 +380,9 @@ pub async fn collection_edit(
                 status.to_string(),
                 id as database::models::ids::DBCollectionId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `collection_edit`")?;
         }
 
         if let Some(new_project_ids) = &new_collection.new_projects {
@@ -324,8 +394,9 @@ pub async fn collection_edit(
                 ",
                 collection_item.id as database::models::ids::DBCollectionId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("fetching new project IDs from database")?;
 
             let collection_item_ids = new_project_ids
                 .iter()
@@ -336,9 +407,12 @@ pub async fn collection_edit(
                 let project = database::models::DBProject::get(
                     project_id, &**pool, &redis,
                 )
-                .await?
-                .wrap_request_err_with(|| {
-                    eyre!("The specified project {project_id} does not exist!")
+                .await
+                .internal_context("fetching project from database")?
+                .request_context_with(|| {
+                    anyhow!(
+                        "the specified project `{project_id}` does not exist"
+                    )
                 })?;
                 validated_project_ids.push(project.inner.id.0);
             }
@@ -352,8 +426,9 @@ pub async fn collection_edit(
                 &collection_item_ids[..],
                 &validated_project_ids[..],
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `collection_edit`")?;
 
             sqlx::query!(
                 "
@@ -363,17 +438,22 @@ pub async fn collection_edit(
                 ",
                 collection_item.id as database::models::ids::DBCollectionId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `collection_edit`")?;
         }
 
-        transaction.commit().await?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
         database::models::DBCollection::clear_cache(collection_item.id, &redis)
-            .await?;
+            .await
+            .internal_context("clearing cached data from Redis")?;
 
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }
 
@@ -383,13 +463,20 @@ pub struct Extension {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[utoipa::path(
+	tag = "collections",
+	params(("ext" = String, Query)),
+	request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+	responses((status = NO_CONTENT))
+)]
+#[patch("/collection/{id}/icon")]
 pub async fn collection_icon_edit(
     web::Query(ext): web::Query<Extension>,
     req: HttpRequest,
     info: web::Path<(String,)>,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
-    file_host: web::Data<Arc<dyn FileHost + Send + Sync>>,
+    file_host: web::Data<dyn FileHost>,
     mut payload: web::Payload,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
@@ -400,18 +487,19 @@ pub async fn collection_icon_edit(
         &session_queue,
         Scopes::COLLECTION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let string = info.into_inner().0;
-    let id = database::models::DBCollectionId(parse_base62(&string)? as i64);
+    let id = database::models::DBCollectionId(
+        parse_base62(&string).request_context("parsing collection ID")? as i64,
+    );
     let collection_item =
         database::models::DBCollection::get(id, &**pool, &redis)
-            .await?
-            .ok_or_else(|| {
-                ApiError::InvalidInput(
-                    "The specified collection does not exist!".to_string(),
-                )
+            .await
+            .internal_context("fetching collection from database")?
+            .request_context_with(|| {
+                "the specified collection does not exist!".to_string()
             })?;
 
     if !can_modify_collection(&collection_item, &user) {
@@ -422,14 +510,21 @@ pub async fn collection_icon_edit(
         collection_item.icon_url,
         collection_item.raw_icon_url,
         FileHostPublicity::Public,
-        &***file_host,
+        &**file_host,
     )
-    .await?;
+    .await
+    .api_context("deleting old images")?;
 
     let bytes = read_limited_from_payload(
         &mut payload,
-        262144,
-        "Icons must be smaller than 256KiB",
+        GLOBALS.max_collection_icon_size,
+        format!(
+            "icons must be smaller than {}",
+            humansize::format_size(
+                GLOBALS.max_collection_icon_size,
+                humansize::BINARY
+            )
+        ),
     )
     .await?;
 
@@ -441,11 +536,15 @@ pub async fn collection_icon_edit(
         &ext.ext,
         Some(96),
         Some(1.0),
-        &***file_host,
+        &**file_host,
     )
-    .await?;
+    .await
+    .api_context("uploading image")?;
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     sqlx::query!(
         "
@@ -458,22 +557,29 @@ pub async fn collection_icon_edit(
         upload_result.color.map(|x| x as i32),
         collection_item.id as database::models::ids::DBCollectionId,
     )
-    .execute(&mut *transaction)
-    .await?;
+    .execute(&mut transaction)
+    .await
+    .internal_context("querying database for `collection_icon_edit`")?;
 
-    transaction.commit().await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
     database::models::DBCollection::clear_cache(collection_item.id, &redis)
-        .await?;
+        .await
+        .internal_context("clearing cached data from Redis")?;
 
     Ok(HttpResponse::NoContent().body(""))
 }
 
+#[utoipa::path(tag = "collections", responses((status = NO_CONTENT)))]
+#[delete("/collection/{id}/icon")]
 pub async fn delete_collection_icon(
     req: HttpRequest,
     info: web::Path<(String,)>,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
-    file_host: web::Data<Arc<dyn FileHost + Send + Sync>>,
+    file_host: web::Data<dyn FileHost>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
     let user = get_user_from_headers(
@@ -483,18 +589,19 @@ pub async fn delete_collection_icon(
         &session_queue,
         Scopes::COLLECTION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let string = info.into_inner().0;
-    let id = database::models::DBCollectionId(parse_base62(&string)? as i64);
+    let id = database::models::DBCollectionId(
+        parse_base62(&string).request_context("parsing collection ID")? as i64,
+    );
     let collection_item =
         database::models::DBCollection::get(id, &**pool, &redis)
-            .await?
-            .ok_or_else(|| {
-                ApiError::InvalidInput(
-                    "The specified collection does not exist!".to_string(),
-                )
+            .await
+            .internal_context("fetching collection from database")?
+            .request_context_with(|| {
+                "the specified collection does not exist!".to_string()
             })?;
     if !can_modify_collection(&collection_item, &user) {
         return Ok(HttpResponse::Unauthorized().body(""));
@@ -504,10 +611,14 @@ pub async fn delete_collection_icon(
         collection_item.icon_url,
         collection_item.raw_icon_url,
         FileHostPublicity::Public,
-        &***file_host,
+        &**file_host,
     )
-    .await?;
-    let mut transaction = pool.begin().await?;
+    .await
+    .api_context("deleting old images")?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     sqlx::query!(
         "
@@ -517,16 +628,23 @@ pub async fn delete_collection_icon(
         ",
         collection_item.id as database::models::ids::DBCollectionId,
     )
-    .execute(&mut *transaction)
-    .await?;
+    .execute(&mut transaction)
+    .await
+    .internal_context("querying database for `delete_collection_icon`")?;
 
-    transaction.commit().await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
     database::models::DBCollection::clear_cache(collection_item.id, &redis)
-        .await?;
+        .await
+        .internal_context("clearing cached data from Redis")?;
 
     Ok(HttpResponse::NoContent().body(""))
 }
 
+#[utoipa::path(tag = "collections", responses((status = NO_CONTENT)))]
+#[delete("/collection/{id}")]
 pub async fn collection_delete(
     req: HttpRequest,
     info: web::Path<(String,)>,
@@ -541,43 +659,85 @@ pub async fn collection_delete(
         &session_queue,
         Scopes::COLLECTION_DELETE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let string = info.into_inner().0;
-    let id = database::models::DBCollectionId(parse_base62(&string)? as i64);
+    let id = database::models::DBCollectionId(
+        parse_base62(&string).request_context("parsing collection ID")? as i64,
+    );
     let collection = database::models::DBCollection::get(id, &**pool, &redis)
-        .await?
-        .ok_or_else(|| {
-            ApiError::InvalidInput(
-                "The specified collection does not exist!".to_string(),
-            )
+        .await
+        .internal_context("fetching collection from database")?
+        .request_context_with(|| {
+            "the specified collection does not exist!".to_string()
         })?;
     if !can_modify_collection(&collection, &user) {
         return Ok(HttpResponse::Unauthorized().body(""));
     }
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     let result = database::models::DBCollection::remove(
         collection.id,
         &mut transaction,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("deleting collection from database")?;
 
-    transaction.commit().await?;
-    database::models::DBCollection::clear_cache(collection.id, &redis).await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
+    database::models::DBCollection::clear_cache(collection.id, &redis)
+        .await
+        .internal_context("clearing cached data from Redis")?;
 
     if result.is_some() {
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+async fn collection_owner_id(
+    current_user: &crate::auth::UserWithScopes,
+    requested_owner: Option<UserId>,
+    pool: &PgPool,
+    redis: &RedisPool,
+) -> Result<database::models::DBUserId, CreateError> {
+    let Some(requested_owner) = requested_owner else {
+        return Ok(current_user.user.id.into());
+    };
+
+    if requested_owner == current_user.user.id {
+        return Ok(current_user.user.id.into());
+    }
+
+    if !current_user.scopes.contains(Scopes::MODERATION_WRITE) {
+        return Err(CreateError::CustomAuthenticationError(
+            "you do not have permission to create a collection for another user"
+                .to_string(),
+        ));
+    }
+
+    let owner = DBUser::get_id(requested_owner.into(), pool, redis)
+        .await
+        .internal_context("fetching collection owner")?
+        .request_context_with(|| {
+            anyhow!("the specified user `{requested_owner}` does not exist")
+        })?;
+
+    Ok(owner.id)
 }
 
 fn can_modify_collection(
     collection: &database::models::DBCollection,
-    user: &models::users::User,
+    user: &crate::auth::UserWithScopes,
 ) -> bool {
-    collection.user_id == user.id.into() || user.role.is_mod()
+    collection.user_id == user.user.id.into()
+        || user.scopes.contains(Scopes::MODERATION_WRITE)
 }

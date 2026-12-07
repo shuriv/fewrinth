@@ -5,8 +5,143 @@
   "action.continue": {
     "message": "Tumuloy"
   },
-  "admin.billing.error.not-found": {
-    "message": "Hindi mahanap na tagagamit"
+  "analytics.action.add": {
+    "message": "Magdagdag"
+  },
+  "analytics.action.cancel": {
+    "message": "Kanselahin"
+  },
+  "analytics.action.refresh": {
+    "message": "I-refresh"
+  },
+  "analytics.action.reset": {
+    "message": "I-reset"
+  },
+  "analytics.breakdown.country": {
+    "message": "Bansa"
+  },
+  "analytics.breakdown.download-reason": {
+    "message": "Rason ng pag-download"
+  },
+  "analytics.breakdown.download-source": {
+    "message": "Pinanggalingan ng pag-download"
+  },
+  "analytics.breakdown.game-version": {
+    "message": "Bersiyon ng laro"
+  },
+  "analytics.breakdown.generic": {
+    "message": "Pag-iisa-isa"
+  },
+  "analytics.breakdown.loader": {
+    "message": "Loader"
+  },
+  "analytics.breakdown.members": {
+    "message": "Miyembro"
+  },
+  "analytics.breakdown.monetization": {
+    "message": "Monetisasyon"
+  },
+  "analytics.breakdown.none.selected": {
+    "message": "Walang pag-iisa-isa"
+  },
+  "analytics.breakdown.project": {
+    "message": "Proyekto"
+  },
+  "analytics.breakdown.project-status": {
+    "message": "Estado ng proyekto"
+  },
+  "analytics.breakdown.project-version": {
+    "message": "Bersiyon ng proyekto"
+  },
+  "analytics.breakdown.selected": {
+    "message": "Pag-iisa-isa ng {breakdown}"
+  },
+  "analytics.chart.action.show-all": {
+    "message": "Ipakita ang lahat"
+  },
+  "analytics.chart.action.show-limited": {
+    "message": "Ipakta nang may-takda"
+  },
+  "analytics.chart.action.show-top-eight": {
+    "message": "Ipakita ang unang 8"
+  },
+  "analytics.chart.axis.playtime-hours": {
+    "message": "{hours} oras"
+  },
+  "analytics.chart.controls.active-count": {
+    "message": "{count} aktibo"
+  },
+  "analytics.chart.controls.annotations": {
+    "message": "Mga anotasyon"
+  },
+  "analytics.chart.controls.display": {
+    "message": "Display"
+  },
+  "analytics.chart.controls.ratio": {
+    "message": "Ratio"
+  },
+  "analytics.chart.tooltip.pinned-aria": {
+    "message": "Naka-pin"
+  },
+  "analytics.chart.tooltip.total": {
+    "message": "Kabuoan"
+  },
+  "analytics.chart.view.area": {
+    "message": "Area"
+  },
+  "analytics.chart.view.bar": {
+    "message": "Bar"
+  },
+  "analytics.chart.view.line": {
+    "message": "Line"
+  },
+  "analytics.download-reason.update": {
+    "message": "Pag-update"
+  },
+  "analytics.filter.game-version-type.all": {
+    "message": "Lahat"
+  },
+  "analytics.group-by.1h": {
+    "message": "1oras"
+  },
+  "analytics.group-by.6h": {
+    "message": "6oras"
+  },
+  "analytics.group-by.date": {
+    "message": "Petsa"
+  },
+  "analytics.group-by.day": {
+    "message": "Araw"
+  },
+  "analytics.group-by.month": {
+    "message": "Buwan"
+  },
+  "analytics.group-by.week": {
+    "message": "Linggo"
+  },
+  "analytics.group-by.year": {
+    "message": "Taon"
+  },
+  "analytics.project-status.draft": {
+    "message": "Burador"
+  },
+  "analytics.project-status.other": {
+    "message": "Iba pa"
+  },
+  "analytics.stat.unavailable": {
+    "message": "N/A"
+  },
+  "analytics.stat.views": {
+    "message": "Pagtingin"
+  },
+  "analytics.value.no-dependent": {
+    "message": "Wala"
+  },
+  "analytics.value.none": {
+    "message": "Wala"
+  },
+  "analytics.value.other": {
+    "message": "Iba pa"
   },
   "app-marketing.download.description": {
     "message": "Magagamit ang aming desktop app sa iba’t-ibang plataporma, piliin ang iyong gugustohing bersiyon."
@@ -47,23 +182,11 @@
   "app-marketing.download.windows": {
     "message": "Windows"
   },
-  "app-marketing.features.follow.description": {
-    "message": "I-save ang iyong minamahal na kontento at makapagtanggap ng mga update sa iisang pindot."
-  },
-  "app-marketing.features.follow.title": {
-    "message": "Sundan ang mga proyekto"
-  },
-  "app-marketing.features.importing.description": {
-    "message": "I-import ang lahat ng mga paboritong profile mo galing sa launcher na dating ginagamit mo, at magsimula na sa Modrinth App is iilang segundo!"
-  },
   "app-marketing.features.importing.gdlauncher-alt": {
     "message": "GDLauncher"
   },
   "app-marketing.features.importing.multimc-alt": {
     "message": "MultiMC"
-  },
-  "app-marketing.features.importing.title": {
-    "message": "Pag-import ng profile"
   },
   "app-marketing.features.mod-management.actions": {
     "message": "Mga Aksiyon"
@@ -89,15 +212,6 @@
   "app-marketing.features.mod-management.version": {
     "message": "Bersiyon"
   },
-  "app-marketing.features.offline.description": {
-    "message": "Laruin ang iyong mga mod, kung mapakonekta ka man sa internet, o hindi."
-  },
-  "app-marketing.features.offline.title": {
-    "message": "Offline mode"
-  },
-  "app-marketing.features.open-source.description": {
-    "message": "Buong naka-open-source ang launcher ng Modrinth. Maaari mong matingnan ang source code sa aming <github-link>GitHub</github-link>!"
-  },
   "app-marketing.features.open-source.title": {
     "message": "Open source"
   },
@@ -107,9 +221,6 @@
   "app-marketing.features.performance.cpu-percent": {
     "message": "% CPU"
   },
-  "app-marketing.features.performance.description": {
-    "message": "Ang Modrinth App ay mas mahusay mag-perform kaysa sa maraming nangungunang mod manager, gumagamit lamang ng 150mb ng RAM!"
-  },
   "app-marketing.features.performance.discord": {
     "message": "Discord"
   },
@@ -118,15 +229,6 @@
   },
   "app-marketing.features.performance.google-chrome": {
     "message": "Google Chrome"
-  },
-  "app-marketing.features.performance.infinite-mb": {
-    "message": "∞ MB"
-  },
-  "app-marketing.features.performance.infinite-times-infinite-mb": {
-    "message": "∞ * ∞ MB"
-  },
-  "app-marketing.features.performance.less-than-150mb": {
-    "message": "< 150 MB"
   },
   "app-marketing.features.performance.modrinth-app": {
     "message": "Modrinth App"
@@ -230,12 +332,6 @@
   "auth.reset-password.method-choice.description": {
     "message": "Ilagay ang iyong email sa ibaba at padadalhan ka namin ng recovery link upang maipanumbalik mo ang account mo."
   },
-  "auth.reset-password.method-choice.email-username.label": {
-    "message": "Email o username"
-  },
-  "auth.reset-password.method-choice.email-username.placeholder": {
-    "message": "Email"
-  },
   "auth.reset-password.notification.email-sent.text": {
     "message": "Isang email na may tagubilin ang ipinadala sa iyo kung antemanong na-save ang email sa iyong account."
   },
@@ -263,74 +359,20 @@
   "auth.reset-password.title.long": {
     "message": "Baguhin ang iyong password"
   },
-  "auth.sign-in.2fa.description": {
-    "message": "Pakilagay ng two-factor code upang makapagpatuloy."
-  },
-  "auth.sign-in.2fa.label": {
-    "message": "Ilagay ang two-factor code"
-  },
-  "auth.sign-in.2fa.placeholder": {
-    "message": "Ilagay ang code..."
-  },
-  "auth.sign-in.additional-options": {
-    "message": "<forgot-password-link>Nalimutan ang password?</forgot-password-link> • <create-account-link>Lumikha ng account</create-account-link>"
-  },
-  "auth.sign-in.email-username.label": {
-    "message": "Email o username"
-  },
-  "auth.sign-in.password.label": {
-    "message": "Password"
-  },
-  "auth.sign-in.sign-in-with": {
-    "message": "Mag-sign in gamit ang"
-  },
   "auth.sign-in.title": {
     "message": "Mag-sign In"
-  },
-  "auth.sign-in.use-password": {
-    "message": "O gamitin ang password"
-  },
-  "auth.sign-up.action.create-account": {
-    "message": "Lumikha ng account"
-  },
-  "auth.sign-up.confirm-password.label": {
-    "message": "Patunayan ang password"
-  },
-  "auth.sign-up.email.label": {
-    "message": "Email"
-  },
-  "auth.sign-up.label.username": {
-    "message": "Username"
   },
   "auth.sign-up.legal-dislaimer": {
     "message": "Sa paggawa ng account, sumasang-ayon ka sa <terms-link>Mga Tuntunin</terms-link> at <privacy-policy-link>Patakaran sa Pribasiya</privacy-policy-link> ng Modrinth."
   },
-  "auth.sign-up.notification.password-mismatch.text": {
-    "message": "Hindi magkatugma ang mga password!"
-  },
-  "auth.sign-up.password.label": {
-    "message": "Password"
-  },
   "auth.sign-up.sign-in-option.title": {
     "message": "Mayroon ka nang account?"
-  },
-  "auth.sign-up.subscribe.label": {
-    "message": "Mag-subscribe ukol sa mga update sa Modrinth"
   },
   "auth.sign-up.title": {
     "message": "Mag-sign Up"
   },
-  "auth.sign-up.title.create-account": {
-    "message": "O sariling lumkiha account"
-  },
-  "auth.sign-up.title.sign-up-with": {
-    "message": "Mag-sign up gamit ang"
-  },
   "auth.verify-email.action.account-settings": {
     "message": "Mga setting sa account"
-  },
-  "auth.verify-email.action.sign-in": {
-    "message": "Mag-sign in"
   },
   "auth.verify-email.already-verified.description": {
     "message": "Napatunayan na ang iyong email!"
@@ -359,35 +401,11 @@
   "auth.verify-email.title": {
     "message": "Patunayan ang Email"
   },
-  "auth.welcome.checkbox.subscribe": {
-    "message": "Mag-subscribe ukol sa mga update ng Modrinth"
-  },
-  "auth.welcome.description": {
-    "message": "Ikaw ay parte na ngayon ng kahanga-hangang komunidad na ito ng mga tagagawa at manlalalakbay na nagtataguyod, nagda-download, at nananatiling napapanahon sa mga nakamamanghang na mga mod."
-  },
-  "auth.welcome.label.tos": {
-    "message": "Sa paggawa ng account, sumang-ayon ka na sa <terms-link>Mga Tuntunin</terms-link> at <privacy-policy-link>Patakaran sa Pribasiya</privacy-policy-link> ng Modrinth."
-  },
-  "auth.welcome.long-title": {
-    "message": "Maligayang pagdating sa Modrinth!"
-  },
-  "auth.welcome.title": {
-    "message": "Maligayang Pagdating"
-  },
-  "collection.button.edit-icon": {
-    "message": "Baguhin ang ikono"
-  },
   "collection.button.remove-icon": {
     "message": "Tanggalin ang ikono"
   },
   "collection.button.remove-project": {
     "message": "Tanggalin ang proyekto"
-  },
-  "collection.button.replace-icon": {
-    "message": "Palitan ang ikono"
-  },
-  "collection.button.select-icon": {
-    "message": "Pumili ng ikono"
   },
   "collection.button.unfollow-project": {
     "message": "Mag-unfollow sa proyekto"
@@ -404,9 +422,6 @@
   "collection.description.following": {
     "message": "Koleksiyong awtomatikong binuo ng lahat ng proyektong sinusundan mo."
   },
-  "collection.editing": {
-    "message": "Pagbabago ng koleksiyon"
-  },
   "collection.error.not-found": {
     "message": "Hindi mahanap na koleksiyon"
   },
@@ -416,17 +431,11 @@
   "collection.label.curated-by": {
     "message": "Pag-curate ni"
   },
-  "collection.label.description": {
-    "message": "Paglalarawan"
-  },
-  "collection.label.details": {
-    "message": "Detalye"
-  },
   "collection.label.no-projects": {
     "message": "Wala pang proyekto sa koleksiyon"
   },
   "collection.label.projects-count": {
-    "message": "{count, plural, =0 {Wala pang proyekto} one {<stat>{count}</stat>proyekto} other {<stat>{count}</stat> na {type}}}"
+    "message": "{count, plural, =0 {Wala pang proyekto} other {<stat>{count}</stat> {type}}}"
   },
   "collection.label.updated-at": {
     "message": "In-update {ago}"
@@ -440,26 +449,23 @@
   "collection.title": {
     "message": "{name} - Koleksiyon"
   },
-  "common.no": {
-    "message": "Hindi"
+  "conversation-thread.action.reject": {
+    "message": "Tanggihan"
   },
-  "common.yes": {
-    "message": "Oo"
+  "conversation-thread.action.reply": {
+    "message": "Tugunan"
+  },
+  "conversation-thread.action.send": {
+    "message": "Ipadala"
   },
   "create-project-version.create-modal.stage.add-files.admonition": {
     "message": "Ang mga supplementary file ay para sa mga resource na pangsuporta katulad ng source code, hindi para sa ibang bersiyon or baryante."
-  },
-  "create.collection.cancel": {
-    "message": "Kanselahin"
   },
   "create.collection.collection-info": {
     "message": "Ang iyong bagong koleksiyon ay lilikhain bilang isang pampublikong koleksiyon na {count, plural, =0 {walang proyekto} one {may # proyekto} other {may # na proyekto}}."
   },
   "create.collection.create-collection": {
     "message": "Lumikha ng koleksiyon"
-  },
-  "create.collection.error-title": {
-    "message": "Isang kamaliang naganap"
   },
   "create.collection.name-label": {
     "message": "Pangalan"
@@ -474,7 +480,7 @@
     "message": "Buod"
   },
   "create.collection.summary-placeholder": {
-    "message": "Itong koleksiyon na ito ay..."
+    "message": "This is a collection of..."
   },
   "create.collection.title": {
     "message": "Naglilikha ng koleksiyon"
@@ -512,14 +518,8 @@
   "create.limit-alert.type-project": {
     "message": "proyekto"
   },
-  "create.organization.cancel": {
-    "message": "Kanselahin"
-  },
   "create.organization.create-organization": {
     "message": "Lumikha ng organisasyon"
-  },
-  "create.organization.error-title": {
-    "message": "Isang kamaliang naganap"
   },
   "create.organization.name-label": {
     "message": "Pangalan"
@@ -537,7 +537,7 @@
     "message": "Buod"
   },
   "create.organization.summary-placeholder": {
-    "message": "Isang organisasyon naglalayong..."
+    "message": "An organization for..."
   },
   "create.organization.title": {
     "message": "Naglilikha ng organisasyon"
@@ -545,20 +545,26 @@
   "create.organization.url-label": {
     "message": "URL"
   },
-  "create.project.cancel": {
-    "message": "Kanselahin"
-  },
   "create.project.create-project": {
     "message": "Lumikha ng proyekto"
   },
-  "create.project.error-title": {
-    "message": "Isang kamaliang naganap"
+  "create.project.missing-fields-tooltip": {
+    "message": "Nakukulang na field: {fields}"
   },
   "create.project.name-label": {
     "message": "Pangalan"
   },
   "create.project.name-placeholder": {
     "message": "Ilagay ang pangalan ng proyekto..."
+  },
+  "create.project.owner-description": {
+    "message": "Itatakda kang may-ari ng proyekto o ng organisasyong sinalihan mo."
+  },
+  "create.project.owner-label": {
+    "message": "May-ari"
+  },
+  "create.project.server-project-title": {
+    "message": "Naglilikha ng proyektong server"
   },
   "create.project.summary-description": {
     "message": "Maisa o dalawang pangungusap na maglalarawan sa iyong proyekto."
@@ -567,19 +573,25 @@
     "message": "Buod"
   },
   "create.project.summary-placeholder": {
-    "message": "Magdaragdag ang proyektong ito ng..."
+    "message": "This project adds..."
   },
   "create.project.title": {
     "message": "Naglilikha ng proyekto"
+  },
+  "create.project.type-label": {
+    "message": "Uri"
+  },
+  "create.project.type-project": {
+    "message": "Proyekto"
+  },
+  "create.project.type-server": {
+    "message": "Server"
   },
   "create.project.url-label": {
     "message": "URL"
   },
   "create.project.visibility-description": {
     "message": "Ang visibility ng itong proyekto matapos nitong ma-approve."
-  },
-  "create.project.visibility-label": {
-    "message": "Visibility"
   },
   "create.project.visibility-private": {
     "message": "Pribado"
@@ -590,38 +602,50 @@
   "create.project.visibility-unlisted": {
     "message": "Unlisted"
   },
-  "dashboard.affiliate-links.create.button": {
-    "message": "Lumikha ng affiliate link"
+  "dashboard.analytics.from-projects": {
+    "message": "galing sa {count} {count, plural, one {proyekto} other {na proyekto}}"
   },
-  "dashboard.affiliate-links.error.title": {
-    "message": "Bigong ma-load ang mga affiliate link"
+  "dashboard.analytics.total-downloads": {
+    "message": "Kabuuang pag-download"
   },
-  "dashboard.affiliate-links.header": {
-    "message": "Iyong mga affiliate link"
-  },
-  "dashboard.affiliate-links.revoke-confirm.body": {
-    "message": "Habam-buhay na babawiin ang affiliate code na `{id}` at ang lahat ng ibinahaging link sa code na ito ay magiging imbalido."
-  },
-  "dashboard.affiliate-links.revoke-confirm.button": {
-    "message": "I-revoke"
-  },
-  "dashboard.affiliate-links.revoke-confirm.title": {
-    "message": "Sigurado ka ba sa pagbabawi ng iyong affiliate link na \"{title}\"?"
-  },
-  "dashboard.affiliate-links.search": {
-    "message": "Maghanap ng affiliate link..."
+  "dashboard.analytics.total-followers": {
+    "message": "Kabuuang tagasunod"
   },
   "dashboard.collections.button.create-new": {
     "message": "Lumikha ng bago"
   },
+  "dashboard.collections.empty.get-started-hint": {
+    "message": "Likhain ang iyong pinakaunang koleksiyon upang makapagsimula!"
+  },
+  "dashboard.collections.empty.no-collections": {
+    "message": "Wala ka pang koleksiyon"
+  },
+  "dashboard.collections.empty.no-match": {
+    "message": "Walang koleksiyong tumugma sa iyong paghanap"
+  },
+  "dashboard.collections.empty.no-match-hint": {
+    "message": "Subukang ayusin ang mga pansala at ang mga paghahanapang termino."
+  },
   "dashboard.collections.label.projects-count": {
-    "message": "{count, plural, one {{count} proyekto} other {{count} na proyekto}}"
+    "message": "{count} {countPlural, plural, one {proyekto} other {na proyekto}}"
   },
   "dashboard.collections.label.search-input": {
-    "message": "Hanapin ang iyong mga koleksiyon"
+    "message": "Maghanap sa iyong koleksiyon"
   },
   "dashboard.collections.long-title": {
     "message": "Mga koleksiyon mo"
+  },
+  "dashboard.collections.placeholder.search": {
+    "message": "Maghanap ng koleksiyon..."
+  },
+  "dashboard.collections.sort.name-ascending": {
+    "message": "Pangalan (A-Z)"
+  },
+  "dashboard.collections.sort.recently-created": {
+    "message": "Kamakailang Linikha"
+  },
+  "dashboard.collections.sort.recently-updated": {
+    "message": "Kamakailang In-update"
   },
   "dashboard.creator-tax-form-modal.confirmation.download-button": {
     "message": "Download {formType}"
@@ -636,7 +660,7 @@
     "message": "Handa ka na! 🎉"
   },
   "dashboard.creator-tax-form-modal.entity.description": {
-    "message": "Ang banyagang entidad ay isang kalakalang entidad na nakaayos sa labas ng Estados Unidos (tulod ng di-US na korporasyon, partnership, o LLC)."
+    "message": "Ang banyagang entidad ay isang kalakalang entidad na nakaayos sa labas ng Estados Unidos (tulad ng di-US na korporasyon, partnership, o LLC)."
   },
   "dashboard.creator-tax-form-modal.entity.foreign-entity": {
     "message": "Banyagang entidad"
@@ -788,14 +812,8 @@
   "dashboard.creator-withdraw-modal.paypal-details.paypal-auth-description": {
     "message": "I-connect ang iyong PayPal account para direktang makatanggap ng bayad."
   },
-  "dashboard.creator-withdraw-modal.paypal-details.save-button": {
-    "message": "I-save"
-  },
   "dashboard.creator-withdraw-modal.paypal-details.save-success": {
     "message": "Matagumpay na na-save ang Venmo handle!"
-  },
-  "dashboard.creator-withdraw-modal.paypal-details.saved-button": {
-    "message": "Na-save"
   },
   "dashboard.creator-withdraw-modal.paypal-details.sign-in-with-paypal": {
     "message": "Mag-sign in gamit ang PayPal"
@@ -815,17 +833,8 @@
   "dashboard.creator-withdraw-modal.stage.method-selection": {
     "message": "Paraan"
   },
-  "dashboard.creator-withdraw-modal.stage.muralpay-details": {
-    "message": "Detalye ng Account"
-  },
-  "dashboard.creator-withdraw-modal.stage.muralpay-kyc": {
-    "message": "Verification"
-  },
   "dashboard.creator-withdraw-modal.stage.tax-form": {
     "message": "Pormularyo sa buwis"
-  },
-  "dashboard.creator-withdraw-modal.stage.tremendous-details": {
-    "message": "Detalye"
   },
   "dashboard.creator-withdraw-modal.tax-form-required.body": {
     "message": "Mangyaring kumpletuhin ang pormularyo sa ibaba upang ma-withdraw ang buong <b>{available}</b> balanseng magagamit. Ito ay kinakailangan sa pag-uulat ng buwis at kaiisang beses lamang gagawin."
@@ -890,6 +899,57 @@
   "dashboard.creator-withdraw-modal.withdraw-limit-used": {
     "message": "Naubos mo na ang iyong <b>{withdrawLimit}</b> hangganan sa pag-withdraw. Mangangailangan kang kumumpleto ng pormularyo sa buwis upang makapag-withdraw ngayon higit pa."
   },
+  "dashboard.head-title": {
+    "message": "Dashboard"
+  },
+  "dashboard.notifications.link.see-all": {
+    "message": "Tingnan lahat"
+  },
+  "dashboard.notifications.link.view-history": {
+    "message": "Tingnan ang kasaysayan ng notipikasyon"
+  },
+  "dashboard.notifications.link.view-more": {
+    "message": "Tingnan ang {extraNotifs} pang {extraNotifs, plural, other {notipikasyon}}"
+  },
+  "dashboard.organizations.button.create": {
+    "message": "Lumikha ng organisasyon"
+  },
+  "dashboard.organizations.empty.cta": {
+    "message": "Gumawa ng organisasyon!"
+  },
+  "dashboard.organizations.member-count": {
+    "message": "{count} {count, plural, one {miyembro} other {na miyembro}}"
+  },
+  "dashboard.organizations.title": {
+    "message": "Organisasyon"
+  },
+  "dashboard.projects.head-title": {
+    "message": "Mga proyekto"
+  },
+  "dashboard.projects.links.and-more": {
+    "message": "at {count} pa..."
+  },
+  "dashboard.projects.project.review-environment-metadata": {
+    "message": "Pakisuri sa metadata sa environment"
+  },
+  "dashboard.projects.table.id": {
+    "message": "ID"
+  },
+  "dashboard.projects.table.name": {
+    "message": "Pangalan"
+  },
+  "dashboard.projects.table.status": {
+    "message": "Estado"
+  },
+  "dashboard.projects.table.type": {
+    "message": "Uri"
+  },
+  "dashboard.reports.active-title": {
+    "message": "Aktibong sumbong"
+  },
+  "dashboard.reports.title": {
+    "message": "Mga sumbong"
+  },
   "dashboard.revenue.available-now": {
     "message": "Magagamit ngayon"
   },
@@ -926,6 +986,9 @@
   "dashboard.revenue.transactions.btn.download-csv": {
     "message": "I-download bilang CSV"
   },
+  "dashboard.revenue.transactions.head-title": {
+    "message": "Kasaysayan ng transaksiyon"
+  },
   "dashboard.revenue.transactions.header": {
     "message": "Mga transaksiyon"
   },
@@ -937,6 +1000,9 @@
   },
   "dashboard.revenue.transactions.see-all": {
     "message": "Tingnan lahat"
+  },
+  "dashboard.revenue.transactions.year.all": {
+    "message": "Lahat ng taon"
   },
   "dashboard.revenue.withdraw.blocked-tin-mismatch": {
     "message": "Ang iyong pag-withdraw ay pansamantalang pinatigilan dahil hindi tumugma ang iyong TIN o SSN sa talaan ng IRS. Mangyaring abutin ang suporta upang ma-reset at muling sumitehin ang iyong pormularyo sa buwis."
@@ -950,14 +1016,14 @@
   "dashboard.revenue.withdraw.header": {
     "message": "Mag-withdraw"
   },
+  "dashboard.sidebar.label.activeReports": {
+    "message": "Aktibong sumbong"
+  },
   "dashboard.withdraw.completion.account": {
     "message": "Account"
   },
   "dashboard.withdraw.completion.amount": {
     "message": "Halaga"
-  },
-  "dashboard.withdraw.completion.close-button": {
-    "message": "Isara"
   },
   "dashboard.withdraw.completion.date": {
     "message": "Petsa"
@@ -1002,7 +1068,7 @@
     "message": "Kailangang mapatunayan ang email"
   },
   "dashboard.withdraw.error.generic.text": {
-    "message": "Hindi namin masumite ang iyong hiling na mag-withdraw, mangyaring suriin ang iyong mga detalye o abutin ang suporta. {error}"
+    "message": "Hindi namin maisumite ang iyong hiling na mag-withdraw, mangyaring suriin ang iyong mga detalye o abutin ang suporta. {error}"
   },
   "dashboard.withdraw.error.generic.title": {
     "message": "Hindi makapag-withdraw"
@@ -1035,7 +1101,7 @@
     "message": "Ang halaga ng pag-withdraw (matapos ang singil) hindi umabot sa pinakamaliit na pinapayagang kailangan. Mangyaring taasan ang iyong halagang ma-withdraw."
   },
   "dashboard.withdraw.error.minimum-not-met.title": {
-    "message": "Labis na mababa ang halaga"
+    "message": "Labis na mababa ang balyu"
   },
   "dashboard.withdraw.error.paypal-country-mismatch.text": {
     "message": "Mangyaring pillin ang wastong PayPal transfer option para sa iyong rehiyon (US o internasyunal)."
@@ -1078,9 +1144,6 @@
   },
   "error.generic.default.list_item.1": {
     "message": "Tingnan if wala ba ang Modrinth sa ngayon gamit ang aming <status-link>Status page</status-link>."
-  },
-  "error.generic.default.list_item.2": {
-    "message": "Kung mangyayari pa ito muli, mangyaring ipaalam sa Modrinth Team sa pagsali sa aming <discord-link>Discord server</discord-link>."
   },
   "error.generic.default.list_title": {
     "message": "Mangyaring subukan muli sa iilang minuto."
@@ -1142,17 +1205,8 @@
   "frog.altText": {
     "message": "Isang photorealistic na pagpipinta ng frog labyrinth"
   },
-  "frog.froggedPeople": {
-    "message": "{count, plural, one {{count} more person} other {{count} more people}} were also frogged!"
-  },
-  "frog.sinceOpened": {
-    "message": "Binuksan ang pahina {ago}"
-  },
   "frog.title": {
     "message": "Palaka"
-  },
-  "hosting-marketing.available-locations": {
-    "message": "Magagamit sa Hilagang Amerika, Yuropa, at Timog-Silangang Asya para malawakang abot."
   },
   "hosting-marketing.billing.monthly": {
     "message": "Buwanang pagbayad"
@@ -1161,7 +1215,7 @@
     "message": "Tatluhang-buwanang pagbayad"
   },
   "hosting-marketing.billing.save-with-quarterly": {
-    "message": "Makatipid nang 16% sa tatluhang-buwanang pagbabayad!"
+    "message": "Makatitipid nang 16% sa tatluhang-buwanang pagbabayad!"
   },
   "hosting-marketing.billing.starting-at": {
     "message": "Nagsisimula sa {price} / buwan"
@@ -1178,9 +1232,6 @@
   "hosting-marketing.faq.cpu-kind": {
     "message": "Anong uri ng CPU pinatatakbo ang mga server ng Modrinth Hosting?"
   },
-  "hosting-marketing.faq.cpu-kind.answer": {
-    "message": "Ang mga server ng Modrinth Hosting ay pinapagana ng AMD Ryzen 7900 at 7950X3D katumbas na CPU sa 5+ GHz, pinares nang memoryang DDR5."
-  },
   "hosting-marketing.faq.currency": {
     "message": "Saang salapi pinipresyo ito?"
   },
@@ -1191,7 +1242,7 @@
     "message": "Protekdado ba nang proteksiyong DDos ang Modrinth Hosting?"
   },
   "hosting-marketing.faq.ddos-protection.answer": {
-    "message": "Oo. Lahat ng server ng Modrinth Hosting ay may proteksiyong DDoS, umaabot ang kapasidad nang hanggang 17Tbps sa iilang lokasyon."
+    "message": "Oo. Lahat ng server ng Modrinth Hosting ay may proteksiyong DDoS, umaabot ang kapasidad nang hanggang 17 Tbps sa iilang lokasyon."
   },
   "hosting-marketing.faq.heading": {
     "message": "Kadalasang Tinatanong"
@@ -1199,11 +1250,29 @@
   "hosting-marketing.faq.how-fast": {
     "message": "Gaano ba kabilis ang mga server ng Modrinth Hosting?"
   },
+  "hosting-marketing.faq.how-fast.answer.one": {
+    "message": "Ang mga server ng Modrinth Hosting ay naka-host sa napakamoderno at high-performance na hardware, ngunit mahirap matantiya kung papaano matumbasan sa bilis ng server dahil na rin sa iba pang mga salik, katulad ng mga mod, data pack, o plugin na pinatatakbo mo sa server, pati na ang kung pinapaano ito ng tagagamit."
+  },
+  "hosting-marketing.faq.how-fast.answer.two": {
+    "message": "Lahat ng isyu sa performance ay kadalasang sanhi ng kakulangan sa optimisasyon ng modpack, mod, data pack, o plugin na nagdudulot ng pagbabagal ng server. Dahil ang aming server ay napaka-high-end, hindi ka na mag-aalala nito basta pinili mo ang nakaaangkop na plan para sa kontentong pinatatakbo sa iyong server."
+  },
   "hosting-marketing.faq.increase-storage": {
     "message": "Maaari ko bang mapalaki ang storage ng aking server?"
   },
   "hosting-marketing.faq.increase-storage.answer": {
     "message": "Oo, ang storage ay maaaring mapalaki para sa iyong server nang walang dagdag na bayarin. Kung kakailanganin mo ang higit pang storage, maaaring abutin ang Modrinth Support."
+  },
+  "hosting-marketing.faq.location": {
+    "message": "Nasaan ang mga server ng Modrinth Hosting? Makapipili ba ako ng rehiyon?"
+  },
+  "hosting-marketing.faq.versions-loaders": {
+    "message": "Ano bang bersiyon ng Minecraft at loader ang magagamit?"
+  },
+  "hosting-marketing.faq.versions-loaders.answer.one": {
+    "message": "Ang mga server ng Modrinth Hosting ay makatatakbo sa kahit na anong bersiyon ng Minecraft: Java Edition hanggang sa bersiyong 1.2.5, kasama ang mga snapshot version."
+  },
+  "hosting-marketing.faq.versions-loaders.answer.two": {
+    "message": "Mayroon din kaming malawak na suporta sa mod at plugin loader, lakip nito ang Fabric, Quilt, Forge, at NeoForge para sa mod, kasali nito ang Paper at Purpur para sa plugin. Dumedepende ang pagkamagamit nito kung suporta ng mod o plugin loader ang piniling bersiyon ng Minecraft."
   },
   "hosting-marketing.get-started": {
     "message": "Magsimula na"
@@ -1217,8 +1286,11 @@
   "hosting-marketing.hero.button.start-your-server": {
     "message": "Simulan ang iyong server"
   },
+  "hosting-marketing.hero.host-with-modrinth": {
+    "message": "I-host ang susunod na server mo sa Modrinth Hosting"
+  },
   "hosting-marketing.hero.hosting-description": {
-    "message": "Ang Modrinth Hosting ang pinakamadaling daan na makaho-host ka nang sarili mong Minecraft: Java Edition na server. Walang hadlang nang sarili makapag-install at makapaglaro nang mga paboritong mod at modpack, lahat sa loob ng plataporma ng Modrinth."
+    "message": "Ang Modrinth Hosting ang iyong pinakamadaling daan na makaho-host nang sarili mong Minecraft: Java Edition na server. Walang hadlangang pag-install at paglaro nang iyong mga paboritong mod at modpack, lahat sa loob ng plataporma ng Modrinth."
   },
   "hosting-marketing.included.advanced-networking": {
     "message": "Dalubhasang pamamahala ng network"
@@ -1230,13 +1302,109 @@
     "message": "Kasama ang pag-backup"
   },
   "hosting-marketing.included.backups-included.description": {
-    "message": "Lahat ng servers and may 15 backup na ligtas na nakaimbak sa off-site."
+    "message": "Lahat ng server ay may 15 backup na ligtas na nakaimbak sa off-site."
   },
   "hosting-marketing.included.custom-url": {
     "message": "Pasadyang URL"
   },
   "hosting-marketing.included.custom-url.description": {
     "message": "Ibahagi ang iyong server gamit ang pasadyang <contrast>modrinth.gg</contrast> na URL."
+  },
+  "hosting-marketing.included.description": {
+    "message": "Nakapaloob sa bawat server ang malawak na tampok na dinisenyong bumigay ng karanasan sa hosting na sa Modrinth lang mabibigay."
+  },
+  "hosting-marketing.included.file-manager": {
+    "message": "Madaling gamitin na file manager"
+  },
+  "hosting-marketing.included.file-manager.description": {
+    "message": "Maghanap, mamahala, magbago, at mag-upload ng mga file deretso sa iyong server ng walang kahirapan."
+  },
+  "hosting-marketing.included.heading": {
+    "message": "Dala ang lahat ng tampok na kakailanganin mo."
+  },
+  "hosting-marketing.included.help": {
+    "message": "Tulong sa tuwing kakailanganin mo"
+  },
+  "hosting-marketing.included.help.description": {
+    "message": "Abutin ang Modrinth team para sa tulong sa iyong server sa kahit na anong oras."
+  },
+  "hosting-marketing.included.powerful-console": {
+    "message": "Isang makapangyarihang konsol, server properties manager, at higit pa"
+  },
+  "hosting-marketing.included.powerful-console.description": {
+    "message": "Dala ng Modrinth Hosting ang makakapangyarihang kagamitan sa pamahala ng iyong server."
+  },
+  "hosting-marketing.included.sftp-access": {
+    "message": "SFTP access"
+  },
+  "hosting-marketing.included.sftp-access.description": {
+    "message": "Aksesihin ang mga file ng server mo nang deretso gamit ang SFTP na nakapaloob sa Modrinth Hosting."
+  },
+  "hosting-marketing.included.with-your-server": {
+    "message": "Sinama sa iyong server"
+  },
+  "hosting-marketing.know-what-you-need": {
+    "message": "Alam mo bang ninanais mo?"
+  },
+  "hosting-marketing.medal.info": {
+    "message": "Subukan ang isang libreng <orange>3 GB server</orange> nang 5 araw na pinapagana ni <orange>Medal</orange>"
+  },
+  "hosting-marketing.medal.learn-more": {
+    "message": "Matuto pa"
+  },
+  "hosting-marketing.medal.text-secondary": {
+    "message": "Alok sa limitadong oras. Walang kakailanganing credit card. Magagamit para sa mga server sa US."
+  },
+  "hosting-marketing.pick-customized-plan": {
+    "message": "Pumili ng pasadya na plan na may specs na kailangan mo."
+  },
+  "hosting-marketing.server-for-everyone": {
+    "message": "May server para sa lahat"
+  },
+  "hosting-marketing.why.all-on-modrinth": {
+    "message": "Pamahalaan ang lahat na ito sa Modrinth"
+  },
+  "hosting-marketing.why.all-on-modrinth.description": {
+    "message": "Ang iyong server, mga mod, mga manlalaro, at higit pa ay lahat nasa Modrinth. Hindi na mangangailangang lumipat-lipat pa sa iba pang plataporma."
+  },
+  "hosting-marketing.why.consistently-fast": {
+    "message": "Laging mabilis"
+  },
+  "hosting-marketing.why.consistently-fast.description": {
+    "message": "Ang aming impraestruktura ay hindi kailan man malalabisan ng karga, nangahuhulugan na ang bawat server na-host sa Modrinth ay laging tatakbo nang buong lakas."
+  },
+  "hosting-marketing.why.description": {
+    "message": "Pumili sa libo-libong modpack sa Modrinth o lumikha ng sa iyo. Anyayahin ang iyong mga kaibigan sa tuwing handa kayong maglaro."
+  },
+  "hosting-marketing.why.heading": {
+    "message": "Maghanap ng modpack. Server na ito ngayon."
+  },
+  "hosting-marketing.why.modern-reliable-hosting": {
+    "message": "Dumanas ng modernong, maaasahang hosting"
+  },
+  "hosting-marketing.why.modern-reliable-hosting.description": {
+    "message": "Ang mga server ng Modrinth Hosting ay naka-host sa <contrast>mga high-performance AMD CPU kasama ng DDR5 RAM</contrast>, pinatatakbo sa pasadyang gawa na software upang masiguro na tuloy-tuloy ang takbo ng server mo."
+  },
+  "hosting-marketing.why.where-mods-are": {
+    "message": "Maglaro kung saan ang mod mo"
+  },
+  "hosting-marketing.why.where-mods-are.description": {
+    "message": "And Modrinth Hosting ay magkaugnay na pinagsama sa proseso ng pag-install ng mod at modpack tungo sa iyong server."
+  },
+  "hosting-marketing.why.why-modrinth-hosting": {
+    "message": "Bakit ba Modrinth Hosting?"
+  },
+  "hosting-marketing.why.your-favorite-mods": {
+    "message": "Lahat ng iyong paboritong mod"
+  },
+  "hosting-marketing.why.your-favorite-mods.description": {
+    "message": "Mapa-Vanilla, mapa-Fabric, mapa-Forge, mapa-Quilt o mapa-NeoForge ba ang pili mo. Kung ito'y nasa Modrinth, gagana ito sa server mo."
+  },
+  "hosting.plan.out-of-stock": {
+    "message": "Wala nang stock"
+  },
+  "hosting.plan.select-plan": {
+    "message": "Pumili ng plan"
   },
   "landing.button.discover-mods": {
     "message": "Magtuklas ng mga mod"
@@ -1257,22 +1425,22 @@
     "message": "Data and Statistics"
   },
   "landing.creator.feature.discovery.description": {
-    "message": "Gawing madaling matuklas sa libo-libong tagagamit ang iyong proyekto gamit ang panghanap, sa aming home page, sa Discord server, at sa iba pang paraan para sa darating na panahon!"
+    "message": "Gawing madaling matuklas sa libo-libong tagagamit ang iyong proyekto gamit ang panghanap, sa aming pahina ng tahanan, sa Discord server, at sa iiba pang paraan sa darating na panahon!"
   },
   "landing.creator.feature.discovery.title": {
-    "message": "Discovery"
+    "message": "Pagtutuklas"
   },
   "landing.creator.feature.diverse-ecosystem.description": {
     "message": "Pagsamahin sa iyong build tools gamit ang Minotaur para sa awtomatikong pag-upload sa tuwing maglalathala ka ng bagong bersiyon"
   },
   "landing.creator.feature.diverse-ecosystem.title": {
-    "message": "Diverse Ecosystem"
+    "message": "Mayamang Ekosistema"
   },
   "landing.creator.feature.monetization.description": {
-    "message": "Tumanggap ng ad revenue galing sa mga pahina ng iyong proyekto at mag-withdraw sa iyong pundo sa kahit anong panahon"
+    "message": "Tumanggap ng kita sa advertising galing sa mga pahina ng iyong proyekto at mag-withdraw sa iyong pundo sa kahit anong panahon"
   },
   "landing.creator.feature.monetization.title": {
-    "message": "Monetization"
+    "message": "Monetisasyon"
   },
   "landing.creator.feature.team-management.description": {
     "message": "Anyayahin ang iyong mga kasing kakoponan at pamahalaan ang mga tungkulin at pahintulot ng madalian"
@@ -1299,7 +1467,7 @@
     "message": "Ang malakitdlating-bilis na panghanap ng Modrinth at mahuhusay na pansala ay bibigyan ka ng daang mahanap ang lahat ng iyong gusto sa bawat mong pagtipa."
   },
   "landing.feature.search.heading": {
-    "message": "Hanapin ang guato mo, mabilisan at madalian"
+    "message": "Hanapin ang gusto mo, mabilisan at madalian"
   },
   "landing.heading.the-place-for-minecraft": {
     "message": "Ang lugar para sa Minecraft na {content}"
@@ -1349,23 +1517,14 @@
   "landing.notifications.version-released": {
     "message": "Ang bersiyong {version} ay ni-release para sa {gameVersion}"
   },
-  "landing.search.label": {
-    "message": "Maghanap"
-  },
-  "landing.search.placeholder": {
-    "message": "Maghanap..."
-  },
-  "landing.search.sort-by.label": {
-    "message": "I-sort ayon sa"
-  },
   "landing.section.for-creators.description": {
-    "message": "Bigyan ng online home ang iyong mga kalikhaan at abutin ang mga malalaking madla ng mga dedikadong manlalaro."
+    "message": "Bigyan ng tahanang-online ang iyong mga kalikhaan at abutin ang mga malalaking madla ng mga dedikadong manlalaro."
   },
   "landing.section.for-creators.label": {
     "message": "Para sa mga Tagagawa"
   },
   "landing.section.for-creators.tagline": {
-    "message": "Magbahagi ka ng mga kontento mo sa mundo"
+    "message": "Ibahagi ang kontento mo sa mundo"
   },
   "landing.section.for-players.description": {
     "message": "Sa mga mahihiwagang hayligiran patungo sa mga sinumpaang piitan, tiyak na mayroon kang mahahanap na kontentong makapapadadala sa iyong paglalaro sa mataas pang lebel."
@@ -1374,7 +1533,7 @@
     "message": "Para sa mga Manlalaro"
   },
   "landing.section.for-players.tagline": {
-    "message": "Tumuklas ng humigit {count} kalikhaan"
+    "message": "Tumuklas ng humigit {count, number} kalikhaan"
   },
   "landing.subheading": {
     "message": "Magtuklas, maglaro, at magbahagi ng mga kontentong Minecraft sa aming open-source na platapormang ginawa para sa komunidad."
@@ -1388,12 +1547,6 @@
   "layout.action.file-lookup": {
     "message": "File lookup"
   },
-  "layout.action.lookup-by-email": {
-    "message": "Lookup by email"
-  },
-  "layout.action.manage-affiliates": {
-    "message": "Pamahalaan ang mga affiliate link"
-  },
   "layout.action.manage-server-notices": {
     "message": "Pamahalaan ang mga paunawa ng server"
   },
@@ -1406,14 +1559,14 @@
   "layout.action.new-project": {
     "message": "Bagong proyekto"
   },
+  "layout.action.publish": {
+    "message": "Ilathala"
+  },
   "layout.action.reports": {
     "message": "Suriin ang mga sumbong"
   },
   "layout.action.review-projects": {
     "message": "Suriin ang proyekto"
-  },
-  "layout.action.tech-review": {
-    "message": "Tech review"
   },
   "layout.avatar.alt": {
     "message": "Iyong avatar"
@@ -1430,11 +1583,11 @@
   "layout.banner.build-fail.description": {
     "message": "Itong pinakalat na frontend ng Modrinth ay bigong makabuo ng estado galing sa API. Maaaring dahil ito sa isang kawalan o kamalian sa kumpigurasyon. Muling magpatayo kapag magagamit na muli ang API. Mga code ng kamalian: {errors}; Ang kasalukuyang URL ng API ay: {url}"
   },
-  "layout.banner.build-fail.title": {
-    "message": "May error sa pagbuo ng estado galing sa API habang nagpapatayo."
+  "layout.banner.build-fail.ignore": {
+    "message": "Baliwalain"
   },
-  "layout.banner.preview.description": {
-    "message": "Kung ibig mong maakses ang opisyal na website ng Modrinth, bisitahin ang <link>https://modrinth.com</link>. Ito ay isang pinakalat na pasilip na ginagamit lamang ng kawani ng Modrinth sa pagsusubok nito. Ito ay pinatayo gamit ang <branch-link>{owner}/{branch}</branch-link> @ {commit}."
+  "layout.banner.build-fail.title": {
+    "message": "Error sa pagbubuo ng estado galing sa API habang nagpapatayo."
   },
   "layout.banner.preview.title": {
     "message": "Ito ay isang pinakalat na pasilip ng website ng Modrinth."
@@ -1458,7 +1611,7 @@
     "message": "Kinumpletong pormularyo sa buwis"
   },
   "layout.banner.tax.description": {
-    "message": "Ikaw ay naka-withdraw ng humigit $600 galing sa Modrinth ngayong taon. Upang makasunod sa regulasyon sa buwis, kinakailangang mong kumumpleto ng pormularyo sa buwis. Pinahinto muna ang iyong pag-withdraw hanggang ikaw ay nakapagsumite sa naturang pormularyo."
+    "message": "Ikaw ay naka-withdraw ng humigit {threshold} galing sa Modrinth ngayong taon. Upang makasunod sa regulasyon sa buwis, kinakailangang mong kumumpleto ng pormularyo sa buwis. Pinahinto muna ang iyong pag-withdraw hanggang ikaw ay nakapagsumite sa naturang pormularyo."
   },
   "layout.banner.tax.title": {
     "message": "Nangangailangan ng pormularyo sa buwis"
@@ -1494,7 +1647,7 @@
     "message": "Programa ng Gantimpala"
   },
   "layout.footer.about.status": {
-    "message": "Istado"
+    "message": "Estado"
   },
   "layout.footer.legal": {
     "message": "Legal"
@@ -1556,9 +1709,6 @@
   "layout.footer.social.discord": {
     "message": "Discord"
   },
-  "layout.footer.social.github": {
-    "message": "GitHub"
-  },
   "layout.footer.social.mastodon": {
     "message": "Mastodon"
   },
@@ -1583,23 +1733,14 @@
   "layout.nav.active-reports": {
     "message": "Mga aktibong sumbong"
   },
-  "layout.nav.analytics": {
-    "message": "Analitika"
-  },
   "layout.nav.discover": {
     "message": "Tumuklas"
-  },
-  "layout.nav.discover-content": {
-    "message": "Tumuklas ng kontento"
-  },
-  "layout.nav.feature-flags": {
-    "message": "Mga hudyat ng tampok"
   },
   "layout.nav.get-modrinth-app": {
     "message": "Kunin ang Modrinth App"
   },
   "layout.nav.home": {
-    "message": "Home"
+    "message": "Tahanan"
   },
   "layout.nav.host-a-server": {
     "message": "Mag-host ng server"
@@ -1608,7 +1749,7 @@
     "message": "Modrinth App"
   },
   "layout.nav.modrinth-home-page": {
-    "message": "Modrinth home page"
+    "message": "Pahina ng tahanan ng Modrinth"
   },
   "layout.nav.my-servers": {
     "message": "Aking mga server"
@@ -1634,9 +1775,6 @@
   "layout.nav.upgrade-to-modrinth-plus": {
     "message": "Mag-upgrade sa Modrinth+"
   },
-  "moderation.filter.by": {
-    "message": "Salain ayon sa"
-  },
   "moderation.moderate": {
     "message": "Moderate"
   },
@@ -1646,14 +1784,8 @@
   "moderation.page.reports": {
     "message": "Mga Sumbong"
   },
-  "moderation.page.technicalReview": {
-    "message": "Teknikal na Pagsusuri"
-  },
-  "moderation.search.placeholder": {
-    "message": "Maghanap..."
-  },
-  "moderation.sort.by": {
-    "message": "I-sort ayon sa"
+  "modpack-scan-modal.failed": {
+    "message": "Nabigo"
   },
   "muralpay.account-type.checking": {
     "message": "Sinusuri"
@@ -1748,9 +1880,6 @@
   "muralpay.field.bank-account-number": {
     "message": "Numero ng account"
   },
-  "muralpay.field.branch-code": {
-    "message": "Branch code"
-  },
   "muralpay.field.clabe": {
     "message": "CLABE"
   },
@@ -1780,6 +1909,9 @@
   },
   "muralpay.field.pix-phone": {
     "message": "PIX phone"
+  },
+  "muralpay.field.random-key": {
+    "message": "Random key"
   },
   "muralpay.field.routing-number": {
     "message": "Routing number"
@@ -1824,7 +1956,7 @@
     "message": "Phone number"
   },
   "muralpay.placeholder.account-number": {
-    "message": "Ilagay ang numero sa account"
+    "message": "Ilagay ang account number"
   },
   "muralpay.placeholder.cbu-cvu": {
     "message": "Ilagay ang CBU o CVU"
@@ -1839,10 +1971,7 @@
     "message": "Ilagay ang CUIT o CUIL"
   },
   "muralpay.placeholder.enter-account-number": {
-    "message": "Ilagay ang numero sa account"
-  },
-  "muralpay.placeholder.enter-branch-code": {
-    "message": "Ilagay ang branch code"
+    "message": "Ilagay ang account number"
   },
   "muralpay.placeholder.enter-clabe": {
     "message": "Ilagay ang 18-digit CLABE"
@@ -1855,6 +1984,9 @@
   },
   "muralpay.placeholder.enter-pix-email": {
     "message": "Ilagay ang PIX email"
+  },
+  "muralpay.placeholder.enter-random-key": {
+    "message": "Maglagay ng random key"
   },
   "muralpay.placeholder.enter-routing-number": {
     "message": "Ilagay ang 9-digit routing number"
@@ -1922,123 +2054,6 @@
   "muralpay.warning.wallet-address": {
     "message": "Pakisuri muli ng iyong wallet address. Ang mga pundong nahatid sa maling address ay hindi na mababawi."
   },
-  "profile.bio.fallback.creator": {
-    "message": "Isang tagagawa sa Modrinth."
-  },
-  "profile.bio.fallback.user": {
-    "message": "Isang tagagamit sa Modrinth."
-  },
-  "profile.button.billing": {
-    "message": "Pamahalaan ang billing ng tagagamit"
-  },
-  "profile.button.edit-role": {
-    "message": "Baguhin ang tungkulin"
-  },
-  "profile.button.info": {
-    "message": "Tingang ang mga detalye ng tagagamit"
-  },
-  "profile.button.manage-projects": {
-    "message": "Pamahalaan ang mga proyekto"
-  },
-  "profile.button.remove-affiliate": {
-    "message": "Tanggalin bilang affiliate"
-  },
-  "profile.button.set-affiliate": {
-    "message": "Itakda bilang affiliate"
-  },
-  "profile.details.label.auth-providers": {
-    "message": "Mga auth provider"
-  },
-  "profile.details.label.email": {
-    "message": "Email"
-  },
-  "profile.details.label.email-verified": {
-    "message": "Napatunayan na email"
-  },
-  "profile.details.label.has-password": {
-    "message": "May password"
-  },
-  "profile.details.label.has-totp": {
-    "message": "May TOTP"
-  },
-  "profile.details.label.payment-methods": {
-    "message": "Mga paraan ng pagbabayad"
-  },
-  "profile.details.tooltip.email-not-verified": {
-    "message": "Hindi napatunayang email"
-  },
-  "profile.details.tooltip.email-verified": {
-    "message": "Napatunayan na email"
-  },
-  "profile.error.not-found": {
-    "message": "Hindi mahanap na tagagamit"
-  },
-  "profile.label.affiliate": {
-    "message": "Affiliate"
-  },
-  "profile.label.badges": {
-    "message": "Tsapa"
-  },
-  "profile.label.collection": {
-    "message": "Koleksiyon"
-  },
-  "profile.label.details": {
-    "message": "Detalye"
-  },
-  "profile.label.downloads": {
-    "message": "{count} {count, plural, one {download} other {na download}}"
-  },
-  "profile.label.joined": {
-    "message": "Sumali"
-  },
-  "profile.label.no": {
-    "message": "Hindi"
-  },
-  "profile.label.no-collections": {
-    "message": "Walang mga koleksiyon ang tagagamit na ito!"
-  },
-  "profile.label.no-collections-auth": {
-    "message": "Wala ka pang koleksiyon.\nNais mo bang <create-link>lumikha ng isa</create-link>?"
-  },
-  "profile.label.no-projects": {
-    "message": "Walang mga proyekto ang tagagmit na ito!"
-  },
-  "profile.label.no-projects-auth": {
-    "message": "Wala ka pang proyekto.\nNais mo bang <create-link>lumikha ng isa</create-link>?"
-  },
-  "profile.label.organizations": {
-    "message": "Mga organisasyon"
-  },
-  "profile.label.projects": {
-    "message": "{count} {count, plural, one {proyekto} other {na proyekto}}"
-  },
-  "profile.label.saving": {
-    "message": "Sine-save..."
-  },
-  "profile.label.yes": {
-    "message": "Oo"
-  },
-  "profile.meta.description": {
-    "message": "Magdownload ng mga proyekto ni {username} sa Modrinth"
-  },
-  "profile.meta.description-with-bio": {
-    "message": "{bio} - Magdownload ng mga proyekto ni {username} sa Modrinth"
-  },
-  "profile.stats.projects-followers": {
-    "message": "{count, plural, one {<stat>{count}</stat> follower ng proyekto} other {<stat>{count}</stat> na follower ng proyekto}}"
-  },
-  "profile.user-id": {
-    "message": "User ID: {id}"
-  },
-  "project-member-header.accept": {
-    "message": "Tanggapin"
-  },
-  "project-member-header.decline": {
-    "message": "Tanggihan"
-  },
-  "project-member-header.error": {
-    "message": "Error"
-  },
   "project-member-header.error-decline": {
     "message": "Bigong matanggihan ang anyaya sa koponan"
   },
@@ -2053,9 +2068,6 @@
   },
   "project-member-header.invitation-with-role": {
     "message": "Inaanyaya kang maging miyembro ng proyektong ito sa tungkuling \"{role}\"."
-  },
-  "project-member-header.success": {
-    "message": "Tagumpay"
   },
   "project-member-header.success-decline": {
     "message": "Tinanggihan mo ang anyaya sa koponan"
@@ -2108,6 +2120,12 @@
   "project-type.datapack.singular": {
     "message": "Data Pack"
   },
+  "project-type.minecraft_java_server.plural": {
+    "message": "Mga Server"
+  },
+  "project-type.minecraft_java_server.singular": {
+    "message": "Server"
+  },
   "project-type.mod.plural": {
     "message": "Mga Mod"
   },
@@ -2138,29 +2156,17 @@
   "project-type.resourcepack.singular": {
     "message": "Resource Pack"
   },
+  "project-type.server.plural": {
+    "message": "Mga Server"
+  },
+  "project-type.server.singular": {
+    "message": "Server"
+  },
   "project-type.shader.plural": {
     "message": "Mga Shader"
   },
   "project-type.shader.singular": {
     "message": "Shader"
-  },
-  "project.about.details.created": {
-    "message": "Linikha {date}"
-  },
-  "project.about.details.licensed": {
-    "message": "Linisensiya {license}"
-  },
-  "project.about.details.published": {
-    "message": "Inilathala {date}"
-  },
-  "project.about.details.submitted": {
-    "message": "Isinumite {date}"
-  },
-  "project.about.details.title": {
-    "message": "Detalye"
-  },
-  "project.about.details.updated": {
-    "message": "In-update {date}"
   },
   "project.actions.create-server": {
     "message": "Lumikha ng server"
@@ -2170,9 +2176,6 @@
   },
   "project.actions.dont-show-again": {
     "message": "Huwag ipakita muli"
-  },
-  "project.actions.review-project": {
-    "message": "Suriin ang proyekto"
   },
   "project.actions.servers-promo.description": {
     "message": "Ang Modrinth Hosting ang pinakamadaling paraang makapaglaro sa iyong mga kalaro ng walang kahadlangan!"
@@ -2192,47 +2195,14 @@
   "project.description.title": {
     "message": "Paglalarawan"
   },
-  "project.details.licensed": {
-    "message": "Linisensiya"
-  },
-  "project.download.game-version": {
-    "message": "Bersiyon ng laro: {version}"
-  },
-  "project.download.game-version-error": {
-    "message": "Kamalian: walang mahanap na mga bersiyon ng laro"
-  },
-  "project.download.game-version-tooltip": {
-    "message": "Ang {title} ay magagamit lamang sa {version}"
-  },
   "project.download.game-version-unsupported-tooltip": {
     "message": "Hindi masuporta ng {title} ang {gameVersion} para sa {platform}"
-  },
-  "project.download.install-with-app": {
-    "message": "I-install gamit ang Modrinth App"
   },
   "project.download.no-app": {
     "message": "Wala kang Modrinth App?"
   },
-  "project.download.no-versions-available": {
-    "message": "Walang bersiyong magagamit para sa {gameVersion} at {platform}."
-  },
-  "project.download.platform": {
-    "message": "Plataporma: {platform}"
-  },
-  "project.download.platform-error": {
-    "message": "Kamalian: walang mahanap na platform"
-  },
-  "project.download.platform-tooltip": {
-    "message": "Ang {title} ay magagamit lamang sa {platform}"
-  },
   "project.download.platform-unsupported-tooltip": {
     "message": "Hindi masuport ng {title} ang {platform} para sa {gameVersion}"
-  },
-  "project.download.search-game-versions": {
-    "message": "Maghanap ng mga bersiyon ng laro..."
-  },
-  "project.download.search-game-versions-label": {
-    "message": "Maghanap ng mga bersiyon ng laro..."
   },
   "project.download.select-game-version": {
     "message": "Piliin ang lahat ng bersiyon ng laro"
@@ -2265,7 +2235,7 @@
     "message": "Pakisuri sa metadata sa environment"
   },
   "project.error.loading": {
-    "message": "Nagkamali sa pag-load ng project data{message}"
+    "message": "Error sa paglo-load ng datos ng proyekto{message}"
   },
   "project.error.page-not-found": {
     "message": "Hindi mahanap na pahina"
@@ -2275,15 +2245,6 @@
   },
   "project.gallery.title": {
     "message": "Galeriya"
-  },
-  "project.license.error": {
-    "message": "Hindi makuha ang teksto ng lisensiya."
-  },
-  "project.license.loading": {
-    "message": "Nag-load sa teksto ng lisensiya..."
-  },
-  "project.license.title": {
-    "message": "Lisensiya"
   },
   "project.moderation.title": {
     "message": "Moderation"
@@ -2348,44 +2309,20 @@
   "project.settings.general.url.title": {
     "message": "URL"
   },
-  "project.settings.title": {
-    "message": "Mga Setting"
-  },
-  "project.settings.visit-dashboard": {
-    "message": "Bisitahin ang dashbord ng mga proyekto"
-  },
-  "project.stats.downloads-label": {
-    "message": "download {count, plural, one {} other {}}"
-  },
-  "project.stats.followers-label": {
-    "message": "{count, plural, one {} other {na }}follower"
-  },
-  "project.status.archived.message": {
-    "message": "Inarkibo ang {title}. Ang {title} ay hindi na tatanggap ng mga update maliban kung iwawala nila ang pagkaarkibo ng proyekto."
+  "project.settings.permissions.sort.status": {
+    "message": "Estado"
   },
   "project.versions.title": {
     "message": "Mga bersiyon"
   },
   "report.already-reported": {
-    "message": "Nasumbong mo na man ang {title}"
-  },
-  "report.already-reported-description": {
-    "message": "May binuksan ka nang sumbong para sa {item} na ito. Maaari mong dagdagan ng detalye ang iyong sumbong kung sakaling mayroon kang karagdagang impormasyon."
-  },
-  "report.back-to-item": {
-    "message": "Bumalik sa {item}"
+    "message": "Nasumbong mo na ang {title}"
   },
   "report.body.description": {
     "message": "Maglagay ng mga link at imahe kung makakaya at matumpak. Ang mga sumbong na kumulang o walang laman ay agarang sininasara at binabalewala."
   },
   "report.body.title": {
     "message": "Mangyaring magbigay ng karagdagang konteksto ukol sa iyong sumbong"
-  },
-  "report.checking": {
-    "message": "Sinusuri ang {item}..."
-  },
-  "report.could-not-find": {
-    "message": "Hindi mahanap ang {item}"
   },
   "report.for.violation": {
     "message": "Paglabag sa <rules-link>Mga Patakaran</rules-link> o <terms-link>Mga Tuntunin sa Paggamit</terms-link> ng Modrinth"
@@ -2412,7 +2349,7 @@
     "message": "Tingnan ang aming <policy-link>Patakaran sa Copyright</policy-link>."
   },
   "report.note.copyright.1": {
-    "message": "Mangyaring paunawaan na *hindi* DMCA takedown request ang iyong isusumite, ngunit ito ay isang sumbong sa kontentong na-reupload."
+    "message": "Mangyaring paunawaan na *hindi* DMCA takedown request ang iyong isusumite, ngunit ito ay isang sumbong sa kontentong muling-upload."
   },
   "report.note.copyright.2": {
     "message": "Kung sa halip ang ibig mong gawin ay mag-file ng DMCA takedown request (na isang legal na aksiyon), mangyaring tingan ang aming <copyright-policy-link>Patakaran sa Copyright</copyright-policy-link>."
@@ -2426,14 +2363,8 @@
   "report.please-report": {
     "message": "Pakisumbong:"
   },
-  "report.question.content-id": {
-    "message": "Ano ba ang ID ng {item}?"
-  },
   "report.question.content-type": {
     "message": "Anong uri ng kontento ang iyong isusumbong?"
-  },
-  "report.question.report-reason": {
-    "message": "Anong patakaran ng Modrinth ang linalabag ng {item}?"
   },
   "report.report-content": {
     "message": "Isumbong ang kontento sa mga moderator"
@@ -2442,13 +2373,49 @@
     "message": "Isumbong ang {title} sa mga moderator"
   },
   "report.submit": {
-    "message": "Sumumite ng sumbong"
+    "message": "Magsumite ng sumbong"
   },
   "scopes.analytics.description": {
     "message": "Pag-akses sa iyong datos sa analitika"
   },
   "scopes.analytics.label": {
     "message": "Pagbasa ng analitika"
+  },
+  "scopes.category.analytics": {
+    "message": "Analitika"
+  },
+  "scopes.category.collections": {
+    "message": "Koleksiyon"
+  },
+  "scopes.category.notifications": {
+    "message": "Notipikasyon"
+  },
+  "scopes.category.organizations": {
+    "message": "Organisasyon"
+  },
+  "scopes.category.pats": {
+    "message": "PAT"
+  },
+  "scopes.category.payouts": {
+    "message": "Kabayaran"
+  },
+  "scopes.category.projects": {
+    "message": "Proyekto"
+  },
+  "scopes.category.reports": {
+    "message": "Sumbong"
+  },
+  "scopes.category.sessions": {
+    "message": "Sesyon"
+  },
+  "scopes.category.threads": {
+    "message": "Thread"
+  },
+  "scopes.category.user-account": {
+    "message": "Account ng tagagamit"
+  },
+  "scopes.category.versions": {
+    "message": "Mga bersiyon"
   },
   "scopes.collectionCreate.description": {
     "message": "Paglikha ng mga koleksiyon"
@@ -2510,26 +2477,14 @@
   "scopes.organizationWrite.label": {
     "message": "Pagsulat sa organisasyon"
   },
-  "scopes.patCreate.description": {
-    "message": "Paglikha ng mga personal API token"
-  },
   "scopes.patCreate.label": {
     "message": "Paglikha ng PAT"
-  },
-  "scopes.patDelete.description": {
-    "message": "Pagtanggal ng iyong mga personal API token"
   },
   "scopes.patDelete.label": {
     "message": "Pagtanggal ng PAT"
   },
-  "scopes.patRead.description": {
-    "message": "Pagtingin sa mga linikhang API token"
-  },
   "scopes.patRead.label": {
     "message": "Pagbasa ng PAT"
-  },
-  "scopes.patWrite.description": {
-    "message": "Pagbago ng mga personal API token"
   },
   "scopes.patWrite.label": {
     "message": "Pagsulat sa PAT"
@@ -2601,7 +2556,7 @@
     "message": "Pagsulat sa sumbong"
   },
   "scopes.sessionAccess.description": {
-    "message": "Pag-akses sa mga sesyong inisyu ng modrinth"
+    "message": "Pag-akses sa mga sesyong inisyu ng Modrinth"
   },
   "scopes.sessionAccess.label": {
     "message": "Pag-akses ng sesyon"
@@ -2648,9 +2603,6 @@
   "scopes.userRead.label": {
     "message": "Pagbasa ng datos ng tagagamit"
   },
-  "scopes.userReadEmail.description": {
-    "message": "Pagbasa ng iyong email"
-  },
   "scopes.userReadEmail.label": {
     "message": "Pagbasa ng email ng tagagamit"
   },
@@ -2684,6 +2636,9 @@
   "scopes.versionWrite.label": {
     "message": "Pagsulat sa bersiyon"
   },
+  "search.filter.game-version-shader-message": {
+    "message": "Ang mga shader pack para sa matatandang bersiyon ay malamang na gagana sa mga bagong bersiyon na may maliliit na isyu."
+  },
   "search.filter.locked.server": {
     "message": "Handog ng server"
   },
@@ -2695,9 +2650,6 @@
   },
   "search.filter.locked.server.sync": {
     "message": "I-sync sa server"
-  },
-  "servers.backup.restore.in-progress.tooltip": {
-    "message": "Isinasagawa ang backup restore"
   },
   "servers.notice.actions": {
     "message": "Mga Aksiyon"
@@ -2729,20 +2681,158 @@
   "servers.plan.large.description": {
     "message": "Nakaaangkop sa 15–25 manlalaro, modpack, o mabibigat na modding."
   },
-  "servers.plan.large.name": {
-    "message": "Large"
-  },
   "servers.plan.medium.description": {
     "message": "Nakaaangkop sa 6–15 manlalaro at may karamihang mod."
-  },
-  "servers.plan.medium.name": {
-    "message": "Medium"
   },
   "servers.plan.small.description": {
     "message": "Nakaaangkop sa 1–5 manlalaro na may iilang mod."
   },
-  "servers.plan.small.name": {
-    "message": "Small"
+  "settings.account.email.modal.header.add": {
+    "message": "Magdagdag ng email"
+  },
+  "settings.account.password.modal.header.add": {
+    "message": "Magdagdag ng password"
+  },
+  "settings.account.providers.action.add": {
+    "message": "Idagdag"
+  },
+  "settings.account.providers.table.actions": {
+    "message": "Aksiyon"
+  },
+  "settings.account.providers.table.provider": {
+    "message": "Provider"
+  },
+  "settings.account.security.email.action.add": {
+    "message": "Magdagdag ng email"
+  },
+  "settings.account.security.email.title": {
+    "message": "Email"
+  },
+  "settings.account.security.passkey.add-modal.name.label": {
+    "message": "Pangalan"
+  },
+  "settings.account.security.password.action.add": {
+    "message": "Magdagdag ng password"
+  },
+  "settings.account.security.password.title": {
+    "message": "Password"
+  },
+  "settings.account.security.two-factor.action.setup": {
+    "message": "Maghanda ng 2FA"
+  },
+  "settings.applications.about": {
+    "message": "Tungkol"
+  },
+  "settings.applications.button.add-more": {
+    "message": "Magdagdag pa"
+  },
+  "settings.applications.button.add-redirect-uri": {
+    "message": "Magdagdag ng redirect URI"
+  },
+  "settings.applications.button.create": {
+    "message": "Lumikha ng app"
+  },
+  "settings.applications.button.delete": {
+    "message": "Tanggalin"
+  },
+  "settings.applications.button.new": {
+    "message": "Bagong aplikasyon"
+  },
+  "settings.applications.button.upload-icon": {
+    "message": "I-upload ang ikono"
+  },
+  "settings.applications.client-id": {
+    "message": "Client ID"
+  },
+  "settings.applications.client-secret": {
+    "message": "Client secret"
+  },
+  "settings.applications.created-on": {
+    "message": "Linikha sa {date}"
+  },
+  "settings.applications.delete.confirm.button": {
+    "message": "Tanggalin itong aplikasyon"
+  },
+  "settings.applications.delete.confirm.description": {
+    "message": "Habambuhay na matatanggal ang aplikasyong ito at mababawi ang lahat ng access token. (magpakailanman!)"
+  },
+  "settings.applications.delete.confirm.title": {
+    "message": "Sigurado ka bang gusto mong tanggalin ang aplikasyong ito?"
+  },
+  "settings.applications.description.intro": {
+    "message": "Ang mga aplikasyon ay maaaring gamitin sa pagpapatunay ng mga tagagamit ng Modrinth sa iyong mga produkto. Para sa karagdagang impormasyon, tingnan ang <docs-link>dokumentasyon ng API ng Modrinth</docs-link>."
+  },
+  "settings.applications.field.description": {
+    "message": "Paglalarawan"
+  },
+  "settings.applications.field.description.placeholder": {
+    "message": "Ilagay ang paglalarawan ng aplikasyon..."
+  },
+  "settings.applications.field.icon": {
+    "message": "Ikono"
+  },
+  "settings.applications.field.name": {
+    "message": "Pangalan"
+  },
+  "settings.applications.field.name.placeholder": {
+    "message": "Ilagay ang pangalan ng aplikasyon..."
+  },
+  "settings.applications.field.redirect-uri.placeholder": {
+    "message": "https://example.com/auth/callback"
+  },
+  "settings.applications.field.redirect-uris": {
+    "message": "Mga redirect URI"
+  },
+  "settings.applications.field.scopes": {
+    "message": "Mga sakop"
+  },
+  "settings.applications.field.url": {
+    "message": "URL"
+  },
+  "settings.applications.field.url.placeholder": {
+    "message": "https://example.com"
+  },
+  "settings.applications.head-title": {
+    "message": "Mga aplikasyon"
+  },
+  "settings.applications.modal.header": {
+    "message": "Impormasyon ng aplikasyon"
+  },
+  "settings.applications.notification.icon-updated.description": {
+    "message": "Ang ikono ng iyong aplikasyon ay na-update."
+  },
+  "settings.applications.notification.icon-updated.title": {
+    "message": "Na-update ang ikono"
+  },
+  "settings.applications.secret.disclaimer": {
+    "message": "I-save ang secret mo na, ito ay ililihid matapos mong umalis sa pahinang ito!"
+  },
+  "settings.authorizations.about-this-app": {
+    "message": "Tungkol sa app"
+  },
+  "settings.authorizations.head-title": {
+    "message": "Mga pagpapahintulot"
+  },
+  "settings.authorizations.revoke.action": {
+    "message": "Bawiin"
+  },
+  "settings.authorizations.revoke.confirm.description": {
+    "message": "Babawiin nito ang akses ng aplikasyon sa iyong accunt. Maaari mo itong mapahintulutan muli."
+  },
+  "settings.authorizations.revoke.confirm.title": {
+    "message": "Sigurado ka ba sa pagbababwi ng aplikasyong ito?"
+  },
+  "settings.billing.interval.month": {
+    "message": "buwan"
+  },
+  "settings.billing.interval.quarter": {
+    "message": "tatlong buwan"
+  },
+  "settings.billing.interval.year": {
+    "message": "taon"
+  },
+  "settings.billing.midas.benefits.title": {
+    "message": "Mga pakinabang"
   },
   "settings.billing.modal.cancel.action": {
     "message": "Kanselahin ang iyong subscription"
@@ -2762,6 +2852,9 @@
   "settings.billing.modal.delete.title": {
     "message": "Sigurado ka bang gusto mong tanggalin itong paraan ng pagbabayad?"
   },
+  "settings.billing.next": {
+    "message": "Susunod:"
+  },
   "settings.billing.payment_method.action.add": {
     "message": "Magdagdag ng paraan ng pagbabayad"
   },
@@ -2770,9 +2863,6 @@
   },
   "settings.billing.payment_method.action.primary": {
     "message": "Gawing pangunahin"
-  },
-  "settings.billing.payment_method.card_display": {
-    "message": "{card_brand} ay matatapos sa {last_four}"
   },
   "settings.billing.payment_method.card_expiry": {
     "message": "Mawawang-bisa sa {month}/{year}"
@@ -2786,41 +2876,11 @@
   "settings.billing.payment_method.title": {
     "message": "Mga paraan ng pagbabayad"
   },
-  "settings.billing.payment_method_type.amazon_pay": {
-    "message": "Amazon Pay"
+  "settings.billing.pyro.resubscribe.error.text": {
+    "message": "Isang error ang naganap habang pagre-resubscribe sa iyong Modrinth server."
   },
-  "settings.billing.payment_method_type.amex": {
-    "message": "American Express"
-  },
-  "settings.billing.payment_method_type.cashapp": {
-    "message": "Cash App"
-  },
-  "settings.billing.payment_method_type.diners": {
-    "message": "Diners Club"
-  },
-  "settings.billing.payment_method_type.discover": {
-    "message": "Discover"
-  },
-  "settings.billing.payment_method_type.eftpos": {
-    "message": "EFTPOS"
-  },
-  "settings.billing.payment_method_type.jcb": {
-    "message": "JCB"
-  },
-  "settings.billing.payment_method_type.mastercard": {
-    "message": "MasterCard"
-  },
-  "settings.billing.payment_method_type.paypal": {
-    "message": "PayPal"
-  },
-  "settings.billing.payment_method_type.unionpay": {
-    "message": "UnionPay"
-  },
-  "settings.billing.payment_method_type.unknown": {
-    "message": "Hindi kilalang paraan ng pagbabayad"
-  },
-  "settings.billing.payment_method_type.visa": {
-    "message": "Visa"
+  "settings.billing.pyro.resubscribe.error.title": {
+    "message": "Error sa muling pag-subscribe"
   },
   "settings.billing.pyro_subscription.description": {
     "message": "Pamahalaan ang iyong mga Modrinth Server subscription."
@@ -2828,11 +2888,17 @@
   "settings.billing.pyro_subscription.title": {
     "message": "Mga Modrinth Server Subscription"
   },
+  "settings.billing.subscribe": {
+    "message": "Mag-subscribe"
+  },
   "settings.billing.subscription.description": {
     "message": "Pamahalaan ang iyong mga subscription sa Modrinth."
   },
   "settings.billing.subscription.title": {
     "message": "Mga subscription"
+  },
+  "settings.billing.upgrade": {
+    "message": "Mag-upgrade"
   },
   "settings.display.banner.developer-mode.button": {
     "message": "Patayin ang developer mode"
@@ -2840,83 +2906,17 @@
   "settings.display.banner.developer-mode.description": {
     "message": "Ang <strong>developer mode</strong> ay aktibo. Binibigyang-daan ka nitong malaman ang internal ID ng samut-saring bagay sa Modrinth na nakakatulong sa mga developer sa paggamit ng Modrinth API. Pindutin ang logo ng Modrinth sa ibaba ng pahina ng 5 beses upang ma-toggle ang developer mode."
   },
-  "settings.display.flags.description": {
-    "message": "Magpagana at magpatay ng mga piniling tampok sa iyong device."
+  "settings.display.notification.developer-mode-deactivated.text": {
+    "message": "Pinatay ang moda ng nagde-develop"
   },
-  "settings.display.flags.title": {
-    "message": "Mag-toggle ang mga tampok"
-  },
-  "settings.display.project-list-layouts.datapack": {
-    "message": "Pahina ng Mga Data Pack"
-  },
-  "settings.display.project-list-layouts.description": {
-    "message": "Pumili ng iyong gugustohing ayos ng bawat pahinang magpapakita sa mga listahan ng proyekto sa iyong device."
-  },
-  "settings.display.project-list-layouts.mod": {
-    "message": "Pahina ng Mga Mod"
-  },
-  "settings.display.project-list-layouts.modpack": {
-    "message": "Pahina ng Mga Modpack"
-  },
-  "settings.display.project-list-layouts.plugin": {
-    "message": "Pahina ng Mga Plugin"
-  },
-  "settings.display.project-list-layouts.resourcepack": {
-    "message": "Pahina ng Mga Resource Pack"
-  },
-  "settings.display.project-list-layouts.shader": {
-    "message": "Pahina ng Mga Shader"
-  },
-  "settings.display.project-list-layouts.title": {
-    "message": "Mga ayos ng listahan ng proyekto"
-  },
-  "settings.display.project-list-layouts.user": {
-    "message": "Mga profile page ng tagagamit"
-  },
-  "settings.display.project-list.layouts.collection": {
-    "message": "Koleksiyon"
-  },
-  "settings.display.sidebar.advanced-rendering.description": {
-    "message": "Ma-enable ang advanced rendering katulad ng paglalabo na maaaring sumanhi ng isyu sa performance sa mga walang hardware-accelerated rendering."
-  },
-  "settings.display.sidebar.advanced-rendering.title": {
-    "message": "Advanced rendering"
-  },
-  "settings.display.sidebar.external-links-new-tab.description": {
-    "message": "Gagawa ng mga link na pupunta sa labas ng Modrinth na magbubukas ng bagong tab. Kahit ano pang lagay, ang mga link sa magkatulad na domain at nasa paglalarawang Markdown ay bubukas sa iisang tab, at ang mga link sa ads at edit page ay magbubukas sa bagong tab."
-  },
-  "settings.display.sidebar.external-links-new-tab.title": {
-    "message": "Buksan ang pabasang link sa bagong tab"
-  },
-  "settings.display.sidebar.hide-app-promos.description": {
-    "message": "Itatago ang \"Kunin ang Modrinth App\" na mga pindutan sa pangunahing navigation. Ang pahina ng Modrinth App ay maaari pa ring mahanap sa landing page o kaya sa footer."
-  },
-  "settings.display.sidebar.hide-app-promos.title": {
-    "message": "Itago ang mga promosyong Modrinth App"
-  },
-  "settings.display.sidebar.left-aligned-content-sidebar.title": {
-    "message": "Pinakaliwang sidebar sa mga pahinang kontento"
-  },
-  "settings.display.sidebar.right-aligned-content-sidebar.description": {
-    "message": "Aayusin sa kaliwa ng sidebar sa kontento ng pahina."
-  },
-  "settings.display.sidebar.right-aligned-filters-sidebar.description": {
-    "message": "Isasaayos ang mga pansala sa kanan ng resulta ng paghanap."
-  },
-  "settings.display.sidebar.right-aligned-filters-sidebar.title": {
-    "message": "Pinakanang sidebar ng pansala sa pahina ng paghanap"
-  },
-  "settings.display.theme.description": {
-    "message": "Pumili ng iyong gugustohing paksang kulay para sa Modrinth ng nitong device."
-  },
-  "settings.display.theme.title": {
-    "message": "Paksang kulay"
+  "settings.head-title": {
+    "message": "Settings ng display"
   },
   "settings.pats.action.create": {
-    "message": "Gumawa ng PAT"
+    "message": "Lumikha ng PAT"
   },
   "settings.pats.description": {
-    "message": "Maaaring ma-akses ang mga PAT gamit ang API ng Modrinth. Para sa mga karagdagang impormasyon, tingnan ang <doc-link>dokumentasyon ng API ng Modrinth</doc-link>. Maaari silang malikha at mabawi sa kahit anong panahon."
+    "message": "Maaaring ma-akses ang mga PAT gamit ang API ng Modrinth. Maaari silang malikha at mabawi sa kahit anong panahon, tingnan ang <doc-link>dokumentasyon ng API ng Modrinth</doc-link>."
   },
   "settings.pats.modal.create.action": {
     "message": "Lumikha ng PAT"
@@ -2932,15 +2932,6 @@
   },
   "settings.pats.modal.create.title": {
     "message": "Lumikha ng personal access token"
-  },
-  "settings.pats.modal.delete.action": {
-    "message": "Tanggalin itong token"
-  },
-  "settings.pats.modal.delete.description": {
-    "message": "Matatanggal ang token na ito ng panghabam-buhay (talagang walang hanggan)."
-  },
-  "settings.pats.modal.delete.title": {
-    "message": "Sigurado ka bang gusto mong tanggalin ang token na ito?"
   },
   "settings.pats.modal.edit.title": {
     "message": "Baguhin ang personal access token"
@@ -2963,41 +2954,11 @@
   "settings.pats.token.never-used": {
     "message": "Hindi ginamit"
   },
-  "settings.profile.bio.description": {
-    "message": "Isang maikling paglalarawan upang maipaalam sa lahat ang maliit na sipi ukol sa iyo."
-  },
-  "settings.profile.bio.title": {
-    "message": "Biyograpiya"
-  },
-  "settings.profile.description": {
-    "message": "Makikita ng publiko ang impormasyon ng iyong profile at sa <docs-link>API ng Modrinth</docs-link>."
-  },
-  "settings.profile.profile-info": {
-    "message": "Impormasyon ng profile"
-  },
-  "settings.profile.profile-picture.reset": {
-    "message": "I-reset"
-  },
-  "settings.profile.profile-picture.title": {
-    "message": "Profile picture"
-  },
-  "settings.profile.username.description": {
-    "message": "Isang natatanging case-insensitive na pangalan upang matukoy ang iyong profile."
-  },
-  "settings.profile.username.title": {
-    "message": "Username"
-  },
   "settings.sessions.action.revoke-session": {
     "message": "Bawiin ang sesyon"
   },
-  "settings.sessions.created-ago": {
-    "message": "Linikha {ago}"
-  },
   "settings.sessions.current-session": {
     "message": "Kasalukuyang sesyon"
-  },
-  "settings.sessions.description": {
-    "message": "Narito ang lahat ng mga device na kasalukuyang nakalog-in sa iyong Modrinth account. Maaari mong maisaisang malog-out ang bawat isa.\n\nKung makakita ka ng isang hindi mo nakikilala, maglog-out sa device na iyon at agarang palitan ang password ng iyong Modrinth account."
   },
   "settings.sessions.last-accessed-ago": {
     "message": "Huling inakses {ago}"
@@ -3008,11 +2969,29 @@
   "settings.sessions.unknown-platform": {
     "message": "Hindi kilalang plataforma"
   },
+  "settings.sidebar.label.account": {
+    "message": "Account"
+  },
+  "settings.sidebar.label.display": {
+    "message": "Display"
+  },
   "ui.latest-news-row.latest-news": {
     "message": "Mga nagbabagang balita galing sa Modrinth"
   },
   "ui.latest-news-row.view-all": {
     "message": "Tingnan ang lahat ng balita"
+  },
+  "ui.newsletter-button.subscribe": {
+    "message": "Mag-subscribe"
+  },
+  "ui.newsletter-button.subscribed": {
+    "message": "Naka-subscribe!"
+  },
+  "ui.newsletter-button.tooltip": {
+    "message": "Mag-subscribe sa Modrinth newsletter"
+  },
+  "version.edit.button": {
+    "message": "Baguhin"
   },
   "version.environment.none.description": {
     "message": "Wala pang itinakdang environment para sa bersiyong ito."

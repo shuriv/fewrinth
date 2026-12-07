@@ -6,26 +6,23 @@
 		</p>
 		<p v-else>{{ getFormattedMessage(messages.invitationNoRole) }}</p>
 		<div class="input-group">
-			<ButtonStyled color="brand">
-				<button class="brand-button" @click="acceptInvite()">
-					<CheckIcon />
-					{{ getFormattedMessage(messages.accept) }}
-				</button>
-			</ButtonStyled>
-			<ButtonStyled color="red">
-				<button @click="declineInvite">
-					<XIcon />
-					{{ getFormattedMessage(messages.decline) }}
-				</button>
-			</ButtonStyled>
+			<Button type="colored" color="brand" @click="acceptInvite()">
+				<CheckIcon />
+				{{ getFormattedMessage(commonMessages.acceptButton) }}
+			</Button>
+			<Button type="colored" color="red" @click="declineInvite">
+				<XIcon />
+				{{ getFormattedMessage(commonMessages.declineButton) }}
+			</Button>
 		</div>
 	</div>
 </template>
 
 <script setup lang="ts">
 import { CheckIcon, XIcon } from '@modrinth/assets'
+import { Button } from '@modrinth/ui'
 import {
-	ButtonStyled,
+	commonMessages,
 	defineMessages,
 	injectNotificationManager,
 	type MessageDescriptor,
@@ -81,14 +78,6 @@ const messages = defineMessages({
 		defaultMessage:
 			"You've been invited to join this project. Please accept or decline the invitation.",
 	},
-	accept: {
-		id: 'project-member-header.accept',
-		defaultMessage: 'Accept',
-	},
-	decline: {
-		id: 'project-member-header.decline',
-		defaultMessage: 'Decline',
-	},
 	successJoin: {
 		id: 'project-member-header.success-join',
 		defaultMessage: 'You have joined the project team',
@@ -104,14 +93,6 @@ const messages = defineMessages({
 	errorDecline: {
 		id: 'project-member-header.error-decline',
 		defaultMessage: 'Failed to decline team invitation',
-	},
-	success: {
-		id: 'project-member-header.success',
-		defaultMessage: 'Success',
-	},
-	error: {
-		id: 'project-member-header.error',
-		defaultMessage: 'Error',
 	},
 })
 
@@ -171,13 +152,13 @@ async function acceptInvite(): Promise<void> {
 		await acceptTeamInvite(props.project.team)
 		await handleUpdateMembers()
 		addNotification({
-			title: formatMessage(messages.success),
+			title: formatMessage(commonMessages.successLabel),
 			text: formatMessage(messages.successJoin),
 			type: 'success',
 		})
 	} catch {
 		addNotification({
-			title: formatMessage(messages.error),
+			title: formatMessage(commonMessages.errorLabel),
 			text: formatMessage(messages.errorJoin),
 			type: 'error',
 		})
@@ -192,13 +173,13 @@ async function declineInvite(): Promise<void> {
 		await removeTeamMember(props.project.team, props.auth.user.id)
 		await handleUpdateMembers()
 		addNotification({
-			title: formatMessage(messages.success),
+			title: formatMessage(commonMessages.successLabel),
 			text: formatMessage(messages.successDecline),
 			type: 'success',
 		})
 	} catch {
 		addNotification({
-			title: formatMessage(messages.error),
+			title: formatMessage(commonMessages.errorLabel),
 			text: formatMessage(messages.errorDecline),
 			type: 'error',
 		})

@@ -1,6 +1,7 @@
 use crate::database::models::ids::{DBProductId, DBProductPriceId};
 use crate::models::billing::ProductMetadata;
 use crate::routes::ApiError;
+use crate::util::error::Context as _;
 
 pub struct DBProductsTaxIdentifier {
     pub id: i32,
@@ -11,14 +12,15 @@ pub struct DBProductsTaxIdentifier {
 impl DBProductsTaxIdentifier {
     pub async fn get_product(
         product_id: DBProductId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
     ) -> Result<Option<Self>, ApiError> {
         let maybe_row = sqlx::query!(
             "SELECT * FROM products_tax_identifiers WHERE product_id = $1",
             product_id.0,
         )
         .fetch_optional(exec)
-        .await?;
+        .await
+        .internal_context("querying database for `get_product`")?;
 
         Ok(maybe_row.map(|row| DBProductsTaxIdentifier {
             id: row.id,
@@ -29,7 +31,7 @@ impl DBProductsTaxIdentifier {
 
     pub async fn get_price(
         price_id: DBProductPriceId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
     ) -> Result<Option<Self>, ApiError> {
         let maybe_row = sqlx::query!(
             "
@@ -41,7 +43,8 @@ impl DBProductsTaxIdentifier {
             price_id.0,
         )
         .fetch_optional(exec)
-        .await?;
+        .await
+        .internal_context("querying database for `get_price`")?;
 
         Ok(maybe_row.map(|row| DBProductsTaxIdentifier {
             id: row.id,
@@ -58,7 +61,7 @@ pub struct ProductInfo {
 
 pub async fn product_info_by_product_price_id(
     product_price_id: DBProductPriceId,
-    exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
+    exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
 ) -> Result<Option<ProductInfo>, ApiError> {
     let maybe_row = sqlx::query!(
         r#"
@@ -73,7 +76,7 @@ pub async fn product_info_by_product_price_id(
         product_price_id.0 as i64,
     )
     .fetch_optional(exec)
-    .await?;
+    .await.internal_context("querying database for `product_info_by_product_price_id`")?;
 
     match maybe_row {
         None => Ok(None),
@@ -83,7 +86,8 @@ pub async fn product_info_by_product_price_id(
                 tax_processor_id: row.tax_processor_id,
                 product_id: DBProductId(row.product_id),
             },
-            product_metadata: serde_json::from_value(row.product_metadata)?,
+            product_metadata: serde_json::from_value(row.product_metadata)
+                .request_context("deserializing JSON data")?,
         })),
     }
 }

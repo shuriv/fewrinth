@@ -1,31 +1,45 @@
-use crate::auth::get_user_from_headers;
+use crate::auth::{UserWithScopes, get_user_from_headers};
 use crate::database;
-use crate::database::redis::RedisPool;
+use crate::database::PgPool;
 use crate::models::ids::NotificationId;
 use crate::models::notifications::Notification;
 use crate::models::pats::Scopes;
 use crate::queue::session::AuthQueue;
 use crate::routes::ApiError;
-use actix_web::{HttpRequest, HttpResponse, web};
+use crate::util::error::Context as _;
+use actix_web::{HttpRequest, HttpResponse, delete, get, patch, web};
+use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.route("notifications", web::get().to(notifications_get));
-    cfg.route("notifications", web::patch().to(notifications_read));
-    cfg.route("notifications", web::delete().to(notifications_delete));
-
-    cfg.service(
-        web::scope("notification")
-            .route("{id}", web::get().to(notification_get))
-            .route("{id}", web::patch().to(notification_read))
-            .route("{id}", web::delete().to(notification_delete)),
-    );
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(notifications_get_route)
+        .service(notifications_read_route)
+        .service(notifications_delete_route)
+        .service(notification_get_route)
+        .service(notification_read_route)
+        .service(notification_delete_route);
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct NotificationIds {
     pub ids: String,
+}
+
+#[utoipa::path(
+	tag = "notifications",
+	params(("ids" = String, Query)),
+	responses((status = OK))
+)]
+#[get("/notifications")]
+pub async fn notifications_get_route(
+    req: HttpRequest,
+    ids: web::Query<NotificationIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notifications_get(req, ids, pool, redis, session_queue).await
 }
 
 pub async fn notifications_get(
@@ -35,21 +49,22 @@ pub async fn notifications_get(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     use database::models::DBNotificationId;
     use database::models::notification_item::DBNotification;
 
     let notification_ids: Vec<DBNotificationId> =
-        serde_json::from_str::<Vec<NotificationId>>(ids.ids.as_str())?
+        serde_json::from_str::<Vec<NotificationId>>(ids.ids.as_str())
+            .request_context("deserializing JSON data")?
             .into_iter()
             .map(DBNotificationId::from)
             .collect();
@@ -59,15 +74,30 @@ pub async fn notifications_get(
             &notification_ids,
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notifications from database")?;
 
     let notifications: Vec<Notification> = notifications_data
         .into_iter()
-        .filter(|n| n.user_id == user.id.into() || user.role.is_admin())
+        .filter(|n| {
+            n.user_id == user.id.into() || scopes.contains(Scopes::ADMIN_READ)
+        })
         .map(Notification::from)
         .collect();
 
     Ok(HttpResponse::Ok().json(notifications))
+}
+
+#[utoipa::path(tag = "notifications", params(("id" = NotificationId, Path, description = "Notification id",)), responses((status = OK)))]
+#[get("/notification/{id}")]
+pub async fn notification_get_route(
+    req: HttpRequest,
+    info: web::Path<(NotificationId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notification_get(req, info, pool, redis, session_queue).await
 }
 
 pub async fn notification_get(
@@ -77,15 +107,15 @@ pub async fn notification_get(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let id = info.into_inner().0;
 
@@ -94,17 +124,31 @@ pub async fn notification_get(
             id.into(),
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notification from database")?;
 
     if let Some(data) = notification_data {
-        if user.id == data.user_id.into() || user.role.is_admin() {
+        if user.id == data.user_id.into() || scopes.contains(Scopes::ADMIN_READ)
+        {
             Ok(HttpResponse::Ok().json(Notification::from(data)))
         } else {
-            Err(ApiError::NotFound)
+            Err(ApiError::NotFound(anyhow!("resource not found")))
         }
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+#[utoipa::path(tag = "notifications", params(("id" = NotificationId, Path, description = "Notification id",)), responses((status = NO_CONTENT)))]
+#[patch("/notification/{id}")]
+pub async fn notification_read_route(
+    req: HttpRequest,
+    info: web::Path<(NotificationId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notification_read(req, info, pool, redis, session_queue).await
 }
 
 pub async fn notification_read(
@@ -114,15 +158,15 @@ pub async fn notification_read(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let id = info.into_inner().0;
 
@@ -131,30 +175,52 @@ pub async fn notification_read(
             id.into(),
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notification from database")?;
 
     if let Some(data) = notification_data {
-        if data.user_id == user.id.into() || user.role.is_admin() {
-            let mut transaction = pool.begin().await?;
+        if data.user_id == user.id.into()
+            || scopes.contains(Scopes::ADMIN_WRITE)
+        {
+            let mut transaction = pool
+                .begin()
+                .await
+                .internal_context("starting database transaction")?;
 
             database::models::notification_item::DBNotification::read(
                 id.into(),
                 &mut transaction,
                 &redis,
             )
-            .await?;
+            .await
+            .internal_context("executing `DBNotification::read`")?;
 
-            transaction.commit().await?;
+            transaction
+                .commit()
+                .await
+                .internal_context("committing database transaction")?;
 
             Ok(HttpResponse::NoContent().body(""))
         } else {
-            Err(ApiError::CustomAuthentication(
-                "You are not authorized to read this notification!".to_string(),
-            ))
+            Err(ApiError::Auth(anyhow!(
+                "You are not authorized to read this notification!",
+            )))
         }
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+#[utoipa::path(tag = "notifications", params(("id" = NotificationId, Path, description = "Notification id",)), responses((status = NO_CONTENT)))]
+#[delete("/notification/{id}")]
+pub async fn notification_delete_route(
+    req: HttpRequest,
+    info: web::Path<(NotificationId,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notification_delete(req, info, pool, redis, session_queue).await
 }
 
 pub async fn notification_delete(
@@ -164,15 +230,15 @@ pub async fn notification_delete(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let id = info.into_inner().0;
 
@@ -181,31 +247,56 @@ pub async fn notification_delete(
             id.into(),
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notification from database")?;
 
     if let Some(data) = notification_data {
-        if data.user_id == user.id.into() || user.role.is_admin() {
-            let mut transaction = pool.begin().await?;
+        if data.user_id == user.id.into()
+            || scopes.contains(Scopes::ADMIN_WRITE)
+        {
+            let mut transaction = pool
+                .begin()
+                .await
+                .internal_context("starting database transaction")?;
 
             database::models::notification_item::DBNotification::remove(
                 id.into(),
                 &mut transaction,
                 &redis,
             )
-            .await?;
+            .await
+            .internal_context("deleting notification from database")?;
 
-            transaction.commit().await?;
+            transaction
+                .commit()
+                .await
+                .internal_context("committing database transaction")?;
 
             Ok(HttpResponse::NoContent().body(""))
         } else {
-            Err(ApiError::CustomAuthentication(
-                "You are not authorized to delete this notification!"
-                    .to_string(),
-            ))
+            Err(ApiError::Auth(anyhow!(
+                "You are not authorized to delete this notification!",
+            )))
         }
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+#[utoipa::path(
+	tag = "notifications",
+	params(("ids" = String, Query)),
+	responses((status = NO_CONTENT))
+)]
+#[patch("/notifications")]
+pub async fn notifications_read_route(
+    req: HttpRequest,
+    ids: web::Query<NotificationIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notifications_read(req, ids, pool, redis, session_queue).await
 }
 
 pub async fn notifications_read(
@@ -215,36 +306,43 @@ pub async fn notifications_read(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let notification_ids =
-        serde_json::from_str::<Vec<NotificationId>>(&ids.ids)?
+        serde_json::from_str::<Vec<NotificationId>>(&ids.ids)
+            .request_context("deserializing JSON data")?
             .into_iter()
             .map(|x| x.into())
             .collect::<Vec<_>>();
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     let notifications_data =
         database::models::notification_item::DBNotification::get_many(
             &notification_ids,
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notifications from database")?;
 
     let mut notifications: Vec<database::models::ids::DBNotificationId> =
         Vec::new();
 
     for notification in notifications_data {
-        if notification.user_id == user.id.into() || user.role.is_admin() {
+        if notification.user_id == user.id.into()
+            || scopes.contains(Scopes::ADMIN_WRITE)
+        {
             notifications.push(notification.id);
         }
     }
@@ -254,11 +352,31 @@ pub async fn notifications_read(
         &mut transaction,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("marking notifications as read")?;
 
-    transaction.commit().await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(HttpResponse::NoContent().body(""))
+}
+
+#[utoipa::path(
+	tag = "notifications",
+	params(("ids" = String, Query)),
+	responses((status = NO_CONTENT))
+)]
+#[delete("/notifications")]
+pub async fn notifications_delete_route(
+    req: HttpRequest,
+    ids: web::Query<NotificationIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    notifications_delete(req, ids, pool, redis, session_queue).await
 }
 
 pub async fn notifications_delete(
@@ -268,36 +386,43 @@ pub async fn notifications_delete(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::NOTIFICATION_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let notification_ids =
-        serde_json::from_str::<Vec<NotificationId>>(&ids.ids)?
+        serde_json::from_str::<Vec<NotificationId>>(&ids.ids)
+            .request_context("deserializing JSON data")?
             .into_iter()
             .map(|x| x.into())
             .collect::<Vec<_>>();
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     let notifications_data =
         database::models::notification_item::DBNotification::get_many(
             &notification_ids,
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching notifications from database")?;
 
     let mut notifications: Vec<database::models::ids::DBNotificationId> =
         Vec::new();
 
     for notification in notifications_data {
-        if notification.user_id == user.id.into() || user.role.is_admin() {
+        if notification.user_id == user.id.into()
+            || scopes.contains(Scopes::ADMIN_WRITE)
+        {
             notifications.push(notification.id);
         }
     }
@@ -307,9 +432,13 @@ pub async fn notifications_delete(
         &mut transaction,
         &redis,
     )
-    .await?;
+    .await
+    .internal_context("deleting notifications from database")?;
 
-    transaction.commit().await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(HttpResponse::NoContent().body(""))
 }

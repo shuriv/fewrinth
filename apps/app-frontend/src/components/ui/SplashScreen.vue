@@ -1,106 +1,128 @@
 <template>
-	<div v-if="!hidden" class="splash-screen dark" :class="{ 'fade-out': doneLoading }">
-		<div v-if="os !== 'MacOS'" class="app-buttons">
-			<button
-				class="btn icon-only transparent"
-				icon-only
-				@click="() => getCurrentWindow().minimize()"
-			>
-				<MinimizeIcon />
-			</button>
-			<button class="btn icon-only transparent" @click="() => getCurrentWindow().toggleMaximize()">
-				<MaximizeIcon />
-			</button>
-			<button class="btn icon-only transparent" @click="handleClose">
-				<XIcon />
-			</button>
+	<Transition name="splash-fade" @after-leave="onAfterLeave">
+		<div v-if="!doneLoading" class="splash-screen" :class="`${theme.active}-mode`">
+			<div class="app-logo-wrapper" data-tauri-drag-region>
+				<FewrinthWordmark class="app-logo" />
+				<ProgressBar class="loading-bar" :progress="progress" />
+				<span v-if="message" class="text-sm text-secondary">{{ message }}</span>
+			</div>
+			<div class="gradient-bg" data-tauri-drag-region></div>
+			<div class="logo-bg"></div>
+			<div class="base-bg"></div>
 		</div>
-		<div class="app-logo-wrapper" data-tauri-drag-region>
-			<ProgressBar class="loading-bar" :progress="Math.min(loadingProgress, 100)" />
-			<span v-if="message">{{ message }}</span>
-		</div>
-		<div class="gradient-bg" data-tauri-drag-region></div>
-		<div class="logo-bg"></div>
-		<div class="base-bg"></div>
-	</div>
+	</Transition>
 </template>
 
 <script setup>
-import { MaximizeIcon, MinimizeIcon, XIcon } from '@modrinth/assets'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ref, watch } from 'vue'
+import { defineMessages, injectLoadingState, useVIntl } from '@modrinth/ui'
+import { computed, onMounted, ref, watch } from 'vue'
 
+import FewrinthWordmark from '@/components/ui/FewrinthWordmark.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
-import { loading_listener } from '@/helpers/events.js'
-import { getOS } from '@/helpers/utils.js'
-import { useLoading } from '@/store/loading.js'
+import { useAppEvent } from '@/composables/use-app-event'
+import { useTheme } from '@/composables/use-theme.ts'
+import { debugStartup } from '@/helpers/startup-debug'
+
+const theme = useTheme()
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	movingAppDirectory: {
+		id: 'app.splash.moving-app-directory',
+		defaultMessage: 'Moving your app directory...',
+	},
+})
 
 const doneLoading = ref(false)
 const loadingProgress = ref(0)
-const hidden = ref(false)
-const message = ref()
+const directoryMoveFraction = ref(null)
 
-const loading = useLoading()
+const progress = computed(() =>
+	directoryMoveFraction.value === null
+		? Math.min(loadingProgress.value, 100)
+		: directoryMoveFraction.value * 100,
+)
+const message = computed(() =>
+	directoryMoveFraction.value === null ? null : formatMessage(messages.movingAppDirectory),
+)
 
-watch(loading, (newValue) => {
-	if (!newValue.barEnabled) {
-		if (loading.loading) {
+const MIN_DISPLAY_MS = 500
+const mountedAt = Date.now()
+
+const loading = injectLoadingState()
+onMounted(() => debugStartup('Splash mounted'))
+
+function onAfterLeave() {
+	debugStartup('Splash fade completed', { displayedMs: Date.now() - mountedAt })
+	loading.setEnabled(true)
+}
+
+watch(
+	[loading.barEnabled, loading.pending],
+	([barEnabled, pending]) => {
+		debugStartup('Splash loading state changed', { barEnabled, pending })
+		if (barEnabled) {
+			return
+		}
+
+		if (pending) {
 			loadingProgress.value = 0
 			fakeLoadingIncrease()
-		} else {
-			loadingProgress.value = 100
-			doneLoading.value = true
-
-			setTimeout(() => {
-				hidden.value = true
-				loading.setEnabled(true)
-			}, 50)
+			return
 		}
-	}
-})
+
+		const elapsed = Date.now() - mountedAt
+		const delay = Math.max(0, MIN_DISPLAY_MS - elapsed)
+		debugStartup('Splash dismissal scheduled', { delayMs: delay, displayedMs: elapsed })
+
+		setTimeout(() => {
+			if (loading.pending.value) {
+				debugStartup('Splash dismissal deferred: new loading work')
+				return
+			}
+			doneLoading.value = true
+			debugStartup('Splash fade started', { displayedMs: Date.now() - mountedAt })
+		}, delay)
+	},
+	{ immediate: true },
+)
 
 function fakeLoadingIncrease() {
 	if (loadingProgress.value < 95) {
 		setTimeout(() => {
-			loadingProgress.value += 1
+			loadingProgress.value += 2
 			fakeLoadingIncrease()
 		}, 5)
 	}
 }
 
-const os = ref('')
-getOS().then((x) => (os.value = x))
-
-loading_listener(async (e) => {
+useAppEvent('loading', (e) => {
 	if (e.event.type === 'directory_move') {
-		loadingProgress.value = 100 * (e.fraction ?? 1)
-		message.value = 'Updating app directory...'
-	} else if (e.event.type === 'checking_for_updates') {
-		loadingProgress.value = 100 * (e.fraction ?? 1)
-		message.value = 'Checking for updates...'
+		directoryMoveFraction.value = e.fraction ?? null
 	}
 })
-
-const handleClose = async () => {
-	await getCurrentWindow().close()
-}
 </script>
 
 <style scoped lang="scss">
 .splash-screen {
-	transition: opacity 0.25s ease-in-out;
-	opacity: 1;
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	overflow: hidden;
+}
 
-	&.fade-out {
-		opacity: 0;
+.splash-fade-leave-active {
+	transition: opacity 0.28s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.splash-fade-leave-active {
+		transition: none;
 	}
 }
 
-.app-buttons {
-	position: absolute;
-	right: 0;
-	z-index: 9999;
-	display: flex;
+.splash-fade-leave-to {
+	opacity: 0;
 }
 
 .app-logo-wrapper {
@@ -114,42 +136,40 @@ const handleClose = async () => {
 	align-items: center;
 
 	gap: 1rem;
+	color: var(--color-contrast);
 
 	z-index: 9998;
 }
 
 .app-logo {
-	height: 2.25rem;
-	width: fit-content;
+	height: 3.25rem;
+	width: auto;
 }
 
 .loading-bar {
-	max-width: 20rem;
+	max-width: 18rem;
 }
 
 .gradient-bg {
 	position: absolute;
-	height: 100vh;
-	width: 100vw;
+	inset: 0;
 	background:
-		linear-gradient(180deg, rgba(245, 166, 35, 0.18) 0%, rgba(30, 24, 12, 0.55) 97.29%),
-		linear-gradient(0deg, rgba(22, 24, 28, 0.64), rgba(22, 24, 28, 0.64));
+		radial-gradient(65% 55% at 50% 42%, var(--splash-tint-top) 0%, transparent 72%),
+		linear-gradient(180deg, var(--splash-tint-top) 0%, var(--splash-tint-bottom) 97.29%),
+		linear-gradient(0deg, var(--splash-overlay), var(--splash-overlay));
 	z-index: 9997;
 }
 
 .logo-bg {
 	position: absolute;
-
 	left: 50%;
 	top: 50%;
 	transform: translate(-50%, -50%);
-
-	width: 180vw;
-	height: 180vh;
-	opacity: 0.12;
+	width: 140vw;
+	height: 140vh;
+	opacity: 0.08;
 	background: url('/fewrinth-logo.svg') center no-repeat;
 	background-size: contain;
-
 	z-index: 9996;
 }
 

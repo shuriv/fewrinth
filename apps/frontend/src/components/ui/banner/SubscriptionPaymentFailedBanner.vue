@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SettingsIcon } from '@modrinth/assets'
-import { defineMessages, PagewideBanner, useVIntl } from '@modrinth/ui'
+import { ButtonLink, defineMessages, PagewideBanner, useVIntl } from '@modrinth/ui'
 
 const { formatMessage } = useVIntl()
 
@@ -29,11 +29,11 @@ const messages = defineMessages({
 		<template #description>
 			<span>{{ formatMessage(messages.description) }}</span>
 		</template>
-		<template #actions>
-			<nuxt-link class="btn" to="/settings/billing">
+		<template #actions_right>
+			<ButtonLink type="colored" color="red" to="/settings/billing">
 				<SettingsIcon aria-hidden="true" />
 				{{ formatMessage(messages.action) }}
-			</nuxt-link>
+			</ButtonLink>
 		</template>
 	</PagewideBanner>
 </template>

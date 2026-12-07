@@ -25,33 +25,37 @@
 			<h2>
 				{{ formatMessage(messages.discoverHeading) }}
 			</h2>
-			<div class="button-group">
-				<ButtonStyled color="brand" size="large">
-					<nuxt-link to="/discover/mods">
-						<CompassIcon aria-hidden="true" />
-						{{ formatMessage(messages.discoverMods) }}
-					</nuxt-link>
-				</ButtonStyled>
-				<ButtonStyled size="large" type="outlined">
-					<nuxt-link v-if="!auth.user" to="/auth/sign-up" rel="noopener nofollow">
-						<LogInIcon aria-hidden="true" />
-						{{ formatMessage(commonMessages.signUpButton) }}
-					</nuxt-link>
-					<nuxt-link v-else to="/dashboard/projects">
-						<DashboardIcon aria-hidden="true" />
-						{{ formatMessage(messages.goToDashboard) }}
-					</nuxt-link>
-				</ButtonStyled>
+			<div class="mx-auto mb-20 flex w-fit flex-wrap justify-center gap-5">
+				<ButtonLink type="colored" color="brand" size="xl" to="/discover/mods">
+					<CompassIcon aria-hidden="true" />
+					{{ formatMessage(messages.discoverMods) }}
+				</ButtonLink>
+				<ButtonLink
+					v-if="!auth.user"
+					type="outlined"
+					size="xl"
+					to="/auth/sign-up"
+					rel="noopener nofollow"
+				>
+					<LogInIcon aria-hidden="true" />
+					{{ formatMessage(commonMessages.signUpButton) }}
+				</ButtonLink>
+				<ButtonLink v-else type="outlined" size="xl" to="/dashboard/projects">
+					<DashboardIcon aria-hidden="true" />
+					{{ formatMessage(messages.goToDashboard) }}
+				</ButtonLink>
 			</div>
 		</div>
 		<div class="users-section-outer">
 			<div v-if="rows" class="projects-showcase">
 				<div v-for="(row, index) in rows" :key="index" class="row">
 					<div v-for="n in 2" :key="n" class="row__content" :class="{ offset: index % 2 }">
-						<nuxt-link
+						<ButtonLink
 							v-for="project in row"
 							:key="project.id"
-							class="project button-animation"
+							type="quiet"
+							interaction="none"
+							class="project !h-auto !shrink !items-stretch !justify-start !whitespace-normal !p-4 !font-normal !leading-normal"
 							:to="`/${project.project_type}/${project.slug ? project.slug : project.id}`"
 						>
 							<Avatar :src="project.icon_url" :alt="project.title" size="sm" loading="lazy" />
@@ -63,7 +67,7 @@
 									{{ project.description }}
 								</span>
 							</div>
-						</nuxt-link>
+						</ButtonLink>
 					</div>
 				</div>
 			</div>
@@ -75,7 +79,7 @@
 				<div class="section-header">
 					<div class="section-label green">{{ formatMessage(messages.forPlayersLabel) }}</div>
 					<h2 class="section-tagline">
-						{{ formatMessage(messages.discoverCreationsTagline, { count: formattedProjectCount }) }}
+						{{ formatMessage(messages.discoverCreationsTagline, { count: PROJECT_COUNT }) }}
 					</h2>
 					<p class="section-description">
 						{{ formatMessage(messages.playersDescription) }}
@@ -91,59 +95,71 @@
 					<div class="blob-demonstration gradient-border bigger">
 						<div class="demo-search">
 							<div class="search-controls">
-								<div class="iconified-input">
-									<label class="hidden" for="search">{{
-										formatMessage(messages.searchLabel)
-									}}</label>
-									<SearchIcon aria-hidden="true" />
-									<input
-										id="search"
-										v-model="searchQuery"
-										type="search"
-										name="search"
-										:placeholder="formatMessage(messages.searchPlaceholder)"
-										autocomplete="off"
-										@input="updateSearchProjects"
-									/>
-								</div>
+								<label class="hidden" for="search">{{
+									formatMessage(commonMessages.searchLabel)
+								}}</label>
+								<Input
+									id="search"
+									v-model="searchQuery"
+									:icon="SearchIcon"
+									type="search"
+									name="search"
+									:placeholder="formatMessage(commonMessages.searchPlaceholder)"
+									autocomplete="off"
+									wrapper-class="w-full"
+									@input="updateSearchProjects"
+								/>
 								<div class="sort-by">
-									<span class="label">{{ formatMessage(messages.sortByLabel) }}</span>
-									<Multiselect
+									<DropdownSelect
+										v-slot="{ selected }"
 										v-model="sortType"
-										placeholder="Select one"
-										class="selector"
-										:custom-label="(value) => value.charAt(0).toUpperCase() + value.slice(1)"
-										:options="['relevance', 'downloads', 'follows', 'updated', 'newest']"
-										:searchable="false"
-										:close-on-select="true"
-										:show-labels="false"
-										:allow-empty="false"
-										@update:model-value="updateSearchProjects"
-									/>
+										class="!h-9 !w-max flex-grow"
+										name="Sort by"
+										:options="sortOptions"
+										:display-name="(value) => value?.charAt(0).toUpperCase() + value?.slice(1)"
+										@change="updateSearchProjects()"
+									>
+										<div>
+											<span class="font-semibold text-primary"
+												>{{ formatMessage(commonMessages.sortByLabel) }}
+											</span>
+											<span class="font-semibold text-secondary">{{ selected }}</span>
+										</div>
+									</DropdownSelect>
 								</div>
 							</div>
 							<div class="results display-mode--list">
 								<ProjectCard
 									v-for="result in searchProjects"
-									:id="result.slug ? result.slug : result.project_id"
 									:key="result.project_id"
-									class="small-mode gradient-border"
-									:type="result.project_type"
-									:author="result.author"
-									:name="result.title"
-									:description="result.description"
-									:created-at="result.date_created"
-									:updated-at="result.date_modified"
-									:downloads="result.downloads.toString()"
-									:follows="result.follows.toString()"
+									class="gradient-border"
+									:link="`/${result.project_type}/${result.slug ? result.slug : result.project_id}`"
+									:title="result.title"
+									:author="{
+										name: result.organization == null ? result.author : result.organization,
+										link:
+											result.organization_id == null
+												? `/user/${result.author}`
+												: `/organization/${result.organization_id}`,
+									}"
+									:summary="result.description"
+									:date-updated="result.date_modified"
+									:date-published="result.date_created"
+									:displayed-date="sortType === 'newest' ? 'published' : 'updated'"
+									:downloads="result.downloads"
+									:followers="result.follows"
 									:icon-url="result.icon_url"
-									:client-side="result.client_side"
-									:server-side="result.server_side"
-									:categories="result.display_categories.slice(0, 3)"
-									:search="true"
-									:show-updated-date="true"
+									:environment="{
+										clientSide: result.client_side,
+										serverSide: result.server_side,
+									}"
+									:tags="result.display_categories.slice(0, 3)"
 									:color="result.color"
+									layout="list"
 								/>
+								<p v-if="searchProjects.length === 0" class="offline text-center">
+									{{ formatMessage(messages.noResults) }}
+								</p>
 							</div>
 						</div>
 					</div>
@@ -155,26 +171,20 @@
 					</div>
 					<div class="blob-demonstration gradient-border">
 						<div class="notifs-demo">
-							<h3>{{ formatMessage(messages.notificationsHeading) }}</h3>
+							<h3>{{ formatMessage(commonMessages.notificationsLabel) }}</h3>
 							<div class="notifications">
-								<div
+								<nuxt-link
 									v-for="(notification, index) in notifications"
 									:key="index"
+									:to="`/${notification.project_type}/${notification.slug}`"
+									:title="notification.title"
 									class="notification gradient-border"
 								>
-									<nuxt-link
-										:to="`${notification.project_type}/${notification.slug}`"
-										:title="notification.title"
-									>
-										<Avatar size="md" :src="notification.icon_url" :alt="notification.title" />
-									</nuxt-link>
+									<Avatar size="md" :src="notification.icon_url" :alt="notification.title" />
 									<div>
-										<nuxt-link
-											:to="`${notification.project_type}/${notification.slug}`"
-											class="notif-header"
-										>
+										<span class="notif-header">
 											{{ formatMessage(messages.hasBeenUpdated, { title: notification.title }) }}
-										</nuxt-link>
+										</span>
 										<p class="notif-desc">
 											{{
 												formatMessage(messages.versionReleased, {
@@ -194,7 +204,7 @@
 											</span>
 										</div>
 									</div>
-								</div>
+								</nuxt-link>
 							</div>
 						</div>
 					</div>
@@ -205,7 +215,7 @@
 						<p>
 							<IntlFormatted :message-id="messages.playWithLauncherDescription">
 								<template #link="{ children }">
-									<nuxt-link class="title-link" to="/app">
+									<nuxt-link class="underline hover:brightness-[--hover-brightness]" to="/app">
 										<component :is="() => children" />
 									</nuxt-link>
 								</template>
@@ -441,37 +451,39 @@ import {
 } from '@modrinth/assets'
 import {
 	Avatar,
-	ButtonStyled,
+	ButtonLink,
 	commonMessages,
 	defineMessages,
+	DropdownSelect,
+	injectModrinthClient,
+	Input,
 	IntlFormatted,
+	ProjectCard,
 	useRelativeTime,
 	useVIntl,
 } from '@modrinth/ui'
 import { ref } from 'vue'
-import { Multiselect } from 'vue-multiselect'
 
 import ATLauncherLogo from '~/assets/images/external/atlauncher.svg?component'
 import PrismLauncherLogo from '~/assets/images/external/prism.svg?component'
 import LatestNewsRow from '~/components/ui/news/LatestNewsRow.vue'
-import ProjectCard from '~/components/ui/ProjectCard.vue'
 import { homePageNotifs, homePageProjects, homePageSearch } from '~/generated/state.json'
 
 const formatRelativeTime = useRelativeTime()
 
 const { formatMessage } = useVIntl()
+const { labrinth } = injectModrinthClient()
 
 const searchQuery = ref('leave')
 const sortType = ref('relevance')
+const sortOptions = ['relevance', 'downloads', 'follows', 'updated', 'newest']
 
 const PROJECT_COUNT = 100000
-const formatNumber = new Intl.NumberFormat().format
-const formattedProjectCount = computed(() => formatNumber(PROJECT_COUNT))
 
 const auth = await useAuth()
 
-const newProjects = homePageProjects?.slice(0, 40)
-const val = Math.ceil(newProjects?.length / 3)
+const newProjects = homePageProjects?.slice(0, 40) ?? []
+const val = Math.ceil(newProjects.length / 3)
 const rows = ref(
 	newProjects.length > 0
 		? [
@@ -486,11 +498,25 @@ const notifications = ref(homePageNotifs?.hits ?? [])
 const searchProjects = ref(homePageSearch?.hits ?? [])
 
 async function updateSearchProjects() {
-	const res = await useBaseFetch(
-		`search?limit=3&query=${searchQuery.value}&index=${sortType.value}`,
-	)
+	searchProjects.value = await getSearchProjects()
+}
 
-	searchProjects.value = res?.hits ?? []
+async function getSearchProjects() {
+	try {
+		const res = await labrinth.projects_v2.search({
+			limit: 3,
+			query: searchQuery.value,
+			index: sortType.value,
+		})
+
+		return res?.hits ?? []
+	} catch {
+		return []
+	}
+}
+
+if (searchProjects.value.length === 0) {
+	searchProjects.value = await getSearchProjects()
 }
 
 const messages = defineMessages({
@@ -515,6 +541,10 @@ const messages = defineMessages({
 		id: 'landing.error.failedToLoadRandomProjects',
 		defaultMessage: 'Failed to load random projects :(',
 	},
+	noResults: {
+		id: 'messages.noResults',
+		defaultMessage: 'No results found for your query!',
+	},
 	forPlayersLabel: {
 		id: 'landing.section.for-players.label',
 		defaultMessage: 'For Players',
@@ -525,7 +555,7 @@ const messages = defineMessages({
 	},
 	discoverCreationsTagline: {
 		id: 'landing.section.for-players.tagline',
-		defaultMessage: 'Discover over {count} creations',
+		defaultMessage: 'Discover over {count, number} creations',
 	},
 	shareContentTagline: {
 		id: 'landing.section.for-creators.tagline',
@@ -566,18 +596,6 @@ const messages = defineMessages({
 		id: 'landing.feature.launcher.description',
 		defaultMessage:
 			"Modrinth's open-source API lets launchers add deep integration with Modrinth. You can use Modrinth through <link>our own app</link> and some of the most popular launchers like ATLauncher, MultiMC, and Prism Launcher.",
-	},
-	searchPlaceholder: {
-		id: 'landing.search.placeholder',
-		defaultMessage: 'Search...',
-	},
-	searchLabel: {
-		id: 'landing.search.label',
-		defaultMessage: 'Search',
-	},
-	sortByLabel: {
-		id: 'landing.search.sort-by.label',
-		defaultMessage: 'Sort by',
 	},
 	notificationsHeading: {
 		id: 'landing.notifications.heading',
@@ -728,13 +746,6 @@ const creatorFeatureMessages = defineMessages({
 		line-break: loose;
 		color: var(--landing-color-subheading);
 		max-width: 50rem;
-	}
-
-	.button-group {
-		width: fit-content;
-		gap: 1.25rem;
-		margin: 0 auto 5rem;
-		justify-content: center;
 	}
 }
 
@@ -968,7 +979,7 @@ const creatorFeatureMessages = defineMessages({
 						display: flex;
 						justify-content: space-between;
 						margin-bottom: 1rem;
-						gap: 1rem;
+						gap: 0.5rem;
 
 						.iconified-input {
 							width: 100%;
@@ -990,19 +1001,6 @@ const creatorFeatureMessages = defineMessages({
 							display: flex;
 							gap: 0.75rem;
 							align-items: center;
-
-							.label {
-								white-space: nowrap;
-							}
-
-							.selector {
-								min-width: 8rem;
-								white-space: nowrap;
-							}
-
-							@media screen and (max-width: 500px) {
-								display: none;
-							}
 						}
 					}
 

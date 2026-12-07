@@ -14,6 +14,7 @@ mod api;
 pub mod cas;
 mod error;
 mod event;
+pub mod install;
 mod launcher;
 mod logger;
 pub mod manifest;
@@ -21,13 +22,24 @@ pub mod state;
 
 pub use api::*;
 pub use error::*;
+#[cfg(feature = "export-ts")]
+pub use event::export_app_event_bindings;
 pub use event::{
-    EventState, LoadingBar, LoadingBarType, emit::emit_loading,
-    emit::init_loading,
+    AppEvent, EventState, LoadingBar, LoadingBarType, emit::emit_loading,
+    emit::emit_warning, emit::init_loading,
 };
 pub use logger::start_logger;
 pub use state::State;
 pub use state::dirs::DirectoryInfo;
+pub use util::fetch::DownloadReason;
+
+/// Installs `ring` as the process-wide rustls crypto provider.
+///
+/// Must be called before any TLS connection is made: reqwest is built with
+/// `rustls-no-provider` and the friends socket relies on the process default.
+pub fn install_crypto_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
 pub fn launcher_user_agent() -> String {
     const LAUNCHER_BASE_USER_AGENT: &str =
         concat!("fewrinth/theseus/", env!("CARGO_PKG_VERSION"),);

@@ -1,8 +1,11 @@
+use crate::auth::UserWithScopes;
 use crate::database::models::delphi_report_item::DelphiVerdict;
 use crate::models::ids::{
     ImageId, ProjectId, ReportId, ThreadId, ThreadMessageId,
 };
-use crate::models::projects::ProjectStatus;
+use crate::models::pats::Scopes;
+use crate::models::projects::{ApprovalProvenance, LegacyProjectStatus};
+use crate::models::thread_issues::ThreadIssue;
 use crate::models::users::User;
 use ariadne::ids::UserId;
 use chrono::{DateTime, Utc};
@@ -16,6 +19,7 @@ pub struct Thread {
     pub project_id: Option<ProjectId>,
     pub report_id: Option<ReportId>,
     pub messages: Vec<ThreadMessage>,
+    pub issues: Vec<ThreadIssue>,
     pub members: Vec<User>,
 }
 
@@ -28,8 +32,11 @@ pub struct ThreadMessage {
     pub hide_identity: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Serialize, Deserialize, utoipa::ToSchema, strum::AsRefStr,
+)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum MessageBody {
     Text {
         body: String,
@@ -40,13 +47,28 @@ pub enum MessageBody {
         associated_images: Vec<ImageId>,
     },
     StatusChange {
-        new_status: ProjectStatus,
-        old_status: ProjectStatus,
+        new_status: LegacyProjectStatus,
+        old_status: LegacyProjectStatus,
+    },
+    ReviewWithdrawn {
+        new_status: LegacyProjectStatus,
+        old_status: LegacyProjectStatus,
+    },
+    AutoApproval {
+        new_status: LegacyProjectStatus,
+        old_status: LegacyProjectStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<ApprovalProvenance>,
     },
     TechReview {
         verdict: DelphiVerdict,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        safe_issues: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsafe_issues: Option<u64>,
     },
     TechReviewEntered,
+    TechReviewExited,
     TechReviewExitFileDeleted,
     ThreadClosure,
     ThreadReopen,
@@ -62,8 +84,11 @@ impl MessageBody {
             Self::Text { private, .. } | Self::Deleted { private } => *private,
             Self::TechReview { .. }
             | Self::TechReviewEntered
+            | Self::TechReviewExited
             | Self::TechReviewExitFileDeleted => true,
             Self::StatusChange { .. }
+            | Self::ReviewWithdrawn { .. }
+            | Self::AutoApproval { .. }
             | Self::ThreadClosure
             | Self::ThreadReopen => false,
         }
@@ -110,7 +135,7 @@ impl Thread {
     pub fn from(
         data: crate::database::models::DBThread,
         users: Vec<User>,
-        user: &User,
+        user: &UserWithScopes,
     ) -> Self {
         let thread_type = data.type_;
 
@@ -122,8 +147,16 @@ impl Thread {
             messages: data
                 .messages
                 .into_iter()
-                .filter(|x| user.role.is_mod() || !x.body.is_private())
+                .filter(|x| {
+                    user.scopes.contains(Scopes::MODERATION_READ)
+                        || !x.body.is_private()
+                })
                 .map(|x| ThreadMessage::from(x, user))
+                .collect(),
+            issues: data
+                .issues
+                .into_iter()
+                .map(|issue| ThreadIssue::from(issue, user))
                 .collect(),
             members: users,
         }
@@ -133,11 +166,13 @@ impl Thread {
 impl ThreadMessage {
     pub fn from(
         data: crate::database::models::DBThreadMessage,
-        user: &User,
+        user: &UserWithScopes,
     ) -> Self {
         Self {
             id: data.id.into(),
-            author_id: if data.hide_identity && !user.role.is_mod() {
+            author_id: if data.hide_identity
+                && !user.scopes.contains(Scopes::MODERATION_READ)
+            {
                 None
             } else {
                 data.author_id.map(|x| x.into())

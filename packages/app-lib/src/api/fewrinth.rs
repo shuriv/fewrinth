@@ -59,7 +59,7 @@ pub async fn cas_gc(min_age_secs: u64) -> Result<GcReport> {
     let state = State::get().await?;
     let store = CasStore::new(&state.directories.caches_dir());
     let referenced = crate::cas::gc::collect_referenced_hashes(
-        &state.directories.profiles_dir(),
+        &state.directories.instances_dir(),
     )
     .await?;
 
@@ -73,7 +73,7 @@ pub async fn manifest_load(
     profile_path: &str,
 ) -> Result<Option<FewrinthManifest>> {
     let state = State::get().await?;
-    let instance_dir = state.directories.profiles_dir().join(profile_path);
+    let instance_dir = state.directories.instances_dir().join(profile_path);
     Ok(FewrinthManifest::load(&instance_dir).await?)
 }
 
@@ -83,7 +83,7 @@ pub async fn manifest_sync_instance(
     options: SyncOptions,
 ) -> Result<ApplyReport> {
     let state = State::get().await?;
-    let instance_dir = state.directories.profiles_dir().join(profile_path);
+    let instance_dir = state.directories.instances_dir().join(profile_path);
     let store = CasStore::new(&state.directories.caches_dir());
 
     let opts = ApplyOpts {
@@ -114,7 +114,7 @@ pub async fn manifest_export_mrpack(
     output_path: &Path,
 ) -> Result<()> {
     let state = State::get().await?;
-    let instance_dir = state.directories.profiles_dir().join(profile_path);
+    let instance_dir = state.directories.instances_dir().join(profile_path);
     let manifest =
         FewrinthManifest::load(&instance_dir)
             .await?
@@ -159,31 +159,34 @@ pub async fn manifest_export_mrpack(
 pub async fn manifest_import_mrpack(
     input_path: &Path,
 ) -> Result<FewrinthManifest> {
-    use std::io::Read;
+    let input_path = input_path.to_path_buf();
+    let pack = tokio::task::spawn_blocking(move || -> Result<PackFormat> {
+        use std::io::Read;
 
-    let bytes = tokio::fs::read(input_path).await?;
-    let cursor = std::io::Cursor::new(bytes);
+        let file = std::fs::File::open(&input_path)?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|error| {
+            ErrorKind::InputError(format!(
+                "{} is not a valid .mrpack archive: {error}",
+                input_path.display()
+            ))
+        })?;
 
-    let mut archive = zip::ZipArchive::new(cursor).map_err(|error| {
-        ErrorKind::InputError(format!(
-            "{} is not a valid .mrpack archive: {error}",
-            input_path.display()
-        ))
-    })?;
+        let mut entry = archive.by_name(MRPACK_INDEX_FILE).map_err(|_| {
+            ErrorKind::InputError(format!(
+                "The .mrpack is missing {MRPACK_INDEX_FILE}"
+            ))
+        })?;
 
-    let mut entry = archive.by_name(MRPACK_INDEX_FILE).map_err(|_| {
-        ErrorKind::InputError(format!(
-            "The .mrpack is missing {MRPACK_INDEX_FILE}"
-        ))
-    })?;
+        let mut text = String::new();
+        entry.read_to_string(&mut text).map_err(|error| {
+            ErrorKind::InputError(format!(
+                "Failed to read the .mrpack index: {error}"
+            ))
+        })?;
 
-    let mut text = String::new();
-    entry.read_to_string(&mut text).map_err(|error| {
-        ErrorKind::InputError(format!(
-            "Failed to read the .mrpack index: {error}"
-        ))
-    })?;
+        Ok(serde_json::from_str(&text)?)
+    })
+    .await??;
 
-    let pack: PackFormat = serde_json::from_str(&text)?;
     Ok(crate::manifest::from_pack_format(&pack)?)
 }

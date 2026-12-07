@@ -64,6 +64,7 @@ async fn search_projects() {
             { "op": "add", "path": "/categories", "value": DUMMY_CATEGORIES[4..6] },
             { "op": "add", "path": "/server_side", "value": "required" },
             { "op": "add", "path": "/license_id", "value": "LGPL-3.0-or-later" },
+            { "op": "add", "path": "/source_url", "value": "https://github.com/modrinth/labrinth" },
         ]))
         .unwrap();
         project_creation_futures.push(create_async_future(
@@ -141,6 +142,7 @@ async fn search_projects() {
             { "op": "add", "path": "/client_side", "value": "optional" },
             { "op": "add", "path": "/initial_versions/0/game_versions", "value": ["1.20.5"] },
             { "op": "add", "path": "/license_id", "value": "LGPL-3.0-or-later" },
+            { "op": "add", "path": "/source_url", "value": "https://github.com/modrinth/labrinth" },
         ]))
         .unwrap();
         project_creation_futures.push(create_async_future(
@@ -157,6 +159,7 @@ async fn search_projects() {
             { "op": "add", "path": "/client_side", "value": "optional" },
             { "op": "add", "path": "/server_side", "value": "required" },
             { "op": "add", "path": "/license_id", "value": "LGPL-3.0-or-later" },
+            { "op": "add", "path": "/source_url", "value": "https://github.com/modrinth/labrinth" },
         ]))
         .unwrap();
         project_creation_futures.push(create_async_future(
@@ -176,6 +179,7 @@ async fn search_projects() {
             { "op": "add", "path": "/client_side", "value": "optional" },
             { "op": "add", "path": "/server_side", "value": "required" },
             { "op": "add", "path": "/license_id", "value": "LGPL-3.0-or-later" },
+            { "op": "add", "path": "/source_url", "value": "https://github.com/modrinth/labrinth" },
             { "op": "add", "path": "/initial_versions/0/loaders", "value": ["forge"] },
             { "op": "add", "path": "/initial_versions/0/game_versions", "value": ["1.20.2"] },
         ]))
@@ -316,7 +320,7 @@ async fn search_projects() {
                 async move {
                     let projects = api
                         .search_deserialized(
-                            Some(&format!("\"&{test_name}\"")),
+                            Some(&format!("&{test_name}")),
                             Some(facets.clone()),
                             USER_USER_PAT,
                         )
@@ -337,7 +341,7 @@ async fn search_projects() {
         // A couple additional tests for the search type returned, making sure it is properly translated back
         let client_side_required = api
             .search_deserialized(
-                Some(&format!("\"&{test_name}\"")),
+                Some(&format!("&{test_name}")),
                 Some(json!([["client_side:required"]])),
                 USER_USER_PAT,
             )
@@ -348,7 +352,7 @@ async fn search_projects() {
 
         let server_side_required = api
             .search_deserialized(
-                Some(&format!("\"&{test_name}\"")),
+                Some(&format!("&{test_name}")),
                 Some(json!([["server_side:required"]])),
                 USER_USER_PAT,
             )
@@ -359,7 +363,7 @@ async fn search_projects() {
 
         let client_side_unsupported = api
             .search_deserialized(
-                Some(&format!("\"&{test_name}\"")),
+                Some(&format!("&{test_name}")),
                 Some(json!([["client_side:unsupported"]])),
                 USER_USER_PAT,
             )
@@ -370,7 +374,7 @@ async fn search_projects() {
 
         let client_side_optional_server_side_optional = api
             .search_deserialized(
-                Some(&format!("\"&{test_name}\"")),
+                Some(&format!("&{test_name}")),
                 Some(json!([["client_side:optional"], ["server_side:optional"]])),
                 USER_USER_PAT,
             )
@@ -378,13 +382,14 @@ async fn search_projects() {
         for hit in client_side_optional_server_side_optional.hits {
             assert_eq!(hit.client_side, "optional".to_string());
             assert_eq!(hit.server_side, "optional".to_string());
+            assert_eq!(hit.environment, vec!["client_or_server".to_string()]);
         }
 
         // Ensure game_versions return correctly, but also correctly aggregated
         // over all versions of a project
         let game_versions = api
             .search_deserialized(
-                Some(&format!("\"&{test_name}\"")),
+                Some(&format!("&{test_name}")),
                 Some(json!([["categories:forge"], ["versions:1.20.2"]])),
                 USER_USER_PAT,
             )

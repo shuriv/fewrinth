@@ -7,11 +7,14 @@ use crate::models::ids::{
     NotificationId, ProjectId, ReportId, TeamId, ThreadId, ThreadMessageId,
     VersionId,
 };
-use crate::models::projects::ProjectStatus;
+use crate::models::projects::LegacyProjectStatus;
 use crate::routes::ApiError;
+use anyhow::anyhow;
 use ariadne::ids::UserId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_binhum::serde_binhum;
+use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub struct Notification {
@@ -34,6 +37,9 @@ pub enum NotificationType {
     ProjectUpdate,
     TeamInvite,
     OrganizationInvite,
+    ServerInvite,
+    SharedInstanceInvite,
+    SharedInstanceQuarantined,
     StatusChange,
     ModeratorMessage,
     LegacyMarkdown,
@@ -57,6 +63,7 @@ pub enum NotificationType {
     ProjectStatusNeutral,
     ProjectTransferred,
     PayoutAvailable,
+    DiscordRoleCreatorClub,
     Custom,
     Unknown,
 }
@@ -67,6 +74,11 @@ impl NotificationType {
             NotificationType::ProjectUpdate => "project_update",
             NotificationType::TeamInvite => "team_invite",
             NotificationType::OrganizationInvite => "organization_invite",
+            NotificationType::ServerInvite => "server_invite",
+            NotificationType::SharedInstanceInvite => "shared_instance_invite",
+            NotificationType::SharedInstanceQuarantined => {
+                "shared_instance_quarantined"
+            }
             NotificationType::StatusChange => "status_change",
             NotificationType::ModeratorMessage => "moderator_message",
             NotificationType::LegacyMarkdown => "legacy_markdown",
@@ -95,6 +107,9 @@ impl NotificationType {
             NotificationType::Custom => "custom",
             NotificationType::ProjectStatusNeutral => "project_status_neutral",
             NotificationType::ProjectTransferred => "project_transferred",
+            NotificationType::DiscordRoleCreatorClub => {
+                "discord_role_creator_club"
+            }
             NotificationType::Unknown => "unknown",
         }
     }
@@ -104,6 +119,11 @@ impl NotificationType {
             "project_update" => NotificationType::ProjectUpdate,
             "team_invite" => NotificationType::TeamInvite,
             "organization_invite" => NotificationType::OrganizationInvite,
+            "server_invite" => NotificationType::ServerInvite,
+            "shared_instance_invite" => NotificationType::SharedInstanceInvite,
+            "shared_instance_quarantined" => {
+                NotificationType::SharedInstanceQuarantined
+            }
             "status_change" => NotificationType::StatusChange,
             "moderator_message" => NotificationType::ModeratorMessage,
             "legacy_markdown" => NotificationType::LegacyMarkdown,
@@ -130,6 +150,9 @@ impl NotificationType {
             }
             "project_status_neutral" => NotificationType::ProjectStatusNeutral,
             "project_transferred" => NotificationType::ProjectTransferred,
+            "discord_role_creator_club" => {
+                NotificationType::DiscordRoleCreatorClub
+            }
             "custom" => NotificationType::Custom,
             "unknown" => NotificationType::Unknown,
             _ => NotificationType::Unknown,
@@ -137,7 +160,8 @@ impl NotificationType {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Clone)]
+#[serde_binhum]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NotificationBody {
     ProjectUpdate {
@@ -156,10 +180,28 @@ pub enum NotificationBody {
         team_id: TeamId,
         role: String,
     },
+    ServerInvite {
+        server_id: Uuid,
+        server_name: String,
+        invited_by: UserId,
+        role: String,
+    },
+    SharedInstanceInvite {
+        shared_instance_id: String,
+        shared_instance_name: String,
+        shared_instance_icon: Option<String>,
+        invited_by: UserId,
+    },
+    SharedInstanceQuarantined {
+        shared_instance_id: String,
+        shared_instance_name: String,
+        shared_instance_icon: Option<String>,
+        reason: Option<String>,
+    },
     StatusChange {
         project_id: ProjectId,
-        old_status: ProjectStatus,
-        new_status: ProjectStatus,
+        old_status: LegacyProjectStatus,
+        new_status: LegacyProjectStatus,
     },
     /// This is for website notifications only. Email notifications have `ModerationMessageReceived`.
     ModeratorMessage {
@@ -188,8 +230,8 @@ pub enum NotificationBody {
     },
     ProjectStatusNeutral {
         project_id: ProjectId,
-        old_status: ProjectStatus,
-        new_status: ProjectStatus,
+        old_status: LegacyProjectStatus,
+        new_status: LegacyProjectStatus,
     },
     ProjectTransferred {
         project_id: ProjectId,
@@ -249,6 +291,7 @@ pub enum NotificationBody {
         date_available: DateTime<Utc>,
         amount: u64,
     },
+    DiscordRoleCreatorClub,
     Custom {
         key: String,
         title: String,
@@ -266,6 +309,15 @@ impl NotificationBody {
             NotificationBody::TeamInvite { .. } => NotificationType::TeamInvite,
             NotificationBody::OrganizationInvite { .. } => {
                 NotificationType::OrganizationInvite
+            }
+            NotificationBody::ServerInvite { .. } => {
+                NotificationType::ServerInvite
+            }
+            NotificationBody::SharedInstanceInvite { .. } => {
+                NotificationType::SharedInstanceInvite
+            }
+            NotificationBody::SharedInstanceQuarantined { .. } => {
+                NotificationType::SharedInstanceQuarantined
             }
             NotificationBody::StatusChange { .. } => {
                 NotificationType::StatusChange
@@ -333,6 +385,9 @@ impl NotificationBody {
             }
             NotificationBody::PayoutAvailable { .. } => {
                 NotificationType::PayoutAvailable
+            }
+            NotificationBody::DiscordRoleCreatorClub => {
+                NotificationType::DiscordRoleCreatorClub
             }
             NotificationBody::Custom { .. } => NotificationType::Custom,
             NotificationBody::Unknown => NotificationType::Unknown,
@@ -417,6 +472,71 @@ impl From<DBNotification> for Notification {
                             ),
                         },
                     ],
+                ),
+                NotificationBody::ServerInvite {
+                    server_id: _,
+                    server_name,
+                    role,
+                    ..
+                } => (
+                    "You have been invited to join a server!".to_string(),
+                    format!(
+                        "An invite has been sent for you to be {role} of {server_name}"
+                    ),
+                    "#".to_string(),
+                    vec![
+                        NotificationAction {
+                            name: "Accept".to_string(),
+                            action_route: (
+                                "POST".to_string(),
+                                String::new(),
+                            ),
+                        },
+                        NotificationAction {
+                            name: "Deny".to_string(),
+                            action_route: (
+                                "POST".to_string(),
+                                String::new(),
+                            ),
+                        },
+                    ],
+                ),
+                NotificationBody::SharedInstanceInvite {
+                    shared_instance_name,
+                    ..
+                } => (
+                    "You have been invited to a shared instance!".to_string(),
+                    format!(
+                        "An invite has been sent for you to join {shared_instance_name}"
+                    ),
+                    "#".to_string(),
+                    vec![
+                        NotificationAction {
+                            name: "Accept".to_string(),
+                            action_route: (
+                                "POST".to_string(),
+                                String::new(),
+                            ),
+                        },
+                        NotificationAction {
+                            name: "Deny".to_string(),
+                            action_route: (
+                                "POST".to_string(),
+                                String::new(),
+                            ),
+                        },
+                    ],
+                ),
+                NotificationBody::SharedInstanceQuarantined {
+                    shared_instance_name,
+                    ..
+                } => (
+                    "Your shared instance has been locked".to_string(),
+                    format!(
+                        "Your shared instance \"{shared_instance_name}\" has been locked by the Modrinth moderation team."
+                    ),
+                    "#".to_string(),
+                    vec![],
                 ),
                 NotificationBody::StatusChange {
                     old_status,
@@ -579,6 +699,12 @@ impl From<DBNotification> for Notification {
                     "#".to_string(),
                     vec![],
                 ),
+                NotificationBody::DiscordRoleCreatorClub => (
+                    "Join the Creator Club".to_string(),
+                    "Link your Discord account to claim your creator community role.".to_string(),
+                    "/discord/link".to_string(),
+                    vec![],
+                ),
 				NotificationBody::ModerationMessageReceived { .. } => (
                     "New message in moderation thread".to_string(),
                     "You have a new message in a moderation thread.".to_string(),
@@ -612,7 +738,7 @@ impl From<DBNotification> for Notification {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, utoipa::ToSchema)]
 pub struct NotificationAction {
     pub name: String,
     /// The route to call when this notification action is called. Formatted HTTP Method, route
@@ -669,8 +795,8 @@ impl NotificationDeliveryStatus {
             NotificationDeliveryStatus::Delivered => Ok(()),
             NotificationDeliveryStatus::SkippedPreferences |
             NotificationDeliveryStatus::SkippedDefault |
-            NotificationDeliveryStatus::Pending => Err(ApiError::InvalidInput("An error occurred while sending an email to your email address. Please try again later.".to_owned())),
-            NotificationDeliveryStatus::PermanentlyFailed => Err(ApiError::InvalidInput("This email address doesn't exist! Please try another one.".to_owned())),
+            NotificationDeliveryStatus::Pending => Err(ApiError::Request(anyhow!("An error occurred while sending an email to your email address. Please try again later.".to_owned()))),
+            NotificationDeliveryStatus::PermanentlyFailed => Err(ApiError::Request(anyhow!("This email address doesn't exist! Please try another one.".to_owned()))),
         }
     }
 

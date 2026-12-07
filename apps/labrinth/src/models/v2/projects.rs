@@ -1,24 +1,85 @@
 use std::convert::TryFrom;
 
-use std::collections::HashMap;
-
 use super::super::ids::OrganizationId;
-use crate::database::models::{DatabaseError, version_item};
-use crate::database::redis::RedisPool;
+use crate::database::models::version_item;
+use crate::models::exp::minecraft::Environment;
 use crate::models::ids::{ProjectId, TeamId, ThreadId, VersionId};
+use crate::models::link_platform::LinkPlatform;
 use crate::models::projects::{
     Dependency, License, Link, Loader, ModeratorMessage, MonetizationStatus,
-    Project, ProjectStatus, Version, VersionFile, VersionStatus, VersionType,
+    Project, ProjectVisibility, ReviewOutcome, Version, VersionFile,
+    VersionStatus, VersionType,
 };
 use crate::routes::v2_reroute::{self, capitalize_first};
+use anyhow::{Context, Result, anyhow};
 use ariadne::ids::UserId;
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use validator::Validate;
+use xredis::RedisPool;
+
+/// The combined project state exposed for legacy API clients.
+#[derive(
+    Serialize, Deserialize, Copy, Clone, Debug, Eq, PartialEq, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectStatus {
+    Approved,
+    Rejected,
+    Draft,
+    Unlisted,
+    Processing,
+    Withheld,
+    Private,
+    Unknown,
+}
+
+impl ProjectStatus {
+    pub fn visibility(self) -> Option<ProjectVisibility> {
+        match self {
+            Self::Approved => Some(ProjectVisibility::Public),
+            Self::Unlisted => Some(ProjectVisibility::Unlisted),
+            Self::Private => Some(ProjectVisibility::Private),
+            _ => None,
+        }
+    }
+
+    pub fn from_state(
+        visibility: ProjectVisibility,
+        in_review: bool,
+        outcome: ReviewOutcome,
+    ) -> Self {
+        if in_review {
+            return Self::Processing;
+        }
+        match outcome {
+            ReviewOutcome::NeverReviewed => Self::Draft,
+            ReviewOutcome::Rejected => Self::Rejected,
+            ReviewOutcome::Withheld => Self::Withheld,
+            ReviewOutcome::Approved => Self::from_visibility(visibility),
+        }
+    }
+
+    pub fn from_project(project: &Project) -> Self {
+        Self::from_state(
+            project.effective_visibility(),
+            project.in_review,
+            project.review_outcome,
+        )
+    }
+
+    pub fn from_visibility(visibility: ProjectVisibility) -> Self {
+        match visibility {
+            ProjectVisibility::Public => Self::Approved,
+            ProjectVisibility::Unlisted => Self::Unlisted,
+            ProjectVisibility::Private => Self::Private,
+        }
+    }
+}
 
 /// A project returned from the API
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, utoipa::ToSchema)]
 pub struct LegacyProject {
     /// Relevant V2 fields- these were removed or modified in V3,
     /// and are now part of the dynamic fields system
@@ -28,6 +89,8 @@ pub struct LegacyProject {
     pub server_side: LegacySideType,
     /// A list of game versions this project supports
     pub game_versions: Vec<String>,
+    /// The environments this project supports
+    pub environment: Vec<String>,
 
     // All other fields are the same as V3
     // If they change, or their constituent types change, we may need to
@@ -56,6 +119,7 @@ pub struct LegacyProject {
     pub loaders: Vec<String>,
     pub versions: Vec<VersionId>,
     pub icon_url: Option<String>,
+    pub raw_icon_url: Option<String>,
     pub issues_url: Option<String>,
     pub source_url: Option<String>,
     pub wiki_url: Option<String>,
@@ -105,6 +169,9 @@ impl LegacyProject {
         data: Project,
         versions_item: Option<version_item::VersionQueryResult>,
     ) -> Self {
+        let status = ProjectStatus::from_project(&data);
+        let requested_status =
+            Some(ProjectStatus::from_visibility(data.visibility));
         let mut client_side = LegacySideType::Unknown;
         let mut server_side = LegacySideType::Unknown;
 
@@ -125,21 +192,25 @@ impl LegacyProject {
             .filter_map(|v| v.as_str())
             .map(|v| v.to_string())
             .collect();
+        let environment = data
+            .fields
+            .get("environment")
+            .unwrap_or(&Vec::new())
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(|v| v.to_string())
+            .collect();
 
         if let Some(versions_item) = versions_item {
-            // Extract side types from remaining fields
-            let fields = versions_item
-                .version_fields
-                .iter()
-                .map(|f| {
-                    (f.field_name.clone(), f.value.clone().serialize_internal())
-                })
-                .collect::<HashMap<_, _>>();
-            (client_side, server_side) =
-                v2_reroute::convert_v3_side_types_to_v2_side_types(
-                    &fields,
-                    Some(&*og_project_type),
-                );
+            if let Some(component) =
+                versions_item.inner.components.minecraft_mod.as_ref()
+            {
+                (client_side, server_side) =
+                    v2_reroute::convert_minecraft_environment_to_v2_side_types(
+                        component.environment.unwrap_or(Environment::Unknown),
+                        Some(&og_project_type),
+                    );
+            }
 
             // - if loader is mrpack, this is a modpack
             // the loaders are whatever the corresponding loader fields are
@@ -194,8 +265,8 @@ impl LegacyProject {
             updated: data.updated,
             approved: data.approved,
             queued: data.queued,
-            status: data.status,
-            requested_status: data.requested_status,
+            status,
+            requested_status,
             moderator_message: data.moderator_message,
             license: data.license,
             downloads: data.downloads,
@@ -205,6 +276,7 @@ impl LegacyProject {
             loaders,
             versions: data.versions,
             icon_url: data.icon_url,
+            raw_icon_url: data.raw_icon_url,
             issues_url,
             source_url,
             wiki_url,
@@ -221,25 +293,25 @@ impl LegacyProject {
             client_side,
             server_side,
             game_versions,
+            environment,
         }
     }
 
     // Because from needs a version_item, this is a helper function to get many from one db query.
-    pub async fn from_many<'a, E>(
+    pub async fn from_many(
         data: Vec<Project>,
-        exec: E,
+        pool: &crate::database::PgPool,
         redis: &RedisPool,
-    ) -> Result<Vec<Self>, DatabaseError>
-    where
-        E: sqlx::Acquire<'a, Database = sqlx::Postgres>,
-    {
+    ) -> Result<Vec<Self>> {
         let version_ids: Vec<_> = data
             .iter()
             .filter_map(|p| p.versions.first().map(|i| (*i).into()))
             .collect();
+
         let example_versions =
-            version_item::DBVersion::get_many(&version_ids, exec, redis)
-                .await?;
+            version_item::DBVersion::get_many(&version_ids, pool, redis)
+                .await
+                .context("fetching example versions for legacy projects")?;
         let mut legacy_projects = Vec::new();
         for project in data {
             let version_item = example_versions
@@ -253,7 +325,9 @@ impl LegacyProject {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq, Copy)]
+#[derive(
+    Serialize, Deserialize, Clone, Debug, Eq, PartialEq, Copy, utoipa::ToSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum LegacySideType {
     Required,
@@ -290,7 +364,7 @@ impl LegacySideType {
 }
 
 /// A specific version of a project
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, utoipa::ToSchema)]
 pub struct LegacyVersion {
     /// Relevant V2 fields- these were removed or modified in V3,
     /// and are now part of the dynamic fields system
@@ -299,6 +373,9 @@ pub struct LegacyVersion {
 
     /// A list of loaders this project supports (has a newtype struct)
     pub loaders: Vec<Loader>,
+
+    /// The environment this version supports
+    pub environment: String,
 
     pub id: VersionId,
     pub project_id: ProjectId,
@@ -320,29 +397,39 @@ pub struct LegacyVersion {
 
 impl From<Version> for LegacyVersion {
     fn from(data: Version) -> Self {
-        let mut game_versions = Vec::new();
-        if let Some(value) =
-            data.fields.get("game_versions").and_then(|v| v.as_array())
-        {
-            for gv in value {
-                if let Some(game_version) = gv.as_str() {
-                    game_versions.push(game_version.to_string());
-                }
-            }
-        }
+        let minecraft = data.components.minecraft_mod.as_ref();
+        let game_versions = minecraft
+            .map(|component| {
+                component
+                    .game_versions
+                    .iter()
+                    .map(|name| {
+                        crate::models::minecraft::legacy_game_version_name(
+                            &name.0,
+                        )
+                        .to_owned()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let environment = minecraft
+            .and_then(|component| component.environment)
+            .unwrap_or(Environment::Unknown)
+            .as_str()
+            .to_owned();
 
         // - if loader is mrpack, this is a modpack
         // the v2 loaders are whatever the corresponding loader fields are
         let mut loaders =
             data.loaders.into_iter().map(|l| l.0).collect::<Vec<_>>();
         if loaders.contains(&"mrpack".to_string())
-            && let Some((_, mrpack_loaders)) = data
-                .fields
-                .into_iter()
-                .find(|(key, _)| key == "mrpack_loaders")
-            && let Ok(mrpack_loaders) = serde_json::from_value(mrpack_loaders)
+            && let Some(component) = minecraft
         {
-            loaders = mrpack_loaders;
+            loaders = component
+                .mrpack_loaders
+                .iter()
+                .map(|loader| loader.as_str().to_string())
+                .collect();
         }
         let loaders = loaders.into_iter().map(Loader).collect::<Vec<_>>();
 
@@ -364,11 +451,12 @@ impl From<Version> for LegacyVersion {
             dependencies: data.dependencies,
             game_versions,
             loaders,
+            environment,
         }
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, utoipa::ToSchema)]
 pub struct LegacyGalleryItem {
     pub url: String,
     pub raw_url: String,
@@ -393,7 +481,9 @@ impl LegacyGalleryItem {
     }
 }
 
-#[derive(Serialize, Deserialize, Validate, Clone, Eq, PartialEq)]
+#[derive(
+    Serialize, Deserialize, Validate, Clone, Eq, PartialEq, utoipa::ToSchema,
+)]
 pub struct DonationLink {
     pub id: String,
     pub platform: String,
@@ -415,5 +505,63 @@ impl TryFrom<Link> for DonationLink {
             url: link.url,
             id: link.platform,
         })
+    }
+}
+
+pub fn validate_donation_platforms(
+    links: &[DonationLink],
+) -> Result<(), crate::routes::ApiError> {
+    let mut platforms = std::collections::HashSet::new();
+    for link in links {
+        if !link
+            .id
+            .parse::<LinkPlatform>()
+            .is_ok_and(LinkPlatform::is_donation)
+        {
+            return Err(crate::routes::ApiError::Request(anyhow!(
+                "each donation link must specify a donation platform"
+            )));
+        }
+        if !platforms.insert(&link.id) {
+            return Err(crate::routes::ApiError::Request(anyhow!(
+                "donation platforms must not be repeated"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod project_status_tests {
+    use super::{ProjectStatus, ProjectVisibility};
+
+    #[test]
+    fn visibility_statuses_round_trip() {
+        for visibility in [
+            ProjectVisibility::Public,
+            ProjectVisibility::Unlisted,
+            ProjectVisibility::Private,
+        ] {
+            let status = ProjectStatus::from_visibility(visibility);
+            assert_eq!(status.visibility(), Some(visibility));
+            let json = serde_json::to_string(&status).unwrap();
+            assert_eq!(
+                serde_json::from_str::<ProjectStatus>(&json).unwrap(),
+                status
+            );
+        }
+    }
+
+    #[test]
+    fn moderation_statuses_do_not_request_visibility() {
+        for status in [
+            ProjectStatus::Draft,
+            ProjectStatus::Processing,
+            ProjectStatus::Rejected,
+            ProjectStatus::Withheld,
+            ProjectStatus::Unknown,
+        ] {
+            assert_eq!(status.visibility(), None);
+        }
     }
 }

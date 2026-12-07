@@ -1,7 +1,7 @@
 /**
  * HTTP method types
  */
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'QUERY'
 
 /**
  * Options for making a request
@@ -11,6 +11,7 @@ export type RequestOptions = {
 	 * API to use for this request
 	 * - 'labrinth': Main Modrinth API (resolves to labrinthBaseUrl)
 	 * - 'archon': Modrinth Hosting API (resolves to archonBaseUrl)
+	 * - 'sharedinstances': Shared Instances API (resolves to sharedInstancesBaseUrl)
 	 * - string: Custom base URL (e.g., 'https://custom-api.com')
 	 */
 	api: 'labrinth' | 'archon' | string
@@ -27,6 +28,9 @@ export type RequestOptions = {
 	 * @default 'GET'
 	 */
 	method?: HttpMethod
+
+	/** Explicit response decoding for binary downloads. */
+	responseType?: 'blob'
 
 	/**
 	 * Request headers

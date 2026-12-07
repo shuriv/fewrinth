@@ -1,23 +1,64 @@
-use super::DatabaseError;
 use super::ids::*;
-use super::loader_fields::VersionField;
-use crate::database::models::loader_fields::{
-    QueryLoaderField, QueryLoaderFieldEnumValue, QueryVersionField,
-};
-use crate::database::redis::RedisPool;
+use crate::database::PgTransaction;
+
+use crate::file_hosting::FileHost;
+use crate::models::exp;
+use xredis::RedisPool;
+
 use crate::models::projects::{FileType, VersionStatus};
-use crate::routes::internal::delphi::DelphiRunParameters;
+use crate::queue::file_scan::scan_file;
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use dashmap::{DashMap, DashSet};
 use futures::TryStreamExt;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
+use serde_binhum::serde_binhum;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::iter;
+use tracing::error;
 
-pub const VERSIONS_NAMESPACE: &str = "versions";
-const VERSION_FILES_NAMESPACE: &str = "versions_files";
+pub const VERSIONS_NAMESPACE: &str = "versions:v8";
+const VERSION_FILES_NAMESPACE: &str = "versions_files:v4";
+
+pub async fn cleanup_unused_attribution_files_and_groups(
+    transaction: &mut PgTransaction<'_>,
+) -> Result<()> {
+    sqlx::query!(
+        "
+        DELETE FROM project_attribution_files paf
+        USING project_attribution_groups pag
+        WHERE pag.id = paf.group_id
+            AND NOT EXISTS (
+            SELECT 1
+            FROM override_file_sources ofs
+            INNER JOIN files f ON f.id = ofs.file_id
+            INNER JOIN versions v ON v.id = f.version_id
+            WHERE ofs.sha1 = paf.sha1
+                AND v.mod_id = pag.project_id
+        )
+        ",
+    )
+    .execute(&mut *transaction)
+    .await
+    .context("deleting unused attribution files")?;
+
+    sqlx::query!(
+        "
+        DELETE FROM project_attribution_groups g
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM project_attribution_files paf
+            WHERE paf.group_id = g.id
+        )
+        ",
+    )
+    .execute(&mut *transaction)
+    .await
+    .context("deleting unused attribution groups")?;
+
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct VersionBuilder {
@@ -30,12 +71,12 @@ pub struct VersionBuilder {
     pub files: Vec<VersionFileBuilder>,
     pub dependencies: Vec<DependencyBuilder>,
     pub loaders: Vec<LoaderId>,
-    pub version_fields: Vec<VersionField>,
     pub version_type: String,
     pub featured: bool,
     pub status: VersionStatus,
     pub requested_status: Option<VersionStatus>,
     pub ordering: Option<i32>,
+    pub components: exp::VersionSerial,
 }
 
 #[derive(Clone)]
@@ -50,14 +91,15 @@ impl DependencyBuilder {
     pub async fn insert_many(
         builders: Vec<Self>,
         version_id: DBVersionId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         let mut project_ids = Vec::new();
         for dependency in &builders {
             project_ids.push(
                 dependency
                     .try_get_project_id(transaction)
-                    .await?
+                    .await
+                    .context("resolving dependency project")?
                     .map(|id| id.0),
             );
         }
@@ -89,16 +131,17 @@ impl DependencyBuilder {
             &project_ids[..] as &[Option<i64>],
             &filenames[..] as &[Option<String>],
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting dependencies")?;
 
         Ok(())
     }
 
     async fn try_get_project_id(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<DBProjectId>, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Option<DBProjectId>> {
         Ok(if let Some(project_id) = self.project_id {
             Some(project_id)
         } else if let Some(version_id) = self.version_id {
@@ -108,8 +151,9 @@ impl DependencyBuilder {
                 ",
                 version_id as DBVersionId,
             )
-            .fetch_optional(&mut **transaction)
-            .await?
+            .fetch_optional(&mut *transaction)
+            .await
+            .context("fetching dependency project")?
             .map(|x| DBProjectId(x.mod_id))
         } else {
             None
@@ -131,9 +175,15 @@ impl VersionFileBuilder {
     pub async fn insert(
         self,
         version_id: DBVersionId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBFileId, DatabaseError> {
-        let file_id = generate_file_id(&mut *transaction).await?;
+        project_id: DBProjectId,
+        transaction: &mut PgTransaction<'_>,
+        redis: &RedisPool,
+        file_host: &dyn FileHost,
+        delphi_scan_files: &mut Vec<DBFileId>,
+    ) -> Result<DBFileId> {
+        let file_id = generate_file_id(&mut *transaction)
+            .await
+            .context("generating file id")?;
 
         sqlx::query!(
             "
@@ -148,8 +198,9 @@ impl VersionFileBuilder {
             self.size as i32,
             self.file_type.map(|x| x.as_str()),
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting version file")?;
 
         for hash in self.hashes {
             sqlx::query!(
@@ -161,20 +212,43 @@ impl VersionFileBuilder {
                 hash.algorithm,
                 hash.hash,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("inserting file hash")?;
         }
 
-        if let Err(err) = crate::routes::internal::delphi::run(
-            &mut **transaction,
-            DelphiRunParameters {
-                file_id: file_id.into(),
-            },
+        let attribution_scan = sqlx::query!(
+            "
+            INSERT INTO file_scans (file_id)
+            SELECT $1
+            WHERE EXISTS (
+                SELECT 1
+                FROM attribution_enforced_versions
+                WHERE id = $2
+            )
+            ",
+            file_id as DBFileId,
+            version_id as DBVersionId,
         )
+        .execute(&mut *transaction)
         .await
+        .context("creating attribution file scan")?;
+
+        if attribution_scan.rows_affected() > 0
+            && let Err(err) = scan_file(
+                &mut *transaction,
+                redis,
+                file_host,
+                project_id,
+                file_id,
+                &self.url,
+            )
+            .await
         {
-            tracing::error!("Error submitting new file to Delphi: {err}");
+            error!("Error scanning new file {file_id:?}: {err:?}");
         }
+
+        delphi_scan_files.push(file_id);
 
         Ok(file_id)
     }
@@ -189,8 +263,11 @@ pub struct HashBuilder {
 impl VersionBuilder {
     pub async fn insert(
         self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBVersionId, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+        redis: &RedisPool,
+        file_host: &dyn FileHost,
+        delphi_scan_files: &mut Vec<DBFileId>,
+    ) -> Result<DBVersionId> {
         let version = DBVersion {
             id: self.version_id,
             project_id: self.project_id,
@@ -205,9 +282,13 @@ impl VersionBuilder {
             status: self.status,
             requested_status: self.requested_status,
             ordering: self.ordering,
+            components: self.components,
         };
 
-        version.insert(transaction).await?;
+        version
+            .insert(transaction)
+            .await
+            .context("inserting version")?;
 
         sqlx::query!(
             "
@@ -217,8 +298,9 @@ impl VersionBuilder {
             ",
             self.project_id as DBProjectId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("updating project timestamp")?;
 
         let VersionBuilder {
             dependencies,
@@ -229,7 +311,16 @@ impl VersionBuilder {
         } = self;
 
         for file in files {
-            file.insert(version_id, transaction).await?;
+            file.insert(
+                version_id,
+                self.project_id,
+                transaction,
+                redis,
+                file_host,
+                delphi_scan_files,
+            )
+            .await
+            .context("inserting version file")?;
         }
 
         DependencyBuilder::insert_many(
@@ -237,7 +328,8 @@ impl VersionBuilder {
             self.version_id,
             transaction,
         )
-        .await?;
+        .await
+        .context("inserting version dependencies")?;
 
         let loader_versions = loaders
             .iter()
@@ -246,9 +338,9 @@ impl VersionBuilder {
                 version_id,
             })
             .collect_vec();
-        DBLoaderVersion::insert_many(loader_versions, transaction).await?;
-
-        VersionField::insert_many(self.version_fields, transaction).await?;
+        DBLoaderVersion::insert_many(loader_versions, transaction)
+            .await
+            .context("inserting version loaders")?;
 
         Ok(self.version_id)
     }
@@ -263,8 +355,8 @@ pub struct DBLoaderVersion {
 impl DBLoaderVersion {
     pub async fn insert_many(
         items: Vec<Self>,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         let (loader_ids, version_ids): (Vec<_>, Vec<_>) = items
             .iter()
             .map(|l| (l.loader_id.0, l.version_id.0))
@@ -277,14 +369,15 @@ impl DBLoaderVersion {
             &loader_ids[..],
             &version_ids[..],
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting version loaders")?;
 
         Ok(())
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct DBVersion {
     pub id: DBVersionId,
     pub project_id: DBProjectId,
@@ -299,24 +392,35 @@ pub struct DBVersion {
     pub status: VersionStatus,
     pub requested_status: Option<VersionStatus>,
     pub ordering: Option<i32>,
+    pub components: exp::VersionSerial,
 }
+
+impl PartialEq for DBVersion {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for DBVersion {}
 
 impl DBVersion {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             INSERT INTO versions (
                 id, mod_id, author_id, name, version_number,
                 changelog, date_published, downloads,
-                version_type, featured, status, ordering
+                version_type, featured, status, ordering,
+                components
             )
             VALUES (
                 $1, $2, $3, $4, $5,
                 $6, $7, $8,
-                $9, $10, $11, $12
+                $9, $10, $11, $12,
+                $13
             )
             ",
             self.id as DBVersionId,
@@ -330,10 +434,13 @@ impl DBVersion {
             &self.version_type,
             self.featured,
             self.status.as_str(),
-            self.ordering
+            self.ordering,
+            serde_json::to_value(&self.components)
+                .expect("serialization shouldn't fail"),
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting version")?;
 
         Ok(())
     }
@@ -341,15 +448,19 @@ impl DBVersion {
     pub async fn remove_full(
         id: DBVersionId,
         redis: &RedisPool,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<()>, DatabaseError> {
-        let result = Self::get(id, &mut **transaction, redis).await?;
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Option<()>> {
+        let result = Self::get(id, &mut *transaction, redis)
+            .await
+            .context("fetching version")?;
 
         let Some(result) = result else {
             return Ok(None);
         };
 
-        DBVersion::clear_cache(&result, redis).await?;
+        DBVersion::clear_cache(&result, redis)
+            .await
+            .context("clearing version cache")?;
 
         sqlx::query!(
             "
@@ -359,18 +470,9 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .execute(&mut **transaction)
-        .await?;
-
-        sqlx::query!(
-            "
-            DELETE FROM version_fields vf
-            WHERE vf.version_id = $1
-            ",
-            id as DBVersionId,
-        )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("unlinking version reports")?;
 
         sqlx::query!(
             "
@@ -379,8 +481,9 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting version loaders")?;
 
         sqlx::query!(
             "
@@ -393,8 +496,9 @@ impl DBVersion {
             ",
             id as DBVersionId
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting version file hashes")?;
 
         sqlx::query!(
             "
@@ -403,8 +507,13 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting version files")?;
+
+        cleanup_unused_attribution_files_and_groups(transaction)
+            .await
+            .context("cleaning up unused attribution files and groups")?;
 
         // Sync dependencies
 
@@ -414,8 +523,9 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .fetch_one(&mut **transaction)
-        .await?;
+        .fetch_one(&mut *transaction)
+        .await
+        .context("fetching version project")?;
 
         sqlx::query!(
             "
@@ -426,16 +536,18 @@ impl DBVersion {
             id as DBVersionId,
             project_id.mod_id,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("unlinking version dependencies")?;
 
         sqlx::query!(
             "
             DELETE FROM dependencies WHERE mod_dependency_id = NULL AND dependency_id = NULL AND dependency_file_name = NULL
             ",
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting orphaned dependencies")?;
 
         sqlx::query!(
             "
@@ -443,8 +555,9 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting version dependencies")?;
 
         // delete version
 
@@ -454,8 +567,9 @@ impl DBVersion {
             ",
             id as DBVersionId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting version")?;
 
         crate::database::models::DBProject::clear_cache(
             DBProjectId(project_id.mod_id),
@@ -463,7 +577,8 @@ impl DBVersion {
             None,
             redis,
         )
-        .await?;
+        .await
+        .context("clearing project cache")?;
 
         Ok(Some(()))
     }
@@ -472,12 +587,13 @@ impl DBVersion {
         id: DBVersionId,
         executor: E,
         redis: &RedisPool,
-    ) -> Result<Option<VersionQueryResult>, DatabaseError>
+    ) -> Result<Option<VersionQueryResult>>
     where
-        E: sqlx::Acquire<'a, Database = sqlx::Postgres>,
+        E: crate::database::Acquire<'a, Database = sqlx::Postgres>,
     {
         Self::get_many(&[id], executor, redis)
             .await
+            .context("fetching version")
             .map(|x| x.into_iter().next())
     }
 
@@ -485,142 +601,85 @@ impl DBVersion {
         version_ids: &[DBVersionId],
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<VersionQueryResult>, DatabaseError>
+    ) -> Result<Vec<VersionQueryResult>>
     where
-        E: sqlx::Acquire<'a, Database = sqlx::Postgres>,
+        E: crate::database::Acquire<'a, Database = sqlx::Postgres>,
     {
-        let mut val = redis.get_cached_keys(
+        Self::get_many_inner(version_ids, exec, redis, true)
+            .await
+            .context("fetching versions")
+    }
+
+    pub async fn get_many_uncached<'a, E>(
+        version_ids: &[DBVersionId],
+        exec: E,
+        redis: &RedisPool,
+    ) -> Result<Vec<VersionQueryResult>>
+    where
+        E: crate::database::Acquire<'a, Database = sqlx::Postgres>,
+    {
+        Self::get_many_inner(version_ids, exec, redis, false)
+            .await
+            .context("fetching uncached versions")
+    }
+
+    async fn get_many_inner<'a, E>(
+        version_ids: &[DBVersionId],
+        exec: E,
+        redis: &RedisPool,
+        use_cache: bool,
+    ) -> Result<Vec<VersionQueryResult>>
+    where
+        E: crate::database::Acquire<'a, Database = sqlx::Postgres>,
+    {
+        let mut val = redis.get_keys_with_cache(
             VERSIONS_NAMESPACE,
+            use_cache,
             &version_ids.iter().map(|x| x.0).collect::<Vec<_>>(),
             |version_ids| async move {
-                let mut exec = exec.acquire().await?;
-
-                let loader_field_enum_value_ids = DashSet::new();
-                let version_fields: DashMap<DBVersionId, Vec<QueryVersionField>> = sqlx::query!(
-                    "
-                    SELECT version_id, field_id, int_value, enum_value, string_value
-                    FROM version_fields
-                    WHERE version_id = ANY($1)
-                    ",
-                    &version_ids
-                )
-                    .fetch(&mut *exec)
-                    .try_fold(
-                        DashMap::new(),
-                        |acc: DashMap<DBVersionId, Vec<QueryVersionField>>, m| {
-                            let qvf = QueryVersionField {
-                                version_id: DBVersionId(m.version_id),
-                                field_id: LoaderFieldId(m.field_id),
-                                int_value: m.int_value,
-                                enum_value: if m.enum_value == -1  { None } else { Some(LoaderFieldEnumValueId(m.enum_value)) },
-                                string_value: m.string_value,
-                            };
-
-                            if m.enum_value != -1 {
-                                loader_field_enum_value_ids.insert(LoaderFieldEnumValueId(m.enum_value));
-                            }
-
-                            acc.entry(DBVersionId(m.version_id)).or_default().push(qvf);
-                            async move { Ok(acc) }
-                        },
-                    )
-                    .await?;
+                let mut exec = exec
+                    .acquire()
+                    .await
+                    .context("acquiring database connection")?;
 
                 #[derive(Default)]
                 struct VersionLoaderData {
                     loaders: Vec<String>,
                     project_types: Vec<String>,
-                    games: Vec<String>,
-                    loader_loader_field_ids: Vec<LoaderFieldId>,
+
                 }
 
-                let loader_field_ids = DashSet::new();
-                let loaders_ptypes_games: DashMap<DBVersionId, VersionLoaderData> = sqlx::query!(
+                let loaders_ptypes: DashMap<DBVersionId, VersionLoaderData> = sqlx::query!(
                     "
                     SELECT DISTINCT version_id,
                         ARRAY_AGG(DISTINCT l.loader) filter (where l.loader is not null) loaders,
-                        ARRAY_AGG(DISTINCT pt.name) filter (where pt.name is not null) project_types,
-                        ARRAY_AGG(DISTINCT g.slug) filter (where g.slug is not null) games,
-                        ARRAY_AGG(DISTINCT lfl.loader_field_id) filter (where lfl.loader_field_id is not null) loader_fields
+                        ARRAY_AGG(DISTINCT pt.name) filter (where pt.name is not null) project_types
                     FROM versions v
                     INNER JOIN loaders_versions lv ON v.id = lv.version_id
                     INNER JOIN loaders l ON lv.loader_id = l.id
                     INNER JOIN loaders_project_types lpt ON lpt.joining_loader_id = l.id
                     INNER JOIN project_types pt ON pt.id = lpt.joining_project_type_id
-                    INNER JOIN loaders_project_types_games lptg ON lptg.loader_id = l.id AND lptg.project_type_id = pt.id
-                    INNER JOIN games g ON lptg.game_id = g.id
-                    LEFT JOIN loader_fields_loaders lfl ON lfl.loader_id = l.id
+
                     WHERE v.id = ANY($1)
                     GROUP BY version_id
                     ",
                     &version_ids
-                ).fetch(&mut *exec)
+                ).fetch(&mut exec)
                     .map_ok(|m| {
                         let version_id = DBVersionId(m.version_id);
 
-                        // Add loader fields to the set we need to fetch
-                        let loader_loader_field_ids = m.loader_fields.unwrap_or_default().into_iter().map(LoaderFieldId).collect::<Vec<_>>();
-                        for loader_field_id in &loader_loader_field_ids {
-                            loader_field_ids.insert(*loader_field_id);
-                        }
-
-                        // Add loader + loader associated data to the map
                         let version_loader_data = VersionLoaderData {
                             loaders: m.loaders.unwrap_or_default(),
                             project_types: m.project_types.unwrap_or_default(),
-                            games: m.games.unwrap_or_default(),
-                            loader_loader_field_ids,
+
                         };
                         (version_id,version_loader_data)
 
                     }
-                    ).try_collect().await?;
-
-                // Fetch all loader fields from any version
-                let loader_fields: Vec<QueryLoaderField> = sqlx::query!(
-                    "
-                    SELECT DISTINCT id, field, field_type, enum_type, min_val, max_val, optional
-                    FROM loader_fields lf
-                    WHERE id = ANY($1)
-                    ",
-                    &loader_field_ids.iter().map(|x| x.0).collect::<Vec<_>>()
-                )
-                    .fetch(&mut *exec)
-                    .map_ok(|m| QueryLoaderField {
-                        id: LoaderFieldId(m.id),
-                        field: m.field,
-                        field_type: m.field_type,
-                        enum_type: m.enum_type.map(LoaderFieldEnumId),
-                        min_val: m.min_val,
-                        max_val: m.max_val,
-                        optional: m.optional,
-                    })
+                    )
                     .try_collect()
-                    .await?;
-
-                let loader_field_enum_values: Vec<QueryLoaderFieldEnumValue> = sqlx::query!(
-                    "
-                    SELECT DISTINCT id, enum_id, value, ordering, created, metadata
-                    FROM loader_field_enum_values lfev
-                    WHERE id = ANY($1)
-                    ORDER BY enum_id, ordering, created ASC
-                    ",
-                    &loader_field_enum_value_ids
-                        .iter()
-                        .map(|x| x.0)
-                        .collect::<Vec<_>>()
-                )
-                    .fetch(&mut *exec)
-                    .map_ok(|m| QueryLoaderFieldEnumValue {
-                        id: LoaderFieldEnumValueId(m.id),
-                        enum_id: LoaderFieldEnumId(m.enum_id),
-                        value: m.value,
-                        ordering: m.ordering,
-                        created: m.created,
-                        metadata: m.metadata,
-                    })
-                    .try_collect()
-                    .await?;
+                    .await
+                    .context("fetching version loader data")?;
 
                 #[derive(Deserialize)]
                 struct Hash {
@@ -648,7 +707,8 @@ impl DBVersion {
                     WHERE f.version_id = ANY($1)
                     ",
                     &version_ids
-                ).fetch(&mut *exec)
+                ).fetch(&mut exec)
+                    .map_err(anyhow::Error::from)
                     .try_fold(DashMap::new(), |acc : DashMap<DBVersionId, Vec<File>>, m| {
                         let file = File {
                             id: DBFileId(m.id),
@@ -665,9 +725,11 @@ impl DBVersion {
                         acc.entry(DBVersionId(m.version_id))
                             .or_default()
                             .push(file);
-                        async move { Ok(acc) }
+                        async move { anyhow::Ok(acc) }
                     }
-                    ).await?;
+                    )
+                    .await
+                    .context("fetching version files")?;
 
                 let hashes: DashMap<DBVersionId, Vec<Hash>> = sqlx::query!(
                     "
@@ -677,7 +739,8 @@ impl DBVersion {
                     ",
                     &file_ids.iter().map(|x| x.0).collect::<Vec<_>>()
                 )
-                    .fetch(&mut *exec)
+                    .fetch(&mut exec)
+                    .map_err(anyhow::Error::from)
                     .try_fold(DashMap::new(), |acc: DashMap<DBVersionId, Vec<Hash>>, m| {
                         if let Some(found_hash) = m.hash {
                             let hash = Hash {
@@ -690,61 +753,105 @@ impl DBVersion {
                                 acc.entry(*version_id).or_default().push(hash);
                             }
                         }
-                        async move { Ok(acc) }
+                        async move { anyhow::Ok(acc) }
                     })
-                    .await?;
+                    .await
+                    .context("fetching version file hashes")?;
 
                 let dependencies : DashMap<DBVersionId, Vec<DependencyQueryResult>> = sqlx::query!(
                     "
-                    SELECT DISTINCT dependent_id as version_id, d.mod_dependency_id as dependency_project_id, d.dependency_id as dependency_version_id, d.dependency_file_name as file_name, d.dependency_type as dependency_type
+                    SELECT DISTINCT d.id as dependency_id, dependent_id as version_id, d.mod_dependency_id as dependency_project_id, d.dependency_id as dependency_version_id, d.dependency_file_name as file_name, d.dependency_type as dependency_type
                     FROM dependencies d
                     WHERE dependent_id = ANY($1)
                     ",
                     &version_ids
-                ).fetch(&mut *exec)
+                ).fetch(&mut exec)
+                    .map_err(anyhow::Error::from)
                     .try_fold(DashMap::new(), |acc : DashMap<_,Vec<DependencyQueryResult>>, m| {
                         let dependency = DependencyQueryResult {
+                            id: m.dependency_id,
                             project_id: m.dependency_project_id.map(DBProjectId),
                             version_id: m.dependency_version_id.map(DBVersionId),
                             file_name: m.file_name,
                             dependency_type: m.dependency_type,
+                            attribution: None,
                         };
 
                         acc.entry(DBVersionId(m.version_id))
                             .or_default()
                             .push(dependency);
-                        async move { Ok(acc) }
+                        async move { anyhow::Ok(acc) }
                     }
-                    ).await?;
+                    )
+                    .await
+                    .context("fetching version dependencies")?;
 
-                let res = sqlx::query!(
-                    "
+                let dependency_attributions =
+                    crate::queue::file_scan::get_dependency_attributions(
+                        &mut exec,
+                        &version_ids
+                            .iter()
+                            .copied()
+                            .map(DBVersionId)
+                            .collect_vec(),
+                    )
+                    .await
+                    .unwrap_or_default();
+
+                let version_rows = sqlx::query!(
+                    r#"
                     SELECT v.id id, v.mod_id mod_id, v.author_id author_id, v.name version_name, v.version_number version_number,
                     v.changelog changelog, v.date_published date_published, v.downloads downloads,
-                    v.version_type version_type, v.featured featured, v.status status, v.requested_status requested_status, v.ordering ordering
+                    v.version_type version_type, v.featured featured, v.status status, v.requested_status requested_status, v.ordering ordering,
+                    v.components AS "components: sqlx::types::Json<exp::VersionSerial>"
                     FROM versions v
                     WHERE v.id = ANY($1);
-                    ",
+                    "#,
                     &version_ids
                 )
-                    .fetch(&mut *exec)
+                    .fetch_all(&mut exec)
+                    .await
+                    .context("fetching version rows")?;
+
+                let version_components = version_rows.iter()
+                    .map(|row| (DBVersionId(row.id).into(), &row.components.0))
+                    .collect::<Vec<_>>();
+                let version_query_context = exp::version::fetch_query_context(
+                    &version_components,
+                    &mut exec,
+                    redis,
+                )
+                .await
+                .context("fetching version query context")?;
+
+                let res = version_rows.into_iter()
                     .try_fold(DashMap::new(), |acc, v| {
                         let version_id = DBVersionId(v.id);
                         let VersionLoaderData {
                             loaders,
                             project_types,
-                            games,
-                            loader_loader_field_ids,
-                        } = loaders_ptypes_games.remove(&version_id).map(|x|x.1).unwrap_or_default();
+                        } = loaders_ptypes.remove(&version_id).map(|x|x.1).unwrap_or_default();
                         let files = files.remove(&version_id).map(|x|x.1).unwrap_or_default();
                         let hashes = hashes.remove(&version_id).map(|x|x.1).unwrap_or_default();
-                        let version_fields = version_fields.remove(&version_id).map(|x|x.1).unwrap_or_default();
                         let dependencies = dependencies.remove(&version_id).map(|x|x.1).unwrap_or_default();
+                        let dependencies = dependencies
+                            .into_iter()
+                            .map(|mut dependency| {
+                                if let Some(attr) = dependency_attributions.get(&dependency.id)
+                                    && (attr.attribution.flame_project.is_some()
+                                        || attr.attribution.resolution.is_some())
+                                {
+                                    dependency.attribution = Some(attr.attribution.clone());
+                                }
 
-                        let loader_fields = loader_fields.iter()
-                            .filter(|x| loader_loader_field_ids.contains(&x.id))
-                            .collect::<Vec<_>>();
+                                dependency
+                            })
+                            .collect_vec();
 
+                        let components_serial = v.components.0;
+                        let components = components_serial.clone()
+                            .into_query(version_id.into(), &version_query_context)
+                            .context("failed to populate query components")?;
                         let query_version = VersionQueryResult {
                             inner: DBVersion {
                                 id: DBVersionId(v.id),
@@ -761,6 +868,7 @@ impl DBVersion {
                                 requested_status: v.requested_status
                                     .map(|x| VersionStatus::from_string(&x)),
                                 ordering: v.ordering,
+                                components: components_serial,
                             },
                             files: {
                                 let mut files = files.into_iter().map(|x| {
@@ -798,21 +906,22 @@ impl DBVersion {
 
                                 files
                             },
-                            version_fields: VersionField::from_query_json(version_fields, &loader_fields, &loader_field_enum_values, false),
                             loaders,
                             project_types,
-                            games,
                             dependencies,
+                            components,
                         };
 
                         acc.insert(v.id, query_version);
-                        async move { Ok(acc) }
+							anyhow::Ok(acc)
                     })
-                    .await?;
+                    .context("populating versions")?;
 
-                Ok(res)
+                anyhow::Ok(res)
             },
-        ).await?;
+        )
+        .await
+        .context("fetching cached versions")?;
 
         val.sort();
 
@@ -825,26 +934,27 @@ impl DBVersion {
         version_id: Option<DBVersionId>,
         executor: E,
         redis: &RedisPool,
-    ) -> Result<Option<DBFile>, DatabaseError>
+    ) -> Result<Option<DBFile>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
         Self::get_files_from_hash(algo, &[hash], executor, redis)
             .await
+            .context("fetching version file from hash")
             .map(|x| {
                 x.into_iter()
                     .find_or_first(|x| Some(x.version_id) == version_id)
             })
     }
 
-    pub async fn get_files_from_hash<'a, 'b, E>(
+    pub async fn get_files_from_hash<'a, E>(
         algorithm: String,
         hashes: &[String],
         executor: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBFile>, DatabaseError>
+    ) -> Result<Vec<DBFile>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let val = redis.get_cached_keys(
             VERSION_FILES_NAMESPACE,
@@ -865,6 +975,7 @@ impl DBVersion {
                     &file_ids.into_iter().filter_map(|x| x.split('_').last().map(|x| x.as_bytes().to_vec())).collect::<Vec<_>>(),
                 )
                     .fetch(executor)
+                    .map_err(anyhow::Error::from)
                     .try_fold(DashMap::new(), |acc, f| {
                         #[derive(Deserialize)]
                         struct Hash {
@@ -897,13 +1008,16 @@ impl DBVersion {
                             acc.insert(key, file);
                         }
 
-                        async move { Ok(acc) }
+                        async move { anyhow::Ok(acc) }
                     })
-                    .await?;
+                    .await
+                    .context("fetching version files from hashes")?;
 
-                Ok(files)
+                anyhow::Ok(files)
             }
-        ).await?;
+        )
+        .await
+        .context("fetching cached version files")?;
 
         Ok(val)
     }
@@ -911,49 +1025,72 @@ impl DBVersion {
     pub async fn clear_cache(
         version: &VersionQueryResult,
         redis: &RedisPool,
-    ) -> Result<(), DatabaseError> {
-        let mut redis = redis.connect().await?;
+    ) -> Result<()> {
+        let mut redis = redis
+            .connect()
+            .await
+            .context("connecting to redis to clear version cache")?;
+        let mut keys =
+            vec![redis.key().entity(VERSIONS_NAMESPACE, version.inner.id.0)];
+        keys.extend(version.files.iter().flat_map(|file| {
+            file.hashes.iter().map(|(algorithm, hash)| {
+                redis.key().entity(
+                    VERSION_FILES_NAMESPACE,
+                    format!("{algorithm}_{hash}"),
+                )
+            })
+        }));
 
         redis
-            .delete_many(
-                iter::once((
-                    VERSIONS_NAMESPACE,
-                    Some(version.inner.id.0.to_string()),
-                ))
-                .chain(version.files.iter().flat_map(
-                    |file| {
-                        file.hashes.iter().map(|(algo, hash)| {
-                            (
-                                VERSION_FILES_NAMESPACE,
-                                Some(format!("{algo}_{hash}")),
-                            )
-                        })
-                    },
-                )),
-            )
-            .await?;
+            .delete_many(&keys)
+            .await
+            .context("clearing version cache")?;
+        Ok(())
+    }
+
+    pub async fn clear_cache_ids(
+        version_ids: &[DBVersionId],
+        redis: &RedisPool,
+    ) -> Result<()> {
+        let mut redis = redis
+            .connect()
+            .await
+            .context("connecting to redis to clear version caches")?;
+        let keys = version_ids
+            .iter()
+            .map(|id| redis.key().entity(VERSIONS_NAMESPACE, id.0))
+            .collect::<Vec<_>>();
+
+        redis
+            .delete_many(&keys)
+            .await
+            .context("clearing version caches")?;
         Ok(())
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde_binhum]
+#[derive(Clone)]
 pub struct VersionQueryResult {
+    #[serde(flatten)]
     pub inner: DBVersion,
 
     pub files: Vec<FileQueryResult>,
-    pub version_fields: Vec<VersionField>,
     pub loaders: Vec<String>,
     pub project_types: Vec<String>,
-    pub games: Vec<String>,
+
     pub dependencies: Vec<DependencyQueryResult>,
+    pub components: exp::VersionQuery,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DependencyQueryResult {
+    pub id: i32,
     pub project_id: Option<DBProjectId>,
     pub version_id: Option<DBVersionId>,
     pub file_name: Option<String>,
     pub dependency_type: String,
+    pub attribution: Option<crate::models::projects::DependencyAttribution>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -991,6 +1128,14 @@ impl std::cmp::PartialOrd for VersionQueryResult {
         Some(self.cmp(other))
     }
 }
+
+impl std::cmp::PartialEq for VersionQueryResult {
+    fn eq(&self, other: &Self) -> bool {
+        self.inner == other.inner
+    }
+}
+
+impl std::cmp::Eq for VersionQueryResult {}
 
 impl std::cmp::Ord for DBVersion {
     fn cmp(&self, other: &Self) -> Ordering {
@@ -1060,6 +1205,7 @@ mod tests {
             featured: false,
             status: VersionStatus::Listed,
             requested_status: None,
+            components: exp::VersionSerial::default(),
         }
     }
 }

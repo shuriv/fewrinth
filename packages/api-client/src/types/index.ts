@@ -7,8 +7,22 @@ export type {
 } from '../features/circuit-breaker'
 export type { BackoffStrategy, RetryConfig } from '../features/retry'
 export type { Archon } from '../modules/archon/types'
-export type { ClientConfig, RequestHooks } from './client'
+export type { BaseUrlConfig, ClientConfig, RequestHooks } from './client'
+export type { DownloadSink } from './download'
 export type { ApiErrorData, ModrinthErrorResponse } from './errors'
 export { isModrinthErrorResponse } from './errors'
+export type { IconBackground, IconConfig } from './icons'
 export type { HttpMethod, RequestContext, RequestOptions, ResponseData } from './request'
-export type { UploadHandle, UploadMetadata, UploadProgress, UploadRequestOptions } from './upload'
+export type {
+	LocalFile,
+	LocalFileUploader,
+	LocalFileUploadRequest,
+	LocalFileUploadResponse,
+	UploadFile,
+	UploadHandle,
+	UploadMetadata,
+	UploadProgress,
+	UploadRequestOptions,
+	UploadState,
+} from './upload'
+export { isLocalFile } from './upload'

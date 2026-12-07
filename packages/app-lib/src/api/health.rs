@@ -1,8 +1,8 @@
 //! Lightweight, offline instance health checks.
 
-use crate::api::profile;
+use crate::api::instance;
 use crate::data::ModLoader;
-use crate::state::{ProfileInstallStage, State};
+use crate::state::{InstanceInstallStage, InstanceLink, State};
 use crate::util::io;
 use crate::{ErrorKind, Result};
 use chrono::{DateTime, Utc};
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use tokio::io::AsyncReadExt as _;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -53,9 +54,9 @@ fn issue(
     }
 }
 
-pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
-    let profile = profile::get(profile_path).await?.ok_or_else(|| {
-        ErrorKind::UnmanagedProfileError(profile_path.to_string())
+pub async fn check(instance_id: &str) -> Result<InstanceHealth> {
+    let metadata = instance::get(instance_id).await?.ok_or_else(|| {
+        ErrorKind::UnmanagedInstanceError(instance_id.to_string())
     })?;
 
     let mut issues = Vec::new();
@@ -65,11 +66,11 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
 
     // The instance folder may be missing (moved, deleted, or on a drive that is
     // not plugged in). Report that as an issue instead of failing the check.
-    let instance = match profile::get_full_path(profile_path).await {
+    let instance_dir = match instance::get_full_path(instance_id).await {
         Ok(path) => Some(path),
         Err(error) => {
             tracing::warn!(
-                "Health check could not resolve the instance path for {profile_path}: {error}"
+                "Health check could not resolve the instance path for {instance_id}: {error}"
             );
             issues.push(issue(
                 HealthIssueLevel::Error,
@@ -82,7 +83,7 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         }
     };
 
-    if profile.install_stage != ProfileInstallStage::Installed {
+    if metadata.instance.install_stage != InstanceInstallStage::Installed {
         issues.push(issue(
             HealthIssueLevel::Error,
             "not-installed",
@@ -92,7 +93,8 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if profile.loader != ModLoader::Vanilla && profile.loader_version.is_none()
+    if metadata.applied_content_set.loader != ModLoader::Vanilla
+        && metadata.applied_content_set.loader_version.is_none()
     {
         issues.push(issue(
             HealthIssueLevel::Warning,
@@ -103,7 +105,7 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if let Some(java_path) = &profile.java_path
+    if let Some(java_path) = &metadata.launch_overrides.java_path
         && !Path::new(java_path).exists()
     {
         issues.push(issue(
@@ -115,7 +117,7 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if let Some(mods_dir) = instance.map(|path| path.join("mods"))
+    if let Some(mods_dir) = instance_dir.as_ref().map(|path| path.join("mods"))
         && mods_dir.exists()
     {
         let mut entries = io::read_dir(&mods_dir).await?;
@@ -126,22 +128,18 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
             }
 
             let file_name = entry.file_name().to_string_lossy().to_string();
-            if !file_name.ends_with(".jar")
-                && !file_name.ends_with(".jar.disabled")
-            {
+            if file_name.strip_suffix(".jar.disabled").is_some() {
+                disabled_mod_count += 1;
                 continue;
             }
 
-            let normalized =
-                file_name.trim_end_matches(".disabled").to_lowercase();
-
-            *mod_names.entry(normalized).or_default() += 1;
-
-            if file_name.ends_with(".disabled") {
-                disabled_mod_count += 1;
-            } else {
-                mod_count += 1;
+            if !file_name.ends_with(".jar") {
+                continue;
             }
+
+            let normalized = file_name.to_lowercase();
+            *mod_names.entry(normalized).or_default() += 1;
+            mod_count += 1;
         }
     }
 
@@ -174,7 +172,7 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
         ));
     }
 
-    if profile.loader == ModLoader::Vanilla
+    if metadata.applied_content_set.loader == ModLoader::Vanilla
         && mod_count + disabled_mod_count > 0
     {
         issues.push(issue(
@@ -196,16 +194,17 @@ pub async fn check(profile_path: &str) -> Result<InstanceHealth> {
 }
 
 /// Builds a plain-text diagnostics report for an instance and writes it to the
-/// instance's logs folder. Returns the path to the written file.
-pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
+/// instance's logs folder (or launcher logs if the instance folder is missing).
+/// Returns the path to the written file.
+pub async fn export_diagnostics(instance_id: &str) -> Result<PathBuf> {
     let state = State::get().await?;
-    let profile = profile::get(profile_path).await?.ok_or_else(|| {
-        ErrorKind::UnmanagedProfileError(profile_path.to_string())
+    let metadata = instance::get(instance_id).await?.ok_or_else(|| {
+        ErrorKind::UnmanagedInstanceError(instance_id.to_string())
     })?;
 
-    let instance = profile::get_full_path(profile_path).await.ok();
-    let health = check(profile_path).await?;
-    let snapshots = crate::api::snapshots::list(profile_path)
+    let instance_dir = instance::get_full_path(instance_id).await.ok();
+    let health = check(instance_id).await?;
+    let snapshots = crate::api::snapshots::list(instance_id)
         .await
         .unwrap_or_default();
 
@@ -225,30 +224,84 @@ pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
 
     let _ = writeln!(report, "Instance");
     let _ = writeln!(report, "--------");
-    let _ = writeln!(report, "Name: {}", profile.name);
-    let _ = writeln!(report, "Path: {}", profile.path);
-    let _ = writeln!(report, "Game version: {}", profile.game_version);
-    let _ = writeln!(report, "Loader: {}", profile.loader.as_str());
+    let _ = writeln!(report, "ID: {}", metadata.instance.id);
+    let _ = writeln!(report, "Name: {}", metadata.instance.name);
+    let _ = writeln!(report, "Path: {}", metadata.instance.path);
+    let _ = writeln!(
+        report,
+        "Game version: {}",
+        metadata.applied_content_set.game_version
+    );
+    let _ = writeln!(
+        report,
+        "Loader: {}",
+        metadata.applied_content_set.loader.as_str()
+    );
     let _ = writeln!(
         report,
         "Loader version: {}",
-        profile.loader_version.as_deref().unwrap_or("(none)")
+        metadata
+            .applied_content_set
+            .loader_version
+            .as_deref()
+            .unwrap_or("(none)")
     );
-    let _ =
-        writeln!(report, "Install stage: {}", profile.install_stage.as_str());
-    if let Some(linked) = &profile.linked_data {
-        let _ = writeln!(
-            report,
-            "Modpack: {} @ {}",
-            linked.project_id, linked.version_id
-        );
+    let _ = writeln!(
+        report,
+        "Install stage: {}",
+        metadata.instance.install_stage.as_str()
+    );
+    match &metadata.link {
+        InstanceLink::ModrinthModpack {
+            project_id,
+            version_id,
+        } => {
+            let _ = writeln!(report, "Modpack: {project_id} @ {version_id}");
+        }
+        InstanceLink::ServerProjectModpack {
+            content_project_id,
+            content_version_id,
+            ..
+        } => {
+            let _ = writeln!(
+                report,
+                "Modpack: {content_project_id} @ {content_version_id}"
+            );
+        }
+        InstanceLink::ImportedModpack {
+            name,
+            version_number,
+            ..
+        } => {
+            let _ = writeln!(
+                report,
+                "Imported modpack: {} ({})",
+                name.as_deref().unwrap_or("(unnamed)"),
+                version_number.as_deref().unwrap_or("unknown")
+            );
+        }
+        InstanceLink::SharedInstance {
+            modpack_project_id: Some(project_id),
+            modpack_version_id: Some(version_id),
+        } => {
+            let _ = writeln!(
+                report,
+                "Shared instance modpack: {project_id} @ {version_id}"
+            );
+        }
+        _ => {}
     }
     let _ = writeln!(
         report,
         "Java path: {}",
-        profile.java_path.as_deref().unwrap_or("(automatic)")
+        metadata
+            .launch_overrides
+            .java_path
+            .as_deref()
+            .unwrap_or("(automatic)")
     );
-    let _ = writeln!(report, "Instance folder found: {}", instance.is_some());
+    let _ =
+        writeln!(report, "Instance folder found: {}", instance_dir.is_some());
     let _ = writeln!(report);
 
     let _ = writeln!(report, "Health");
@@ -288,24 +341,35 @@ pub async fn export_diagnostics(profile_path: &str) -> Result<PathBuf> {
     }
     let _ = writeln!(report);
 
-    if let Some(instance) = &instance {
+    if let Some(instance) = &instance_dir {
         append_log_tail(
             &mut report,
             &instance.join("logs").join("latest.log"),
             "Minecraft log (latest.log)",
         )
         .await;
+
+        let launcher_log = state
+            .directories
+            .instance_logs_dir(&metadata.instance.path)
+            .join("launcher_log.txt");
+        append_log_tail(&mut report, &launcher_log, "Launcher log").await;
     }
 
-    let launcher_log = state
-        .directories
-        .profile_logs_dir(profile_path)
-        .join("launcher_log.txt");
-    append_log_tail(&mut report, &launcher_log, "Launcher log").await;
+    let report =
+        crate::util::redactions::censor_support_text(report, &state.pool)
+            .await?;
 
-    let logs_dir = state.directories.profile_logs_dir(profile_path);
-    io::create_dir_all(&logs_dir).await?;
-    let path = logs_dir.join(format!(
+    let report_dir = if instance_dir.is_some() {
+        state.directories.instance_logs_dir(&metadata.instance.path)
+    } else {
+        state
+            .directories
+            .launcher_logs_dir()
+            .unwrap_or_else(|| state.directories.caches_dir())
+    };
+    io::create_dir_all(&report_dir).await?;
+    let path = report_dir.join(format!(
         "fewrinth-diagnostics-{}.txt",
         Utc::now().format("%Y%m%d-%H%M%S")
     ));
@@ -318,7 +382,7 @@ const MAX_LOG_TAIL_LINES: usize = 100;
 const MAX_LOG_TAIL_BYTES: u64 = 256 * 1024;
 
 async fn append_log_tail(report: &mut String, path: &Path, title: &str) {
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    use tokio::io::AsyncSeekExt;
 
     let _ = writeln!(report, "{title}");
     let _ = writeln!(report, "{}", "-".repeat(title.len()));
@@ -333,7 +397,8 @@ async fn append_log_tail(report: &mut String, path: &Path, title: &str) {
             }
 
             let mut bytes = Vec::new();
-            match file.read_to_end(&mut bytes).await {
+            let mut limited = file.take(MAX_LOG_TAIL_BYTES);
+            match limited.read_to_end(&mut bytes).await {
                 Ok(_) => {
                     let text = String::from_utf8_lossy(&bytes);
                     let mut lines = text.lines().collect::<Vec<_>>();

@@ -1,20 +1,24 @@
-use std::collections::HashMap;
+use crate::util::MinecraftMeta;
+use crate::util::error::ApiContext as _;
 
 use super::ApiError;
-use crate::database::models::loader_fields::LoaderFieldEnumValue;
-use crate::database::redis::RedisPool;
+use crate::database::PgPool;
+use crate::models::minecraft::{
+    legacy_game_version_date, legacy_game_version_name,
+};
 use crate::models::v2::projects::LegacySideType;
 use crate::routes::v2_reroute::capitalize_first;
-use crate::routes::v3::tags::{LinkPlatformQueryData, LoaderFieldsEnumQuery};
+use crate::routes::v3::tags::LinkPlatformQueryData;
 use crate::routes::{v2_reroute, v3};
 use actix_web::{HttpResponse, get, web};
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
-use sqlx::PgPool;
+use minecraft_meta_model::upstream::mojang::VersionType;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
     cfg.service(
-        web::scope("tag")
+        web::scope("/tag")
             .service(category_list)
             .service(loader_list)
             .service(game_version_list)
@@ -27,7 +31,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
     );
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct CategoryData {
     pub icon: String,
     pub name: String,
@@ -35,12 +39,28 @@ pub struct CategoryData {
     pub header: String,
 }
 
-#[get("category")]
+/// List project categories.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "categoryList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<CategoryData>
+        )
+    )
+)]
+#[get("/category")]
 pub async fn category_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let response = v3::tags::category_list(pool, redis).await?;
+    let response = v3::tags::category_list(pool, redis)
+        .await
+        .api_context("executing `tags::category_list`")?;
 
     // Convert to V2 format
     match v2_reroute::extract_ok_json::<Vec<v3::tags::CategoryData>>(response)
@@ -62,19 +82,35 @@ pub async fn category_list(
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct LoaderData {
     pub icon: String,
     pub name: String,
     pub supported_project_types: Vec<String>,
 }
 
-#[get("loader")]
+/// List loaders.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "loaderList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<LoaderData>
+        )
+    )
+)]
+#[get("/loader")]
 pub async fn loader_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let response = v3::tags::loader_list(pool, redis).await?;
+    let response = v3::tags::loader_list(pool, redis)
+        .await
+        .api_context("executing `tags::loader_list`")?;
 
     // Convert to V2 format
     match v2_reroute::extract_ok_json::<Vec<v3::tags::LoaderData>>(response)
@@ -116,7 +152,7 @@ pub async fn loader_list(
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct GameVersionQueryData {
     pub version: String,
     pub version_type: String,
@@ -124,74 +160,90 @@ pub struct GameVersionQueryData {
     pub major: bool,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 pub struct GameVersionQuery {
     #[serde(rename = "type")]
     type_: Option<String>,
     major: Option<bool>,
 }
 
-#[get("game_version")]
+/// List game versions.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "versionList",
+    params(
+        ("type" = Option<String>, Query, description = "Optional game version type filter"),
+        ("major" = Option<bool>, Query, description = "Whether to return only major versions")
+    ),
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<GameVersionQueryData>
+        )
+    )
+)]
+#[get("/game_version")]
 pub async fn game_version_list(
-    pool: web::Data<PgPool>,
+    minecraft_meta: web::Data<MinecraftMeta>,
     query: web::Query<GameVersionQuery>,
-    redis: web::Data<RedisPool>,
-) -> Result<HttpResponse, ApiError> {
-    let mut filters = HashMap::new();
-    if let Some(type_) = &query.type_ {
-        filters.insert("type".to_string(), serde_json::json!(type_));
-    }
-    if let Some(major) = query.major {
-        filters.insert("major".to_string(), serde_json::json!(major));
-    }
-    let response = v3::tags::loader_fields_list(
-        pool,
-        web::Query(LoaderFieldsEnumQuery {
-            loader_field: "game_versions".to_string(),
-            filters: Some(filters),
-        }),
-        redis,
-    )
-    .await?;
-
-    // Convert to V2 format
-    Ok(
-        match v2_reroute::extract_ok_json::<Vec<LoaderFieldEnumValue>>(response)
-            .await
-        {
-            Ok(fields) => {
-                let fields = fields
-                    .into_iter()
-                    .map(|f| GameVersionQueryData {
-                        version: f.value,
-                        version_type: f
-                            .metadata
-                            .get("type")
-                            .and_then(|m| m.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        date: f.created,
-                        major: f
-                            .metadata
-                            .get("major")
-                            .and_then(|m| m.as_bool())
-                            .unwrap_or_default(),
-                    })
-                    .collect::<Vec<_>>();
-                HttpResponse::Ok().json(fields)
-            }
-            Err(response) => response,
-        },
-    )
+) -> Result<web::Json<Vec<GameVersionQueryData>>, ApiError> {
+    let versions = minecraft_meta.minecraft_versions().await;
+    let mut versions = versions
+        .iter()
+        .map(|row| {
+            let version_type = match row.version_type {
+                VersionType::Release => "release",
+                VersionType::Snapshot => "snapshot",
+                VersionType::OldAlpha => "alpha",
+                VersionType::OldBeta => "beta",
+            };
+            let date = row.released_at;
+            Ok(GameVersionQueryData {
+                version: legacy_game_version_name(&row.name.to_string())
+                    .to_owned(),
+                version_type: version_type.to_owned(),
+                date: legacy_game_version_date(&row.name.to_string(), date),
+                major: matches!(row.version_type, VersionType::Release),
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    versions.retain(|version| {
+        query
+            .type_
+            .as_ref()
+            .is_none_or(|ty| ty == &version.version_type)
+            && query.major.is_none_or(|major| major == version.major)
+    });
+    versions.sort_unstable_by(|a, b| {
+        b.date.cmp(&a.date).then_with(|| a.version.cmp(&b.version))
+    });
+    Ok(web::Json(versions))
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 pub struct License {
     pub short: String,
     pub name: String,
 }
 
-#[get("license")]
+/// List SPDX license identifiers and names.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "licenseList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<License>
+        )
+    )
+)]
+#[get("/license")]
 pub async fn license_list() -> HttpResponse {
     let response = v3::tags::license_list().await;
 
@@ -212,19 +264,38 @@ pub async fn license_list() -> HttpResponse {
     }
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 pub struct LicenseText {
     pub title: String,
     pub body: String,
 }
 
-#[get("license/{id}")]
+/// Get full license text by SPDX ID.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "licenseText",
+    params(
+        ("id" = String, Path, description = "The license ID to get the text for")
+    ),
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = LicenseText
+        ),
+        (status = 400, description = "Request was invalid, see given error")
+    )
+)]
+#[get("/license/{id}")]
 pub async fn license_text(
     params: web::Path<(String,)>,
 ) -> Result<HttpResponse, ApiError> {
     let license = v3::tags::license_text(params)
         .await
-        .or_else(v2_reroute::flatten_404_error)?;
+        .or_else(v2_reroute::flatten_404_error)
+        .api_context("flattening v2 not-found response")?;
 
     // Convert to V2 format
     Ok(
@@ -240,7 +311,9 @@ pub async fn license_text(
     )
 }
 
-#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, PartialEq, Eq, Debug, utoipa::ToSchema,
+)]
 pub struct DonationPlatformQueryData {
     // The difference between name and short is removed in v3.
     // Now, the 'id' becomes the name, and the 'name' is removed (the frontend uses the id as the name)
@@ -249,12 +322,28 @@ pub struct DonationPlatformQueryData {
     pub name: String,
 }
 
-#[get("donation_platform")]
+/// List donation platforms.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "donationPlatformList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<DonationPlatformQueryData>
+        )
+    )
+)]
+#[get("/donation_platform")]
 pub async fn donation_platform_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
 ) -> Result<HttpResponse, ApiError> {
-    let response = v3::tags::link_platform_list(pool, redis).await?;
+    let response = v3::tags::link_platform_list(pool, redis)
+        .await
+        .api_context("executing `tags::link_platform_list`")?;
 
     // Convert to V2 format
     Ok(
@@ -295,7 +384,21 @@ pub async fn donation_platform_list(
     .or_else(v2_reroute::flatten_404_error)
 }
 
-#[get("report_type")]
+/// List valid report types.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "reportTypeList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<String>
+        )
+    )
+)]
+#[get("/report_type")]
 pub async fn report_type_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
@@ -306,7 +409,21 @@ pub async fn report_type_list(
         .or_else(v2_reroute::flatten_404_error)
 }
 
-#[get("project_type")]
+/// List valid project types.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "projectTypeList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<String>
+        )
+    )
+)]
+#[get("/project_type")]
 pub async fn project_type_list(
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
@@ -317,7 +434,21 @@ pub async fn project_type_list(
         .or_else(v2_reroute::flatten_404_error)
 }
 
-#[get("side_type")]
+/// List valid side-type values.
+#[utoipa::path(
+	context_path = "/tag",
+	tag = "tags",
+    get,
+    operation_id = "sideTypeList",
+    responses(
+        (
+            status = 200,
+            description = "Expected response to a valid request",
+            body = Vec<String>
+        )
+    )
+)]
+#[get("/side_type")]
 pub async fn side_type_list() -> Result<HttpResponse, ApiError> {
     // Original side types are no longer reflected in the database.
     // Therefore, we hardcode and return all the fields that are supported by our v2 conversion logic.

@@ -3,6 +3,7 @@ use std::fmt::Write;
 use crate::auth::get_user_from_headers;
 use crate::auth::oauth::uris::{OAuthRedirectUris, ValidatedRedirectUri};
 use crate::auth::validate::extract_authorization_header;
+use crate::database::PgPool;
 use crate::database::models::flow_item::DBFlow;
 use crate::database::models::oauth_client_authorization_item::DBOAuthClientAuthorization;
 use crate::database::models::oauth_client_item::DBOAuthClient;
@@ -11,20 +12,19 @@ use crate::database::models::{
     DBOAuthClientAuthorizationId, generate_oauth_access_token_id,
     generate_oauth_client_authorization_id,
 };
-use crate::database::redis::RedisPool;
 use crate::models;
 use crate::models::ids::OAuthClientId;
 use crate::models::pats::Scopes;
 use crate::queue::session::AuthQueue;
 use actix_web::http::header::{CACHE_CONTROL, LOCATION, PRAGMA};
-use actix_web::web::{Data, Query, ServiceConfig};
+use actix_web::web::{Data, Query};
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use chrono::{DateTime, Duration};
-use rand::distributions::Alphanumeric;
-use rand::{Rng, SeedableRng};
+use rand::distr::Alphanumeric;
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 use serde::{Deserialize, Serialize};
-use sqlx::postgres::PgPool;
+use xredis::RedisPool;
 
 use self::errors::{OAuthError, OAuthErrorType};
 
@@ -33,7 +33,7 @@ use super::AuthenticationError;
 pub mod errors;
 pub mod uris;
 
-pub fn config(cfg: &mut ServiceConfig) {
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
     cfg.service(init_oauth)
         .service(accept_client_scopes)
         .service(reject_client_scopes)
@@ -57,6 +57,18 @@ pub struct OAuthClientAccessRequest {
     pub requested_scopes: Scopes,
 }
 
+#[utoipa::path(
+	context_path = "/oauth",
+	path = "/authorize",
+	tag = "oauth",
+	params(
+		("client_id" = OAuthClientId, Query),
+		("redirect_uri" = Option<String>, Query),
+		("scope" = Option<String>, Query),
+		("state" = Option<String>, Query)
+	),
+	responses((status = OK))
+)]
 #[get("authorize")]
 pub async fn init_oauth(
     req: HttpRequest,
@@ -73,7 +85,10 @@ pub async fn init_oauth(
         Scopes::USER_AUTH_WRITE,
     )
     .await?
-    .1;
+    .user;
+
+    crate::auth::validate::require_privileged_token(&req, &**pool, &redis)
+        .await?;
 
     let client_id = oauth_info.client_id.into();
     let client = DBOAuthClient::get(client_id, &**pool).await?;
@@ -165,11 +180,15 @@ pub async fn init_oauth(
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RespondToOAuthClientScopes {
     pub flow: String,
 }
 
+#[utoipa::path(
+	context_path = "/oauth",
+	path = "/accept", tag = "oauth", responses((status = OK))
+)]
 #[post("accept")]
 pub async fn accept_client_scopes(
     req: HttpRequest,
@@ -189,6 +208,10 @@ pub async fn accept_client_scopes(
     .await
 }
 
+#[utoipa::path(
+	context_path = "/oauth",
+	path = "/reject", tag = "oauth", responses((status = OK))
+)]
 #[post("reject")]
 pub async fn reject_client_scopes(
     req: HttpRequest,
@@ -201,7 +224,7 @@ pub async fn reject_client_scopes(
         .await
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenRequest {
     pub grant_type: String,
     pub code: String,
@@ -216,6 +239,10 @@ pub struct TokenResponse {
     pub expires_in: i64,
 }
 
+#[utoipa::path(
+	context_path = "/oauth",
+	path = "/token", tag = "oauth", responses((status = OK))
+)]
 #[post("token")]
 /// Params should be in the urlencoded request body
 /// And client secret should be in the HTTP basic authorization header
@@ -270,7 +297,7 @@ pub async fn request_token(
                 ));
             }
 
-            let scopes = scopes - Scopes::restricted();
+            let scopes = scopes - Scopes::restricted() - Scopes::staff();
 
             let mut transaction = pool.begin().await?;
             let token_id =
@@ -288,7 +315,7 @@ pub async fn request_token(
                 client_id,
                 user_id,
             }
-            .insert(&mut *transaction)
+            .insert(&mut transaction)
             .await?;
 
             transaction.commit().await?;
@@ -325,10 +352,15 @@ pub async fn accept_or_reject_client_scopes(
         &**pool,
         &redis,
         &session_queue,
-        Scopes::SESSION_ACCESS,
+        Scopes::SESSION_ACCESS | Scopes::USER_AUTH_WRITE,
     )
     .await?
-    .1;
+    .user;
+
+    if accept {
+        crate::auth::validate::require_privileged_token(&req, &**pool, &redis)
+            .await?;
+    }
 
     let flow = DBFlow::take_if(
         &body.flow,
@@ -410,7 +442,7 @@ fn authenticate_client_token_request(
 }
 
 fn generate_access_token() -> String {
-    let random = ChaCha20Rng::from_entropy()
+    let random = ChaCha20Rng::from_rng(&mut rand::rng())
         .sample_iter(&Alphanumeric)
         .take(60)
         .map(char::from)

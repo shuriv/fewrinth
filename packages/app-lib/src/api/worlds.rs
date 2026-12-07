@@ -1,10 +1,10 @@
 use crate::data::ModLoader;
+use crate::instance::get_full_path;
 use crate::launcher::get_loader_version_from_profile;
-use crate::profile::get_full_path;
 use crate::server_address::{parse_server_address, resolve_server_address};
 use crate::state::attached_world_data::AttachedWorldData;
 use crate::state::{
-    Profile, ProfileInstallStage, attached_world_data, server_join_log,
+    InstanceInstallStage, attached_world_data, server_join_log,
 };
 use crate::util::protocol_version::OLD_PROTOCOL_VERSIONS;
 pub use crate::util::protocol_version::ProtocolVersion;
@@ -13,28 +13,33 @@ pub use crate::util::server_ping::{
 };
 use crate::util::{io, server_ping};
 use crate::{ErrorKind, Result, State, launcher};
-use async_walkdir::WalkDir;
-use async_zip::{Compression, ZipEntryBuilder};
+use anyhow::Context;
+use async_minecraft_ping::ServerDescription;
+
 use chrono::{DateTime, Local, TimeZone, Utc};
 use either::Either;
 use enumset::{EnumSet, EnumSetType};
 use fs4::tokio::AsyncFileExt;
-use futures::StreamExt;
+
 use quartz_nbt::{NbtCompound, NbtTag};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::cmp::Reverse;
+use std::fs as stdfs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::Instant;
 use tokio::io::AsyncWriteExt;
 use tokio::task::JoinSet;
-use tokio_util::compat::FuturesAsyncWriteCompatExt;
+use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 use url::Url;
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
-pub struct WorldWithProfile {
-    pub profile: String,
+pub struct WorldWithInstance {
+    pub instance_id: String,
     #[serde(flatten)]
     pub world: World,
 }
@@ -137,8 +142,14 @@ pub enum WorldDetails {
     },
     Server {
         index: usize,
+        server_id: String,
+        source: crate::api::instance::ServerSource,
         address: String,
         pack_status: ServerPackStatus,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        content_kind: Option<String>,
     },
 }
 
@@ -184,33 +195,36 @@ impl From<ServerPackStatus> for Option<bool> {
 pub async fn get_recent_worlds(
     limit: usize,
     display_statuses: EnumSet<DisplayStatus>,
-) -> Result<Vec<WorldWithProfile>> {
+) -> Result<Vec<WorldWithInstance>> {
     let state = State::get().await?;
-    let profiles_dir = state.directories.profiles_dir();
+    let instances_dir = state.directories.instances_dir();
 
-    let mut profiles = Profile::get_all(&state.pool).await?;
-    profiles.sort_by_key(|x| Reverse(x.last_played));
+    let mut instances = crate::state::list_instances(&state.pool).await?;
+    instances.sort_by_key(|x| Reverse(x.instance.last_played));
 
     let mut result = Vec::with_capacity(limit);
 
     let mut least_recent_time = None;
-    for profile in profiles {
-        if result.len() >= limit && profile.last_played < least_recent_time {
+    for instance in instances {
+        if result.len() >= limit
+            && instance.instance.last_played < least_recent_time
+        {
             break;
         }
-        let profile_path = &profile.path;
-        let profile_dir = profiles_dir.join(profile_path);
-        let profile_worlds =
-            get_all_worlds_in_profile(profile_path, &profile_dir).await;
-        if let Err(e) = profile_worlds {
+        let instance_id = &instance.instance.id;
+        let instance_path = &instance.instance.path;
+        let instance_dir = instances_dir.join(instance_path);
+        let instance_worlds =
+            get_all_worlds_in_instance(instance_id, &instance_dir).await;
+        if let Err(e) = instance_worlds {
             tracing::error!(
-                "Failed to get worlds for profile {}: {}",
-                profile_path,
+                "Failed to get worlds for instance {}: {}",
+                instance_id,
                 e
             );
             continue;
         }
-        for world in profile_worlds? {
+        for world in instance_worlds? {
             let is_older = least_recent_time.is_none()
                 || world.last_played < least_recent_time;
             if result.len() >= limit && is_older {
@@ -222,8 +236,8 @@ pub async fn get_recent_worlds(
             if is_older {
                 least_recent_time = world.last_played;
             }
-            result.push(WorldWithProfile {
-                profile: profile_path.clone(),
+            result.push(WorldWithInstance {
+                instance_id: instance_id.clone(),
                 world,
             });
         }
@@ -239,23 +253,56 @@ pub async fn get_recent_worlds(
     Ok(result)
 }
 
-pub async fn get_profile_worlds(profile_path: &str) -> Result<Vec<World>> {
-    get_all_worlds_in_profile(profile_path, &get_full_path(profile_path).await?)
+pub async fn get_instance_worlds(instance_id: &str) -> Result<Vec<World>> {
+    get_all_worlds_in_instance(instance_id, &get_full_path(instance_id).await?)
         .await
 }
 
-async fn get_all_worlds_in_profile(
-    profile_path: &str,
-    profile_dir: &Path,
+async fn resolve_instance_id(instance: &str, state: &State) -> Result<String> {
+    resolve_instance_identity(instance, state)
+        .await
+        .map(|(instance_id, _)| instance_id)
+}
+
+async fn resolve_instance_identity(
+    instance: &str,
+    state: &State,
+) -> Result<(String, String)> {
+    let row = sqlx::query!(
+        "
+		SELECT id, path
+		FROM instances
+		WHERE id = ? OR path = ?
+		ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END
+		LIMIT 1
+		",
+        instance,
+        instance,
+        instance,
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ErrorKind::InputError(format!(
+        "unknown instance id or path {instance}"
+    )))?;
+
+    Ok((row.id, row.path))
+}
+
+#[tracing::instrument(name = "worlds_instance", skip_all, fields(instance_id))]
+async fn get_all_worlds_in_instance(
+    instance_id: &str,
+    instance_dir: &Path,
 ) -> Result<Vec<World>> {
     let mut worlds = vec![];
-    get_singleplayer_worlds_in_profile(profile_dir, &mut worlds).await?;
-    get_server_worlds_in_profile(profile_path, profile_dir, &mut worlds)
+    get_singleplayer_worlds_in_instance(instance_dir, &mut worlds).await?;
+    let state = State::get().await?;
+
+    get_server_worlds_in_instance(instance_id, instance_dir, &mut worlds)
         .await?;
 
-    let state = State::get().await?;
     let attached_data =
-        AttachedWorldData::get_all_for_instance(profile_path, &state.pool)
+        AttachedWorldData::get_all_for_instance(instance_id, &state.pool)
             .await?;
     if !attached_data.is_empty() {
         for world in &mut worlds {
@@ -270,7 +317,7 @@ async fn get_all_worlds_in_profile(
     Ok(worlds)
 }
 
-async fn get_singleplayer_worlds_in_profile(
+async fn get_singleplayer_worlds_in_instance(
     instance_dir: &Path,
     worlds: &mut Vec<World>,
 ) -> Result<()> {
@@ -278,15 +325,24 @@ async fn get_singleplayer_worlds_in_profile(
     if !saves_dir.exists() {
         return Ok(());
     }
-    let mut saves_dir = io::read_dir(saves_dir).await?;
-    while let Some(world_dir) = saves_dir.next_entry().await? {
+    let mut entries = io::read_dir(&saves_dir).await?;
+    let mut tasks = JoinSet::new();
+    while let Some(world_dir) = entries.next_entry().await? {
         let world_path = world_dir.path();
-        let level_dat_path = world_path.join("level.dat");
-        if !level_dat_path.exists() {
+        if !world_path.join("level.dat").exists() {
             continue;
         }
-        if let Ok(world) = read_singleplayer_world(world_path).await {
-            worlds.push(world);
+        tasks.spawn(read_singleplayer_world(world_path).in_current_span());
+    }
+    while let Some(result) = tasks.join_next().await {
+        match result {
+            Ok(Ok(world)) => worlds.push(world),
+            Ok(Err(e)) => {
+                tracing::warn!("Skipping unreadable world: {e}");
+            }
+            Err(e) => {
+                tracing::warn!("World read task panicked: {e}");
+            }
         }
     }
 
@@ -298,12 +354,14 @@ pub async fn get_singleplayer_world(
     world: &str,
 ) -> Result<World> {
     let state = State::get().await?;
-    let profile_path = state.directories.profiles_dir().join(instance);
+    let (instance_id, instance_path) =
+        resolve_instance_identity(instance, &state).await?;
+    let instance_dir = state.directories.instances_dir().join(instance_path);
     let mut world =
-        read_singleplayer_world(get_world_dir(&profile_path, world)).await?;
+        read_singleplayer_world(get_world_dir(&instance_dir, world)).await?;
 
     if let Some(data) = AttachedWorldData::get_for_world(
-        instance,
+        &instance_id,
         world.world_type(),
         world.world_id(),
         &state.pool,
@@ -315,6 +373,11 @@ pub async fn get_singleplayer_world(
     Ok(world)
 }
 
+#[tracing::instrument(
+	name = "singleplayer_world",
+	skip_all,
+	fields(world = %world_path.file_name().unwrap_or_default().to_string_lossy())
+)]
 async fn read_singleplayer_world(world_path: PathBuf) -> Result<World> {
     if let Some(_lock) = try_get_world_session_lock(&world_path).await? {
         read_singleplayer_world_maybe_locked(world_path, false).await
@@ -327,36 +390,36 @@ async fn read_singleplayer_world_maybe_locked(
     world_path: PathBuf,
     locked: bool,
 ) -> Result<World> {
-    #[derive(Deserialize, Debug)]
-    #[serde(rename_all = "PascalCase")]
-    struct LevelDataRoot {
-        data: LevelData,
-    }
-
-    #[derive(Deserialize, Debug)]
-    #[serde(rename_all = "PascalCase")]
-    struct LevelData {
-        #[serde(default)]
-        level_name: String,
-        #[serde(default)]
-        last_played: i64,
-        #[serde(default)]
-        game_type: i32,
-        #[serde(default, rename = "hardcore")]
-        hardcore: bool,
-    }
-
-    let level_data = io::read(world_path.join("level.dat")).await?;
-    let level_data: LevelDataRoot = quartz_nbt::serde::deserialize(
-        &level_data,
+    let raw = io::read(world_path.join("level.dat")).await?;
+    let (root, _) = quartz_nbt::io::read_nbt(
+        &mut Cursor::new(raw),
         quartz_nbt::io::Flavor::GzCompressed,
-    )?
-    .0;
-    let level_data = level_data.data;
+    )?;
 
-    let icon = Some(world_path.join("icon.png")).filter(|i| i.exists());
+    let data =
+        root.get::<_, &NbtCompound>("Data")
+            .context(ErrorKind::InputError(
+                "missing Data tag in level.dat".into(),
+            ))?;
 
-    let game_mode = match level_data.game_type {
+    let level_name = data
+        .get::<_, &str>("LevelName")
+        .unwrap_or_default()
+        .to_string();
+    let last_played = data.get::<_, i64>("LastPlayed").unwrap_or(0);
+    let game_type = data.get::<_, i32>("GameType").unwrap_or(0);
+    let hardcore = read_hardcore(data);
+
+    let icon = if tokio::fs::try_exists(world_path.join("icon.png"))
+        .await
+        .unwrap_or(false)
+    {
+        Some(Either::Left(world_path.join("icon.png")))
+    } else {
+        None
+    };
+
+    let game_mode = match game_type {
         0 => SingleplayerGameMode::Survival,
         1 => SingleplayerGameMode::Creative,
         2 => SingleplayerGameMode::Adventure,
@@ -365,9 +428,9 @@ async fn read_singleplayer_world_maybe_locked(
     };
 
     Ok(World {
-        name: level_data.level_name,
-        last_played: Utc.timestamp_millis_opt(level_data.last_played).single(),
-        icon: icon.map(Either::Left),
+        name: level_name,
+        last_played: Utc.timestamp_millis_opt(last_played).single(),
+        icon,
         display_status: DisplayStatus::Normal,
         details: WorldDetails::Singleplayer {
             path: world_path
@@ -376,44 +439,59 @@ async fn read_singleplayer_world_maybe_locked(
                 .to_string_lossy()
                 .to_string(),
             game_mode,
-            hardcore: level_data.hardcore,
+            hardcore,
             locked,
         },
     })
 }
 
-async fn get_server_worlds_in_profile(
-    profile_path: &str,
-    instance_dir: &Path,
+fn read_hardcore(data: &NbtCompound) -> bool {
+    data.get::<_, &NbtCompound>("difficulty_settings")
+        .and_then(|settings| settings.get::<_, i8>("hardcore"))
+        .or_else(|_| data.get::<_, i8>("hardcore"))
+        .unwrap_or(0)
+        != 0
+}
+
+async fn get_server_worlds_in_instance(
+    instance_id: &str,
+    _instance_dir: &Path,
     worlds: &mut Vec<World>,
 ) -> Result<()> {
-    let servers = servers_data::read(instance_dir).await?;
+    let state = State::get().await?;
+    let metadata = crate::state::get_instance(instance_id, &state.pool)
+        .await?
+        .ok_or(ErrorKind::InputError("unknown instance".to_string()))?;
+    let servers = crate::api::instance::synced_servers::list_server_records(
+        &metadata, &state,
+    )
+    .await?;
     if servers.is_empty() {
         return Ok(());
     }
 
-    let state = State::get().await?;
-    let join_log = server_join_log::get_joins(profile_path, &state.pool)
+    let join_log = server_join_log::get_joins(instance_id, &state.pool)
         .await
         .ok();
 
-    let first_server_index = worlds.len();
     for (index, server) in servers.into_iter().enumerate() {
-        if server.hidden {
+        if server.hidden() {
             // TODO: Figure out whether we want to hide or show direct connect servers
             continue;
         }
+        let address = server.address();
+        let server_id = server.id.clone();
         let world = World {
-            name: server.name,
+            name: server.name(),
             last_played: join_log
                 .as_ref()
                 .and_then(|log| {
-                    let (host, port) = parse_server_address(&server.ip).ok()?;
+                    let (host, port) = parse_server_address(&address).ok()?;
                     log.get(&(host.to_owned(), port))
                 })
                 .copied(),
             icon: server
-                .icon
+                .icon()
                 .and_then(|icon| {
                     Url::parse(&format!("data:image/png;base64,{icon}")).ok()
                 })
@@ -421,42 +499,30 @@ async fn get_server_worlds_in_profile(
             display_status: DisplayStatus::Normal,
             details: WorldDetails::Server {
                 index,
-                address: server.ip,
-                pack_status: server.accept_textures.into(),
+                server_id,
+                source: server.source,
+                address,
+                pack_status: server.accept_textures().into(),
+                project_id: None,
+                content_kind: None,
             },
         };
         worlds.push(world);
     }
-
-    if let Some(join_log) = join_log {
-        let mut futures = JoinSet::new();
-        for (index, world) in worlds.iter().enumerate().skip(first_server_index)
-        {
-            // We can't check for the profile already having a last_played, in case the user joined
-            // the target address directly more recently. This is often the case when using
-            // quick-play before 1.20.
-            if let WorldDetails::Server { address, .. } = &world.details
-                && let Ok((host, port)) = parse_server_address(address)
-            {
-                let host = host.to_owned();
-                futures.spawn(async move {
-                    resolve_server_address(&host, port)
-                        .await
-                        .ok()
-                        .map(|x| (index, x))
-                });
-            }
-        }
-        for (index, address) in futures.join_all().await.into_iter().flatten() {
-            worlds[index].last_played = join_log.get(&address).copied();
-        }
-    }
-
     Ok(())
 }
 
 fn attach_world_data_to_world(world: &mut World, data: &AttachedWorldData) {
     world.display_status = data.display_status;
+    if let WorldDetails::Server {
+        project_id,
+        content_kind,
+        ..
+    } = &mut world.details
+    {
+        *project_id = data.project_id.clone();
+        *content_kind = data.content_kind.clone();
+    }
 }
 
 pub async fn set_world_display_status(
@@ -466,8 +532,9 @@ pub async fn set_world_display_status(
     display_status: DisplayStatus,
 ) -> Result<()> {
     let state = State::get().await?;
+    let instance_id = resolve_instance_id(instance, &state).await?;
     attached_world_data::set_display_status(
-        instance,
+        &instance_id,
         world_type,
         world_id,
         display_status,
@@ -523,57 +590,93 @@ pub async fn reset_world_icon(instance: &Path, world: &str) -> Result<()> {
 
 pub async fn backup_world(instance: &Path, world: &str) -> Result<u64> {
     let world_dir = get_world_dir(instance, world);
-    let _lock = get_world_session_lock(&world_dir).await?;
+    let lock = get_world_session_lock(&world_dir).await?;
     let backups_dir = instance.join("backups");
+    let world = world.to_owned();
+    let cancel = CancellationToken::new();
+    let _cancel_guard = cancel.clone().drop_guard();
 
-    io::create_dir_all(&backups_dir).await?;
+    tokio::task::spawn_blocking(move || -> Result<u64> {
+        let _lock = lock;
+        stdfs::create_dir_all(&backups_dir)?;
+        let name_base = {
+            let now = Local::now();
+            let formatted_time = now.format("%Y-%m-%d_%H-%M-%S");
+            format!("{formatted_time}_{world}")
+        };
+        let output_path = backups_dir.join(find_available_name(
+            &backups_dir,
+            &name_base,
+            ".zip",
+        ));
+        let mut temporary = tempfile::NamedTempFile::new_in(&backups_dir)?;
+        let mut writer = zip::ZipWriter::new(temporary.as_file_mut());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        let mut directories = vec![world_dir.clone()];
+        let mut buffer = vec![0; 256 * 1024];
 
-    let name_base = {
-        let now = Local::now();
-        let formatted_time = now.format("%Y-%m-%d_%H-%M-%S");
-        format!("{formatted_time}_{world}")
-    };
-    let output_path =
-        backups_dir.join(find_available_name(&backups_dir, &name_base, ".zip"));
-
-    let writer = tokio::fs::File::create(&output_path).await?;
-    let mut writer = async_zip::tokio::write::ZipFileWriter::with_tokio(writer);
-
-    let mut walker = WalkDir::new(&world_dir);
-    while let Some(entry) = walker.next().await {
-        let entry = entry.map_err(|e| io::IOError::IOPathError {
-            path: e.path().unwrap().to_string_lossy().to_string(),
-            source: e.into_io().unwrap(),
-        })?;
-        if !entry.file_type().await?.is_file() {
-            continue;
+        while let Some(directory) = directories.pop() {
+            for entry in stdfs::read_dir(&directory)? {
+                if cancel.is_cancelled() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Interrupted,
+                        "world backup cancelled",
+                    )
+                    .into());
+                }
+                let entry = entry?;
+                let file_type = entry.file_type()?;
+                if file_type.is_dir() {
+                    directories.push(entry.path());
+                    continue;
+                }
+                if !file_type.is_file() || entry.file_name() == "session.lock" {
+                    continue;
+                }
+                let path = entry.path();
+                let zip_filename = format!(
+                    "{world}/{}",
+                    path.strip_prefix(&world_dir)?
+                        .display()
+                        .to_string()
+                        .replace('\\', "/")
+                );
+                writer.start_file(zip_filename, options)?;
+                let mut source = stdfs::File::open(&path)?;
+                loop {
+                    if cancel.is_cancelled() {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::Interrupted,
+                            "world backup cancelled",
+                        )
+                        .into());
+                    }
+                    let count = std::io::Read::read(&mut source, &mut buffer)?;
+                    if count == 0 {
+                        break;
+                    }
+                    std::io::Write::write_all(&mut writer, &buffer[..count])?;
+                }
+            }
         }
-        if entry.file_name() == "session.lock" {
-            continue;
-        }
-        let zip_filename = format!(
-            "{world}/{}",
-            entry
-                .path()
-                .strip_prefix(&world_dir)?
-                .display()
-                .to_string()
-                .replace('\\', "/")
-        );
-        let mut stream = writer
-            .write_entry_stream(
-                ZipEntryBuilder::new(zip_filename.into(), Compression::Deflate)
-                    .build(),
+
+        writer.finish()?;
+        let size = temporary.as_file().metadata()?.len();
+        if cancel.is_cancelled() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "world backup cancelled",
             )
-            .await?
-            .compat_write();
-        let mut source = tokio::fs::File::open(entry.path()).await?;
-        tokio::io::copy(&mut source, &mut stream).await?;
-        stream.into_inner().close().await?;
-    }
-
-    writer.close().await?;
-    Ok(io::metadata(output_path).await?.len())
+            .into());
+        }
+        temporary
+            .persist_noclobber(output_path)
+            .map_err(|error| error.error)?;
+        Ok(size)
+    })
+    .await?
 }
 
 fn find_available_name(dir: &Path, file_name: &str, extension: &str) -> String {
@@ -680,17 +783,18 @@ async fn get_world_session_lock(world: &Path) -> Result<tokio::fs::File> {
         .await?;
     file.write_all("☃".as_bytes()).await?;
     file.sync_all().await?;
-    let locked = file.try_lock_exclusive()?;
-    locked.then_some(file).ok_or_else(|| {
-        io::IOError::IOPathError {
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs4::TryLockError::WouldBlock) => Err(io::IOError::IOPathError {
             source: std::io::Error::new(
                 std::io::ErrorKind::ResourceBusy,
                 "already locked by Minecraft",
             ),
             path: lock_path.to_string_lossy().into_owned(),
         }
-        .into()
-    })
+        .into()),
+        Err(fs4::TryLockError::Error(error)) => Err(error.into()),
+    }
 }
 
 async fn try_get_world_session_lock(
@@ -703,181 +807,176 @@ async fn try_get_world_session_lock(
         .open(world.join("session.lock"))
         .await?;
     file.sync_all().await?;
-    let locked = file.try_lock_exclusive()?;
-    Ok(locked.then_some(file))
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs4::TryLockError::WouldBlock) => Ok(None),
+        Err(fs4::TryLockError::Error(error)) => Err(error.into()),
+    }
 }
 
-pub async fn add_server_to_profile(
-    profile_path: &Path,
+pub async fn add_server_to_instance(
+    instance_id: &str,
     name: String,
     address: String,
     pack_status: ServerPackStatus,
+    project_id: Option<String>,
+    content_kind: Option<String>,
 ) -> Result<usize> {
-    let mut servers = servers_data::read(profile_path).await?;
-    let insert_index = servers
-        .iter()
-        .position(|x| x.hidden)
-        .unwrap_or(servers.len());
-    servers.insert(
-        insert_index,
-        servers_data::ServerData {
-            name,
-            ip: address,
-            accept_textures: pack_status.into(),
-            hidden: false,
-            icon: None,
-        },
+    let state = State::get().await?;
+    let (instance_id, _) =
+        resolve_instance_identity(instance_id, &state).await?;
+    let metadata = crate::state::get_instance(&instance_id, &state.pool)
+        .await?
+        .ok_or(ErrorKind::InputError("unknown instance".to_string()))?;
+    let data = crate::api::instance::synced_servers::server_data(
+        name,
+        address.clone(),
+        pack_status.into(),
     );
-    servers_data::write(profile_path, &servers).await?;
+    let server_id = crate::api::instance::synced_servers::add_user_server(
+        &metadata, data, &state,
+    )
+    .await?;
+    let insert_index =
+        crate::api::instance::synced_servers::list_server_records(
+            &metadata, &state,
+        )
+        .await?
+        .iter()
+        .position(|server| server.id == server_id)
+        .unwrap_or(0);
+
+    if project_id.is_some() || content_kind.is_some() {
+        if let Some(project_id) = &project_id {
+            attached_world_data::set_project_id(
+                &instance_id,
+                WorldType::Server,
+                &address,
+                project_id,
+                &state.pool,
+            )
+            .await?;
+        }
+        if let Some(content_kind) = &content_kind {
+            attached_world_data::set_content_kind(
+                &instance_id,
+                WorldType::Server,
+                &address,
+                content_kind,
+                &state.pool,
+            )
+            .await?;
+        }
+    }
+
     Ok(insert_index)
 }
 
-pub async fn edit_server_in_profile(
-    profile_path: &Path,
+pub async fn ensure_managed_server_in_instance(
+    instance_id: &str,
+    name: String,
+    address: String,
+) -> Result<()> {
+    let state = State::get().await?;
+    let (instance_id, _) =
+        resolve_instance_identity(instance_id, &state).await?;
+    let metadata = crate::state::get_instance(&instance_id, &state.pool)
+        .await?
+        .ok_or(ErrorKind::InputError("unknown instance".to_string()))?;
+    let data =
+        crate::api::instance::synced_servers::server_data(name, address, None);
+    crate::api::instance::synced_servers::ensure_managed_server(
+        &metadata, data, &state,
+    )
+    .await
+}
+
+pub async fn edit_server_in_instance(
+    instance_id: &str,
     index: usize,
     name: String,
     address: String,
     pack_status: ServerPackStatus,
 ) -> Result<()> {
-    let mut servers = servers_data::read(profile_path).await?;
-    let server =
-        servers
-            .get_mut(index)
-            .filter(|x| !x.hidden)
-            .ok_or_else(|| {
-                ErrorKind::InputError(format!(
-                    "No editable server at index {index}"
-                ))
-                .as_error()
-            })?;
-    server.name = name;
-    server.ip = address;
-    server.accept_textures = pack_status.into();
-    servers_data::write(profile_path, &servers).await?;
-    Ok(())
+    let state = State::get().await?;
+    let (instance_id, _) =
+        resolve_instance_identity(instance_id, &state).await?;
+    let metadata = crate::state::get_instance(&instance_id, &state.pool)
+        .await?
+        .ok_or(ErrorKind::InputError("unknown instance".to_string()))?;
+    crate::api::instance::synced_servers::update_server_by_index(
+        &metadata,
+        index,
+        name,
+        address,
+        pack_status.into(),
+        &state,
+    )
+    .await
 }
 
-pub async fn remove_server_from_profile(
-    profile_path: &Path,
+pub async fn remove_server_from_instance(
+    instance_id: &str,
     index: usize,
 ) -> Result<()> {
-    let mut servers = servers_data::read(profile_path).await?;
-    if servers.get(index).filter(|x| !x.hidden).is_none() {
-        return Err(ErrorKind::InputError(format!(
-            "No removable server at index {index}"
-        ))
-        .into());
-    }
-    servers.remove(index);
-    servers_data::write(profile_path, &servers).await?;
-    Ok(())
+    let state = State::get().await?;
+    let (instance_id, _) =
+        resolve_instance_identity(instance_id, &state).await?;
+    let metadata = crate::state::get_instance(&instance_id, &state.pool)
+        .await?
+        .ok_or(ErrorKind::InputError("unknown instance".to_string()))?;
+    crate::api::instance::synced_servers::remove_server_by_index(
+        &metadata, index, &state,
+    )
+    .await
 }
 
-mod servers_data {
-    use crate::Result;
-    use crate::util::io;
-    use serde::{Deserialize, Serialize};
-    use std::path::Path;
-
-    #[derive(Serialize, Deserialize, Debug, Clone)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ServerData {
-        #[serde(default)]
-        pub hidden: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub icon: Option<String>,
-        #[serde(default)]
-        pub ip: String,
-        #[serde(default)]
-        pub name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub accept_textures: Option<bool>,
-    }
-
-    pub async fn read(instance_dir: &Path) -> Result<Vec<ServerData>> {
-        #[derive(Deserialize, Debug)]
-        struct ServersData {
-            #[serde(default)]
-            servers: Vec<ServerData>,
-        }
-
-        let servers_dat_path = instance_dir.join("servers.dat");
-        if !servers_dat_path.exists() {
-            return Ok(vec![]);
-        }
-        let servers_data = io::read(servers_dat_path).await?;
-        let servers_data: ServersData = quartz_nbt::serde::deserialize(
-            &servers_data,
-            quartz_nbt::io::Flavor::Uncompressed,
-        )?
-        .0;
-        Ok(servers_data.servers)
-    }
-
-    pub async fn write(
-        instance_dir: &Path,
-        servers: &[ServerData],
-    ) -> Result<()> {
-        #[derive(Serialize, Debug)]
-        struct ServersData<'a> {
-            servers: &'a [ServerData],
-        }
-
-        let servers_dat_path = instance_dir.join("servers.dat");
-        let data = quartz_nbt::serde::serialize(
-            &ServersData { servers },
-            None,
-            quartz_nbt::io::Flavor::Uncompressed,
-        )?;
-        io::write(servers_dat_path, data).await?;
-        Ok(())
-    }
-}
-
-pub async fn get_profile_protocol_version(
-    profile: &str,
+pub async fn get_instance_protocol_version(
+    instance_id: &str,
 ) -> Result<Option<ProtocolVersion>> {
-    let mut profile = super::profile::get(profile).await?.ok_or_else(|| {
-        ErrorKind::UnmanagedProfileError(format!(
-            "Could not find profile {profile}"
-        ))
-    })?;
-    if profile.install_stage != ProfileInstallStage::Installed {
+    let metadata = crate::api::instance::get(instance_id).await?.ok_or(
+        ErrorKind::InputError(format!("could not find instance {instance_id}")),
+    )?;
+    if metadata.instance.install_stage != InstanceInstallStage::Installed {
         return Ok(None);
     }
 
-    if let Some(protocol_version) = profile.protocol_version {
+    if let Some(protocol_version) =
+        metadata.applied_content_set.protocol_version
+    {
         return Ok(Some(ProtocolVersion::modern(protocol_version)));
     }
     if let Some(protocol_version) =
-        OLD_PROTOCOL_VERSIONS.get(&profile.game_version)
+        OLD_PROTOCOL_VERSIONS.get(&metadata.applied_content_set.game_version)
     {
         return Ok(Some(*protocol_version));
     }
 
-    let minecraft = crate::api::metadata::get_minecraft_versions().await?;
-    let version_index = minecraft
-        .versions
-        .iter()
-        .position(|it| it.id == profile.game_version)
-        .ok_or(ErrorKind::LauncherError(format!(
-            "Invalid game version: {}",
-            profile.game_version
-        )))?;
+    let state = State::get().await?;
+    let (minecraft, version_index) =
+        crate::launcher::resolve_minecraft_manifest(
+            &metadata.applied_content_set.game_version,
+            &state,
+        )
+        .await?;
     let version = &minecraft.versions[version_index];
 
     let loader_version = get_loader_version_from_profile(
-        &profile.game_version,
-        profile.loader,
-        profile.loader_version.as_deref(),
+        &metadata.applied_content_set.game_version,
+        metadata.applied_content_set.loader,
+        metadata.applied_content_set.loader_version.as_deref(),
+        &state.directories,
     )
     .await?;
-    if profile.loader != ModLoader::Vanilla && loader_version.is_none() {
+    if metadata.applied_content_set.loader != ModLoader::Vanilla
+        && loader_version.is_none()
+    {
         return Ok(None);
     }
 
-    let version_jar =
-        loader_version.as_ref().map_or(version.id.clone(), |it| {
+    let version_jar = loader_version
+        .as_ref()
+        .map_or(version.id.to_string(), |it| {
             format!("{}-{}", version.id.clone(), it.id.clone())
         });
 
@@ -893,13 +992,29 @@ pub async fn get_profile_protocol_version(
 
     let version = launcher::read_protocol_version_from_jar(client_path).await?;
     if version.is_some() {
-        profile.protocol_version = version;
-        profile.upsert(&state.pool).await?;
+        crate::state::instances::commands::set_applied_content_set_protocol_version(
+            &metadata.instance.id,
+            version,
+            &state.pool,
+        )
+        .await?;
     }
     Ok(version.map(ProtocolVersion::modern))
 }
 
 pub async fn get_server_status(
+    address: &str,
+    protocol_version: Option<ProtocolVersion>,
+) -> Result<ServerStatus> {
+    tracing::debug!(
+        "Pinging {address} with protocol version {protocol_version:?}"
+    );
+
+    get_server_status_old(address, protocol_version).await
+    // get_server_status_new(address, protocol_version).await
+}
+
+async fn get_server_status_old(
     address: &str,
     protocol_version: Option<ProtocolVersion>,
 ) -> Result<ServerStatus> {
@@ -915,4 +1030,142 @@ pub async fn get_server_status(
         protocol_version,
     )
     .await
+}
+
+async fn _get_server_status_new(
+    address: &str,
+    protocol_version: Option<ProtocolVersion>,
+) -> Result<ServerStatus> {
+    let (address, port) = match address.rsplit_once(':') {
+        Some((addr, port)) => {
+            let port = port
+                .parse::<u16>()
+                .context(ErrorKind::InputError("invalid port number".into()))?;
+            (addr, port)
+        }
+        None => (address, 25565),
+    };
+
+    let mut builder = async_minecraft_ping::ConnectionConfig::build(address)
+        .with_port(port)
+        .with_srv_lookup();
+
+    if let Some(version) = protocol_version {
+        builder = builder.with_protocol_version(version.version as usize)
+    }
+
+    let conn = builder
+        .connect()
+        .await
+        .context(ErrorKind::InputError("failed to connect to server".into()))?;
+
+    let ping_conn = conn
+        .status()
+        .await
+        .context(ErrorKind::InputError("failed to get server status".into()))?;
+    let status = &ping_conn.status;
+    let description = match &status.description {
+        ServerDescription::Plain(text) => {
+            serde_json::value::to_raw_value(&text).ok()
+        }
+        ServerDescription::Object { text } => {
+            // TODO: `text` always seems to be empty?
+            RawValue::from_string(text.clone()).ok()
+        }
+    };
+
+    let players = ServerPlayers {
+        max: status.players.max,
+        online: status.players.online,
+        sample: status
+            .players
+            .sample
+            .as_ref()
+            .map(|sample| {
+                sample
+                    .iter()
+                    .map(|player| ServerGameProfile {
+                        id: player.id.clone(),
+                        name: player.name.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let version = ServerVersion {
+        name: status.version.name.clone(),
+        protocol: status.version.protocol,
+        legacy: false,
+    };
+    let favicon = status.favicon.as_ref().and_then(|url| url.parse().ok());
+
+    let latency = {
+        let start = Instant::now();
+        let ping_magic = Utc::now().timestamp_millis().cast_unsigned();
+        ping_conn
+            .ping(ping_magic)
+            .await
+            .context(ErrorKind::InputError("failed to do ping".into()))?;
+        start.elapsed().as_millis() as i64
+    };
+
+    Ok(ServerStatus {
+        description,
+        players: Some(players),
+        version: Some(version),
+        favicon,
+        enforces_secure_chat: false,
+        ping: Some(latency),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::backup_world;
+    use std::fs;
+    use std::io::Read;
+
+    #[tokio::test]
+    async fn backup_world_preserves_files_and_leaves_only_completed_zip() {
+        let instance = tempfile::tempdir().unwrap();
+        let world = instance.path().join("saves/World");
+        fs::create_dir_all(world.join("region/nested")).unwrap();
+        let level_data = b"world level data\0\xff";
+        let region_data: Vec<u8> =
+            (0..600_000).map(|index| (index % 251) as u8).collect();
+        fs::write(world.join("level.dat"), level_data).unwrap();
+        fs::write(world.join("region/nested/r.0.0.mca"), &region_data).unwrap();
+        fs::write(world.join("session.lock"), b"excluded root lock").unwrap();
+        fs::write(world.join("region/session.lock"), b"excluded nested lock")
+            .unwrap();
+
+        let size = backup_world(instance.path(), "World").await.unwrap();
+
+        let backups: Vec<_> = fs::read_dir(instance.path().join("backups"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(backups.len(), 1, "unexpected partial backup artifacts");
+        assert_eq!(backups[0].extension().unwrap(), "zip");
+        assert_eq!(fs::metadata(&backups[0]).unwrap().len(), size);
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(&backups[0]).unwrap()).unwrap();
+        assert_eq!(archive.len(), 2);
+        let mut names: Vec<_> = archive
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["World/level.dat", "World/region/nested/r.0.0.mca"]);
+        for (name, expected) in [
+            ("World/level.dat", level_data.as_slice()),
+            ("World/region/nested/r.0.0.mca", region_data.as_slice()),
+        ] {
+            let mut entry = archive.by_name(name).unwrap();
+            assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
+            let mut actual = Vec::new();
+            entry.read_to_end(&mut actual).unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
 }

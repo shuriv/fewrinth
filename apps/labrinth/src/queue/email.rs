@@ -3,12 +3,15 @@ use crate::database::models::notification_item::DBNotification;
 use crate::database::models::notifications_deliveries_item::DBNotificationDelivery;
 use crate::database::models::notifications_template_item::NotificationTemplate;
 use crate::database::models::user_item::DBUser;
-use crate::database::redis::RedisPool;
+use crate::database::{PgPool, PgTransaction};
+use crate::env::ENV;
 use crate::models::notifications::{NotificationBody, NotificationType};
 use crate::models::v3::notifications::{
     NotificationChannel, NotificationDeliveryStatus,
 };
 use crate::routes::ApiError;
+use crate::util::error::ApiContext as _;
+use crate::util::error::Context as _;
 use chrono::Utc;
 use futures::stream::{FuturesUnordered, StreamExt};
 use lettre::message::Mailbox;
@@ -16,12 +19,12 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use reqwest::Client;
-use sqlx::PgPool;
 use std::sync::Arc;
 use thiserror::Error;
 use tokio::sync::Mutex as TokioMutex;
 use tokio::sync::Semaphore;
 use tracing::{error, info, instrument, warn};
+use xredis::RedisPool;
 
 const EMAIL_RETRY_DELAY_SECONDS: i64 = 10;
 
@@ -36,16 +39,16 @@ impl Mailer {
     ) -> Result<Arc<AsyncSmtpTransport<Tokio1Executor>>, MailError> {
         let maybe_transport = match self {
             Mailer::Uninitialized => {
-                let username = dotenvy::var("SMTP_USERNAME")?;
-                let password = dotenvy::var("SMTP_PASSWORD")?;
-                let host = dotenvy::var("SMTP_HOST")?;
-                let port =
-                    dotenvy::var("SMTP_PORT")?.parse::<u16>().unwrap_or(465);
+                let username = &ENV.SMTP_USERNAME;
+                let password = &ENV.SMTP_PASSWORD;
+                let host = &ENV.SMTP_HOST;
+                let port = ENV.SMTP_PORT;
 
-                let creds = (!username.is_empty())
-                    .then(|| Credentials::new(username, password));
+                let creds = (!username.is_empty()).then(|| {
+                    Credentials::new(username.clone(), password.clone())
+                });
 
-                let tls_setting = match dotenvy::var("SMTP_TLS")?.as_str() {
+                let tls_setting = match ENV.SMTP_TLS.as_str() {
                     "none" => Tls::None,
                     "opportunistic_start_tls" => Tls::Opportunistic(
                         TlsParameters::new(host.to_string())?,
@@ -65,7 +68,7 @@ impl Mailer {
                 };
 
                 let mut mailer =
-                    AsyncSmtpTransport::<Tokio1Executor>::relay(&host)?
+                    AsyncSmtpTransport::<Tokio1Executor>::relay(host)?
                         .port(port)
                         .tls(tls_setting);
 
@@ -101,8 +104,6 @@ impl Mailer {
 
 #[derive(Error, Debug)]
 pub enum MailError {
-    #[error("Environment Error")]
-    Env(#[from] dotenvy::Error),
     #[error("Mail Error: {0}")]
     Mail(#[from] lettre::error::Error),
     #[error("Address Parse Error: {0}")]
@@ -135,7 +136,7 @@ impl EmailQueue {
             pg,
             redis,
             mailer: Arc::new(TokioMutex::new(Mailer::Uninitialized)),
-            identity: templates::MailingIdentity::from_env()?,
+            identity: templates::MailingIdentity::from_env(),
             client: Client::builder()
                 .user_agent("Modrinth")
                 .build()
@@ -151,7 +152,13 @@ impl EmailQueue {
     /// Returns `Ok(false)` if no emails were processed, `Ok(true)` if some were processed.
     #[instrument(name = "EmailQueue::index", skip_all)]
     pub async fn index(&self, limit: i64) -> Result<bool, ApiError> {
-        let transport = self.mailer.lock().await.to_transport().await?;
+        let transport = self
+            .mailer
+            .lock()
+            .await
+            .to_transport()
+            .await
+            .internal_context("creating email transport")?;
 
         let begin = std::time::Instant::now();
 
@@ -160,7 +167,8 @@ impl EmailQueue {
             limit,
             &self.pg,
         )
-        .await?;
+        .await
+        .internal_context("creating email transport")?;
 
         if deliveries.is_empty() {
             return Ok(false);
@@ -172,7 +180,9 @@ impl EmailQueue {
         // ballooning the error rate.
         for d in deliveries.iter_mut().filter(|d| d.attempt_count >= 3) {
             d.status = NotificationDeliveryStatus::PermanentlyFailed;
-            d.update(&self.pg).await?;
+            d.update(&self.pg).await.internal_context(
+                "marking exhausted email delivery as failed",
+            )?;
         }
 
         // We hold a FOR UPDATE lock on the rows here, so no other workers are accessing them
@@ -184,7 +194,9 @@ impl EmailQueue {
             .map(|d| d.notification_id)
             .collect::<Vec<_>>();
         let notifications =
-            DBNotification::get_many(&notification_ids, &self.pg).await?;
+            DBNotification::get_many(&notification_ids, &self.pg)
+                .await
+                .internal_context("fetching notifications from database")?;
 
         // For all notifications we collected, fill out the template
         // and send it via SMTP in parallel.
@@ -202,19 +214,33 @@ impl EmailQueue {
             let seq = Arc::clone(&sequential_processing);
 
             futures.push(async move {
-                let mut txn = this.pg.begin().await?;
+                let mut txn = this
+                    .pg
+                    .begin()
+                    .await
+                    .internal_context("starting database transaction")?;
 
-                let maybe_user = DBUser::get_id(
-                    notification.user_id,
-                    &mut *txn,
-                    &this.redis,
-                )
-                .await?;
+                let maybe_user =
+                    DBUser::get_id(notification.user_id, &mut txn, &this.redis)
+                        .await
+                        .internal_context("fetching user from database")?;
 
-                let Some(mailbox) = maybe_user
-                    .and_then(|user| user.email)
-                    .and_then(|email| email.parse().ok())
-                else {
+                let Some(user) = maybe_user else {
+                    return Ok((
+                        notification.id,
+                        NotificationDeliveryStatus::SkippedPreferences,
+                    ));
+                };
+
+                // user email is new email at this point, pull old email from the notification body
+                let mailbox = match &notification.body {
+                    NotificationBody::EmailChanged { to_email, .. } => {
+                        to_email.parse().ok()
+                    }
+                    _ => user.email.and_then(|email| email.parse().ok()),
+                };
+
+                let Some(mailbox) = mailbox else {
                     return Ok((
                         notification.id,
                         NotificationDeliveryStatus::SkippedPreferences,
@@ -272,7 +298,9 @@ impl EmailQueue {
                         };
 
                         delivery.attempt_count += 1;
-                        delivery.update(&self.pg).await?;
+                        delivery.update(&self.pg).await.internal_context(
+                            "updating processed email delivery",
+                        )?;
                     }
                 }
 
@@ -287,7 +315,10 @@ impl EmailQueue {
             delivery.next_attempt = Utc::now()
                 + chrono::Duration::seconds(EMAIL_RETRY_DELAY_SECONDS);
 
-            delivery.update(&self.pg).await?;
+            delivery
+                .update(&self.pg)
+                .await
+                .internal_context("scheduling email delivery retry")?;
         }
 
         info!(
@@ -301,12 +332,18 @@ impl EmailQueue {
 
     pub async fn send_one(
         &self,
-        txn: &mut sqlx::PgTransaction<'_>,
+        txn: &mut PgTransaction<'_>,
         notification: NotificationBody,
         user_id: DBUserId,
         address: Mailbox,
     ) -> Result<NotificationDeliveryStatus, ApiError> {
-        let transport = self.mailer.lock().await.to_transport().await?;
+        let transport = self
+            .mailer
+            .lock()
+            .await
+            .to_transport()
+            .await
+            .internal_context("creating email transport")?;
         self.send_one_with_transport(
             txn,
             transport,
@@ -319,7 +356,7 @@ impl EmailQueue {
 
     async fn send_one_with_transport(
         &self,
-        txn: &mut sqlx::PgTransaction<'_>,
+        txn: &mut PgTransaction<'_>,
         transport: Arc<AsyncSmtpTransport<Tokio1Executor>>,
         notification: NotificationBody,
         user_id: DBUserId,
@@ -330,10 +367,11 @@ impl EmailQueue {
 
         let Some(template) = NotificationTemplate::list_channel(
             NotificationChannel::Email,
-            &mut **txn,
+            &mut *txn,
             &self.redis,
         )
-        .await?
+        .await
+        .internal_context("creating email transport")?
         .into_iter()
         .find(|t| t.notification_type == notification.notification_type()) else {
             return Ok(NotificationDeliveryStatus::SkippedDefault);
@@ -349,7 +387,8 @@ impl EmailQueue {
             self.identity.clone(),
             address,
         )
-        .await?;
+        .await
+        .api_context("executing `templates::build_email`")?;
 
         let send_result = transport.send(message).await;
 

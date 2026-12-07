@@ -1,136 +1,204 @@
 <template>
 	<div class="flex flex-col gap-4">
-		<div class="flex flex-col justify-between gap-3 lg:flex-row">
-			<div class="iconified-input flex-1 lg:max-w-md">
-				<SearchIcon aria-hidden="true" class="text-lg" />
-				<input
-					v-model="query"
-					class="h-[40px]"
-					autocomplete="off"
-					spellcheck="false"
-					type="text"
-					:placeholder="formatMessage(messages.searchPlaceholder)"
-					@input="goToPage(1)"
-				/>
-				<Button v-if="query" class="r-btn" @click="() => (query = '')">
-					<XIcon />
+		<ModerationQueueToolbar
+			v-model="query"
+			:page="currentPage"
+			:total-pages="totalPages"
+			:loading="pending"
+			@search="goToPage(1)"
+			@switch-page="goToPage"
+		>
+			<template #actions>
+				<Combobox
+					v-model="currentFilterType"
+					class="!w-full flex-grow sm:!w-[280px] sm:flex-grow-0 lg:!w-[280px]"
+					trigger-type="base"
+					trigger-size="lg"
+					:options="filterTypes"
+					:placeholder="formatMessage(commonMessages.filterByLabel)"
+					@select="goToPage(1)"
+				>
+					<template #selected>
+						<span class="flex flex-row gap-2 align-middle font-semibold">
+							<ListFilterIcon class="size-5 flex-shrink-0 text-secondary" />
+							<ModerationFilterCount
+								:label="currentFilterType"
+								:count="totalProjects"
+								:loading="pending"
+							/>
+						</span>
+					</template>
+				</Combobox>
+
+				<Combobox
+					v-model="currentSortType"
+					class="!w-full flex-grow sm:!w-[240px] sm:flex-grow-0"
+					trigger-type="base"
+					trigger-size="lg"
+					:options="sortTypes"
+					:placeholder="formatMessage(commonMessages.sortByLabel)"
+					@select="goToPage(1)"
+				>
+					<template #selected>
+						<span class="flex flex-row gap-2 align-middle font-semibold">
+							<SortAscIcon
+								v-if="
+									['Oldest', 'First submitted', 'Least external deps'].includes(currentSortType)
+								"
+								class="size-5 flex-shrink-0 text-secondary"
+							/>
+							<SortDescIcon v-else class="size-5 flex-shrink-0 text-secondary" />
+							<span class="truncate text-contrast">{{ currentSortType }}</span>
+						</span>
+					</template>
+				</Combobox>
+
+				<Combobox
+					v-model="itemsPerPage"
+					class="!w-full flex-grow sm:!w-[160px] sm:flex-grow-0 lg:!w-[140px]"
+					trigger-type="base"
+					trigger-size="lg"
+					:options="itemsPerPageOptions"
+					placeholder="Items per page"
+					@select="goToPage(1)"
+				>
+					<template #selected>
+						<span class="flex flex-row gap-2 align-middle font-semibold">
+							<span class="truncate text-contrast">{{ itemsPerPage }} items</span>
+						</span>
+					</template>
+				</Combobox>
+
+				<Button
+					type="outlined"
+					class="flex !h-[40px] w-full items-center justify-center gap-2 sm:w-auto"
+					@click="openModerateByIdsModal"
+				>
+					<ListFilterIcon class="flex-shrink-0" />
+					Moderate by IDs
 				</Button>
-			</div>
 
-			<div v-if="totalPages > 1" class="hidden flex-1 justify-center lg:flex">
-				<Pagination :page="currentPage" :count="totalPages" @switch-page="goToPage" />
-				<ConfettiExplosion v-if="visible" />
-			</div>
-
-			<div class="flex flex-col justify-end gap-2 sm:flex-row lg:flex-shrink-0">
-				<div class="flex flex-col gap-2 sm:flex-row">
-					<Combobox
-						v-model="currentFilterType"
-						class="!w-full flex-grow sm:!w-[280px] sm:flex-grow-0 lg:!w-[280px]"
-						:options="filterTypes"
-						:placeholder="formatMessage(messages.filterBy)"
-						@select="goToPage(1)"
-					>
-						<template #selected>
-							<span class="flex flex-row gap-2 align-middle font-semibold">
-								<ListFilterIcon class="size-5 flex-shrink-0 text-secondary" />
-								<span class="truncate text-contrast"
-									>{{ currentFilterType }} ({{ filteredProjects.length }})</span
-								>
-							</span>
-						</template>
-					</Combobox>
-
-					<Combobox
-						v-model="currentSortType"
-						class="!w-full flex-grow sm:!w-[150px] sm:flex-grow-0 lg:!w-[150px]"
-						:options="sortTypes"
-						:placeholder="formatMessage(messages.sortBy)"
-						@select="goToPage(1)"
-					>
-						<template #selected>
-							<span class="flex flex-row gap-2 align-middle font-semibold">
-								<SortAscIcon
-									v-if="currentSortType === 'Oldest'"
-									class="size-5 flex-shrink-0 text-secondary"
-								/>
-								<SortDescIcon v-else class="size-5 flex-shrink-0 text-secondary" />
-								<span class="truncate text-contrast">{{ currentSortType }}</span>
-							</span>
-						</template>
-					</Combobox>
+				<Button
+					type="colored"
+					color="orange"
+					size="lg"
+					class="w-full sm:w-auto"
+					:disabled="pending || paginatedProjects?.length === 0"
+					@click="moderateAllInFilter()"
+				>
+					<ScaleIcon />
+					<span class="hidden sm:inline">{{ formatMessage(messages.moderate) }}</span>
+					<span class="sm:hidden">Moderate</span>
+				</Button>
+			</template>
+			<template #meta>
+				<div v-if="totalProjects > 0">
+					Showing {{ formatNumber(pageStart) }}–{{ formatNumber(pageEnd) }} of
+					{{ formatNumber(totalProjects) }}
+					{{
+						currentFilterType === DEFAULT_FILTER_TYPE ? 'projects' : currentFilterType.toLowerCase()
+					}}
 				</div>
+				<div class="flex items-center gap-2 text-sm font-semibold text-secondary">
+					<Toggle id="moderation-exclude-technical-review" v-model="excludeTechnicalReview" small />
+					<label class="cursor-pointer" for="moderation-exclude-technical-review">
+						{{ formatMessage(messages.excludeTechnicalReview) }}
+					</label>
+				</div>
+			</template>
+		</ModerationQueueToolbar>
 
-				<ButtonStyled color="orange" class="w-full sm:w-auto">
-					<button
-						class="flex !h-[40px] w-full items-center justify-center gap-2 sm:w-auto"
-						:disabled="paginatedProjects?.length === 0"
-						@click="moderateAllInFilter()"
-					>
-						<ScaleIcon class="flex-shrink-0" />
-						<span class="hidden sm:inline">{{ formatMessage(messages.moderate) }}</span>
-						<span class="sm:hidden">Moderate</span>
-					</button>
-				</ButtonStyled>
-			</div>
-		</div>
+		<ConfettiExplosion v-if="visible" />
+		<QueueSummaryModal
+			ref="queueSummaryModal"
+			:completed-ids="moderationQueue.currentQueue.completed"
+			:skipped-ids="moderationQueue.currentQueue.skipped"
+			@review-skipped="reviewSkippedQueue"
+		/>
+		<ModerateByIdsModal
+			ref="moderateByIdsModal"
+			:skip-processed-ids="
+				!modSettings.get(moderationSettings.General.IncludeNonProcessingProjects)
+			"
+			@apply="startModeratingByIds"
+		/>
 
-		<div v-if="totalPages > 1" class="flex justify-center lg:hidden">
-			<Pagination :page="currentPage" :count="totalPages" @switch-page="goToPage" />
-			<ConfettiExplosion v-if="visible" />
-		</div>
-
-		<div class="flex flex-col gap-4">
-			<div v-if="paginatedProjects.length === 0" class="universal-card h-24 animate-pulse"></div>
+		<ModerationQueueSkeleton v-if="pending" />
+		<EmptyState
+			v-else-if="loadError"
+			type="no-tasks"
+			heading="Failed to load projects"
+			:description="loadErrorMessage"
+		/>
+		<EmptyState
+			v-else-if="paginatedProjects.length === 0"
+			:type="!!query ? 'no-search-result' : 'no-tasks'"
+			:heading="emptyStateHeading"
+			:description="emptyStateDescription"
+		/>
+		<div v-else class="flex flex-col gap-3">
 			<ModerationQueueCard
 				v-for="item in paginatedProjects"
-				v-else
 				:key="item.project.id"
 				:queue-entry="item"
-				:owner="item.owner"
-				:org="item.org"
+				:show-external-dependencies="currentFilterType === MODPACK_FILTER_TYPE"
 				@start-from-project="startFromProject"
 			/>
 		</div>
 
-		<div v-if="totalPages > 1" class="mt-4 flex justify-center">
+		<div v-if="totalPages > 1" class="flex justify-end">
 			<Pagination :page="currentPage" :count="totalPages" @switch-page="goToPage" />
 		</div>
 	</div>
 </template>
 <script setup lang="ts">
+import type { Labrinth } from '@modrinth/api-client'
+import { ListFilterIcon, ScaleIcon, SortAscIcon, SortDescIcon } from '@modrinth/assets'
+import { moderationSettings } from '@modrinth/moderation'
+import { Button } from '@modrinth/ui'
 import {
-	ListFilterIcon,
-	ScaleIcon,
-	SearchIcon,
-	SortAscIcon,
-	SortDescIcon,
-	XIcon,
-} from '@modrinth/assets'
-import {
-	Button,
-	ButtonStyled,
 	Combobox,
 	type ComboboxOption,
+	commonMessages,
 	defineMessages,
+	EmptyState,
+	injectLoadingState,
+	injectModrinthClient,
 	injectNotificationManager,
 	Pagination,
+	Toggle,
+	useFormatNumber,
 	useVIntl,
 } from '@modrinth/ui'
-import Fuse from 'fuse.js'
+import { useQuery } from '@tanstack/vue-query'
 import ConfettiExplosion from 'vue-confetti-explosion'
+import type { LocationQueryValue } from 'vue-router'
 
+import ModerateByIdsModal from '~/components/ui/moderation/ModerateByIdsModal.vue'
+import ModerationFilterCount from '~/components/ui/moderation/ModerationFilterCount.vue'
 import ModerationQueueCard from '~/components/ui/moderation/ModerationQueueCard.vue'
-import { enrichProjectBatch, type ModerationProject } from '~/helpers/moderation.ts'
-import { useModerationStore } from '~/store/moderation.ts'
+import ModerationQueueSkeleton from '~/components/ui/moderation/ModerationQueueSkeleton.vue'
+import ModerationQueueToolbar from '~/components/ui/moderation/ModerationQueueToolbar.vue'
+import QueueSummaryModal from '~/components/ui/moderation/QueueSummaryModal.vue'
+import { toModerationProjects } from '~/helpers/moderation.ts'
+import { useModerationQueue } from '~/services/moderation/queue.ts'
+import { findNextEligibleQueueProject } from '~/services/moderation/queue-eligibility.ts'
 
 useHead({ title: 'Projects queue - Modrinth' })
 
 const { formatMessage } = useVIntl()
-const { addNotification } = injectNotificationManager()
-const moderationStore = useModerationStore()
+const notificationManager = injectNotificationManager()
+const { addNotification } = notificationManager
+const formatNumber = useFormatNumber()
+const moderationQueue = useModerationQueue()
+const modSettings = useModerationSettings()
 const route = useRoute()
 const router = useRouter()
+const client = injectModrinthClient()
+const loadingState = injectLoadingState()
+
+const queueSummaryModal = ref()
+const moderateByIdsModal = ref<InstanceType<typeof ModerateByIdsModal>>()
 
 const visible = ref(false)
 if (import.meta.client && history && history.state && history.state.confetti) {
@@ -144,67 +212,27 @@ if (import.meta.client && history && history.state && history.state.confetti) {
 	}, 1000)
 }
 
+if (import.meta.client && history && history.state && history.state.queueSummary) {
+	setTimeout(async () => {
+		history.state.queueSummary = false
+		await nextTick()
+		queueSummaryModal.value?.show()
+	}, 1000)
+}
+
 const messages = defineMessages({
-	searchPlaceholder: {
-		id: 'moderation.search.placeholder',
-		defaultMessage: 'Search...',
-	},
-	filterBy: {
-		id: 'moderation.filter.by',
-		defaultMessage: 'Filter by',
-	},
-	sortBy: {
-		id: 'moderation.sort.by',
-		defaultMessage: 'Sort by',
-	},
 	moderate: {
 		id: 'moderation.moderate',
 		defaultMessage: 'Moderate',
 	},
-})
-
-const { data: allProjects } = await useLazyAsyncData('moderation-projects', async () => {
-	const startTime = performance.now()
-	let currentOffset = 0
-	const PROJECT_ENDPOINT_COUNT = 350
-	const allProjects: ModerationProject[] = []
-
-	const enrichmentPromises: Promise<ModerationProject[]>[] = []
-
-	let projects: any[] = []
-	do {
-		projects = (await useBaseFetch(
-			`moderation/projects?count=${PROJECT_ENDPOINT_COUNT}&offset=${currentOffset}`,
-			{ internal: true },
-		)) as any[]
-
-		if (projects.length === 0) break
-
-		const enrichmentPromise = enrichProjectBatch(projects)
-		enrichmentPromises.push(enrichmentPromise)
-
-		currentOffset += projects.length
-
-		if (enrichmentPromises.length >= 3) {
-			const completed = await Promise.all(enrichmentPromises.splice(0, 2))
-			allProjects.push(...completed.flat())
-		}
-	} while (projects.length === PROJECT_ENDPOINT_COUNT)
-
-	const remainingBatches = await Promise.all(enrichmentPromises)
-	allProjects.push(...remainingBatches.flat())
-
-	const endTime = performance.now()
-	const duration = endTime - startTime
-
-	console.debug(
-		`Projects fetched and processed in ${duration.toFixed(2)}ms (${(duration / 1000).toFixed(2)}s)`,
-	)
-
-	return allProjects
+	excludeTechnicalReview: {
+		id: 'moderation.exclude-technical-review',
+		defaultMessage: 'Exclude TR',
+	},
 })
 
 const query = ref(route.query.q?.toString() || '')
+const excludeTechnicalReview = ref(false)
 
 watch(
 	query,
@@ -234,7 +262,6 @@ watch(
 	},
 )
 
-const currentFilterType = ref('All projects')
 const filterTypes: ComboboxOption<string>[] = [
 	{ value: 'All projects', label: 'All projects' },
 	{ value: 'Modpacks', label: 'Modpacks' },
@@ -243,213 +270,395 @@ const filterTypes: ComboboxOption<string>[] = [
 	{ value: 'Data Packs', label: 'Data Packs' },
 	{ value: 'Plugins', label: 'Plugins' },
 	{ value: 'Shaders', label: 'Shaders' },
+	{ value: 'Servers', label: 'Servers' },
+	{ value: 'Fucked up', label: 'Fucked up' },
 ]
+const filterTypeValues = filterTypes.map((option) => option.value)
+const DEFAULT_FILTER_TYPE = filterTypeValues[0]
 
-const currentSortType = ref('Oldest')
-const sortTypes: ComboboxOption<string>[] = [
+const MODPACK_FILTER_TYPE = 'Modpacks'
+
+const baseSortTypes: ComboboxOption<string>[] = [
 	{ value: 'Oldest', label: 'Oldest' },
 	{ value: 'Newest', label: 'Newest' },
+	{ value: 'First submitted', label: 'First submitted' },
 ]
+const modpackSortTypes: ComboboxOption<string>[] = [
+	{ value: 'Most external deps', label: 'Most external deps' },
+	{ value: 'Least external deps', label: 'Least external deps' },
+]
+const DEFAULT_SORT_TYPE = baseSortTypes[0].value
+const modpackSortTypeValues = modpackSortTypes.map((option) => option.value)
+
+const sortTypes = computed(() => {
+	if (currentFilterType.value === MODPACK_FILTER_TYPE) {
+		return [...baseSortTypes, ...modpackSortTypes]
+	}
+	return baseSortTypes
+})
+
+const itemsPerPageOptions: ComboboxOption<number>[] = [
+	{ value: 20, label: '20' },
+	{ value: 40, label: '40' },
+	{ value: 60, label: '60' },
+	{ value: 80, label: '80' },
+	{ value: 100, label: '100' },
+	{ value: 200, label: '200' },
+]
+const itemsPerPageValues = itemsPerPageOptions.map((option) => option.value)
+const DEFAULT_ITEMS_PER_PAGE = 40
+
+function parseFilterTypeFromQuery(value: LocationQueryValue | LocationQueryValue[]): string {
+	const query = queryAsStringOrEmpty(value)
+	return filterTypeValues.includes(query) ? query : DEFAULT_FILTER_TYPE
+}
+
+function parseSortTypeFromQuery(
+	value: LocationQueryValue | LocationQueryValue[],
+	filterType: string,
+): string {
+	const query = queryAsStringOrEmpty(value)
+	const validValues = [
+		...baseSortTypes.map((option) => option.value),
+		...(filterType === MODPACK_FILTER_TYPE ? modpackSortTypeValues : []),
+	]
+	return validValues.includes(query) ? query : DEFAULT_SORT_TYPE
+}
+
+const currentFilterType = ref(parseFilterTypeFromQuery(route.query.filter))
+const currentSortType = ref(parseSortTypeFromQuery(route.query.sort, currentFilterType.value))
+
+watch(
+	currentFilterType,
+	(newFilter) => {
+		if (
+			newFilter !== MODPACK_FILTER_TYPE &&
+			modpackSortTypeValues.includes(currentSortType.value)
+		) {
+			currentSortType.value = DEFAULT_SORT_TYPE
+		}
+
+		const currentQuery = { ...route.query }
+		if (newFilter && newFilter !== DEFAULT_FILTER_TYPE) {
+			currentQuery.filter = newFilter
+		} else {
+			delete currentQuery.filter
+		}
+
+		router.replace({
+			path: route.path,
+			query: currentQuery,
+		})
+	},
+	{ immediate: false },
+)
+
+watch(
+	() => route.query.filter,
+	(newFilterParam) => {
+		const newValue = parseFilterTypeFromQuery(newFilterParam)
+		if (currentFilterType.value !== newValue) {
+			currentFilterType.value = newValue
+		}
+	},
+)
+
+watch(
+	currentSortType,
+	(newSort) => {
+		const currentQuery = { ...route.query }
+		if (newSort && newSort !== DEFAULT_SORT_TYPE) {
+			currentQuery.sort = newSort
+		} else {
+			delete currentQuery.sort
+		}
+
+		router.replace({
+			path: route.path,
+			query: currentQuery,
+		})
+	},
+	{ immediate: false },
+)
+
+watch(
+	() => route.query.sort,
+	(newSortParam) => {
+		const newValue = parseSortTypeFromQuery(newSortParam, currentFilterType.value)
+		if (currentSortType.value !== newValue) {
+			currentSortType.value = newValue
+		}
+	},
+)
+
+const itemsPerPageCookie = useCookie<number>('moderation-items-per-page', {
+	default: () => DEFAULT_ITEMS_PER_PAGE,
+	maxAge: 60 * 60 * 24 * 365,
+	sameSite: 'lax',
+	path: '/',
+})
+
+const itemsPerPage = computed({
+	get() {
+		const value = Number(itemsPerPageCookie.value)
+		return itemsPerPageValues.includes(value) ? value : DEFAULT_ITEMS_PER_PAGE
+	},
+	set(value: number) {
+		itemsPerPageCookie.value = value
+	},
+})
 
 const currentPage = ref(1)
-const itemsPerPage = 15
-const totalPages = computed(() => Math.ceil((filteredProjects.value?.length || 0) / itemsPerPage))
 
-const fuse = computed(() => {
-	if (!allProjects.value || allProjects.value.length === 0) return null
-	return new Fuse(allProjects.value, {
-		keys: [
-			{
-				name: 'project.title',
-				weight: 3,
-			},
-			{
-				name: 'project.slug',
-				weight: 2,
-			},
-			{
-				name: 'project.description',
-				weight: 2,
-			},
-			{
-				name: 'project.project_type',
-				weight: 1,
-			},
-			'owner.user.username',
-			'org.name',
-			'org.slug',
-		],
-		includeScore: true,
-		threshold: 0.4,
-	})
+function toApiProjectType(label: string): string | undefined {
+	switch (label) {
+		case 'Modpacks':
+			return 'modpack'
+		case 'Mods':
+			return 'mod'
+		case 'Resource Packs':
+			return 'resourcepack'
+		case 'Data Packs':
+			return 'datapack'
+		case 'Plugins':
+			return 'plugin'
+		case 'Shaders':
+			return 'shader'
+		case 'Servers':
+			return 'minecraft_java_server'
+		case 'Fucked up':
+			return 'none'
+		default:
+			return undefined
+	}
+}
+
+function toApiSort(label: string): Labrinth.Moderation.Internal.ProjectsSort {
+	switch (label) {
+		case 'Newest':
+			return 'newest'
+		case 'First submitted':
+			return 'oldest_initial'
+		case 'Most external deps':
+			return 'most_external_deps'
+		case 'Least external deps':
+			return 'least_external_deps'
+		default:
+			return 'oldest'
+	}
+}
+
+const moderationProjectsRequest = computed<Labrinth.Moderation.Internal.ProjectsRequest>(() => ({
+	count: itemsPerPage.value,
+	offset: (currentPage.value - 1) * itemsPerPage.value,
+	exclude_technical_review: excludeTechnicalReview.value,
+	query: query.value || undefined,
+	project_type: toApiProjectType(currentFilterType.value),
+	sort: toApiSort(currentSortType.value),
+}))
+
+const moderationProjectsQueryKey = computed(
+	() => ['moderation-projects', moderationProjectsRequest.value] as const,
+)
+
+const {
+	data: standardProjectsResponse,
+	isPending: standardProjectsPending,
+	isPlaceholderData: standardProjectsPlaceholder,
+	error: standardProjectsError,
+} = useQuery({
+	queryKey: moderationProjectsQueryKey,
+	queryFn: ({ queryKey }) => client.labrinth.moderation_internal.getProjects(queryKey[1]),
+	placeholderData: (previousData) => previousData,
 })
+const moderationProjectsResponse = computed(() => standardProjectsResponse.value)
+const pending = computed(() => standardProjectsPending.value || standardProjectsPlaceholder.value)
+const loadError = computed(() => standardProjectsError.value)
+const loadErrorMessage = computed(
+	() => loadError.value?.message ?? 'An unknown error occurred while loading the moderation queue.',
+)
+const totalProjects = computed(() => moderationProjectsResponse.value?.total ?? 0)
+const totalPages = computed(() => Math.ceil(totalProjects.value / itemsPerPage.value))
+const filteredProjects = computed(() =>
+	toModerationProjects(moderationProjectsResponse.value?.projects ?? []),
+)
+const paginatedProjects = computed(() => filteredProjects.value)
+const pageStart = computed(() =>
+	totalProjects.value === 0 ? 0 : (currentPage.value - 1) * itemsPerPage.value + 1,
+)
+const pageEnd = computed(() =>
+	Math.min(
+		(currentPage.value - 1) * itemsPerPage.value + paginatedProjects.value.length,
+		totalProjects.value,
+	),
+)
 
-const searchResults = computed(() => {
-	if (!query.value || !fuse.value) return null
-	return fuse.value.search(query.value).map((result) => result.item)
-})
-
-const baseFiltered = computed(() => {
-	if (!allProjects.value) return []
-	return query.value && searchResults.value ? searchResults.value : [...allProjects.value]
-})
-
-const typeFiltered = computed(() => {
-	if (currentFilterType.value === 'All projects') return baseFiltered.value
-
-	const filterMap: Record<string, string> = {
-		Modpacks: 'modpack',
-		Mods: 'mod',
-		'Resource Packs': 'resourcepack',
-		'Data Packs': 'datapack',
-		Plugins: 'plugin',
-		Shaders: 'shader',
+watch(totalPages, (pages) => {
+	if (pages === 0 && currentPage.value !== 1) {
+		currentPage.value = 1
+		return
 	}
 
-	const projectType = filterMap[currentFilterType.value]
-	if (!projectType) return baseFiltered.value
-
-	return baseFiltered.value.filter(
-		(queueItem) =>
-			queueItem.project.project_types.length > 0 &&
-			queueItem.project.project_types[0] === projectType,
-	)
-})
-
-const filteredProjects = computed(() => {
-	const filtered = [...typeFiltered.value]
-
-	if (currentSortType.value === 'Oldest') {
-		filtered.sort((a, b) => {
-			const dateA = new Date(a.project.queued || a.project.published || 0).getTime()
-			const dateB = new Date(b.project.queued || b.project.published || 0).getTime()
-			return dateA - dateB
-		})
-	} else {
-		filtered.sort((a, b) => {
-			const dateA = new Date(a.project.queued || a.project.published || 0).getTime()
-			const dateB = new Date(b.project.queued || b.project.published || 0).getTime()
-			return dateB - dateA
-		})
+	if (pages > 0 && currentPage.value > pages) {
+		currentPage.value = pages
 	}
-
-	return filtered
 })
 
-const paginatedProjects = computed(() => {
-	if (!filteredProjects.value) return []
-	const start = (currentPage.value - 1) * itemsPerPage
-	const end = start + itemsPerPage
-	return filteredProjects.value.slice(start, end)
+watch(excludeTechnicalReview, () => {
+	goToPage(1)
+})
+
+const emptyStateHeading = computed(() => {
+	if (query.value) {
+		return 'Not finding anything...'
+	}
+	if (currentFilterType.value !== DEFAULT_FILTER_TYPE) {
+		return 'All done here!'
+	}
+	return 'The queue is empty!'
+})
+
+const emptyStateDescription = computed(() => {
+	if (query.value) {
+		return 'Check that your search query is correct!'
+	}
+	if (currentFilterType.value !== DEFAULT_FILTER_TYPE) {
+		return `There are no ${currentFilterType.value.toLowerCase()} in the queue.`
+	}
+	return 'you will probably never see this but if you do, congrats!!! :D'
 })
 
 function goToPage(page: number) {
 	currentPage.value = page
 }
 
-async function findFirstUnlockedProject(): Promise<ModerationProject | null> {
-	let skippedCount = 0
+function openModerateByIdsModal() {
+	moderateByIdsModal.value?.show()
+}
 
-	while (moderationStore.hasItems) {
-		const currentId = moderationStore.getCurrentProjectId()
-		if (!currentId) return null
+async function findFirstEligibleProject(): Promise<string | null> {
+	const candidateIds = [...moderationQueue.currentQueue.items]
+	if (candidateIds.length === 0) return null
 
-		const project = filteredProjects.value.find((p) => p.project.id === currentId)
-		if (!project) {
-			moderationStore.completeCurrentProject(currentId, 'skipped')
-			continue
-		}
+	const next = await findNextEligibleQueueProject(client, moderationQueue, candidateIds)
 
-		try {
-			const lockStatus = await moderationStore.checkLock(currentId)
-
-			if (!lockStatus.locked || lockStatus.expired) {
-				if (skippedCount > 0) {
-					addNotification({
-						title: 'Skipped locked projects',
-						text: `Skipped ${skippedCount} project(s) being moderated by others.`,
-						type: 'info',
-					})
-				}
-				return project
-			}
-
-			// Project is locked, skip it
-			moderationStore.completeCurrentProject(currentId, 'skipped')
-			skippedCount++
-		} catch {
-			return project
-		}
+	if (!next) {
+		await Promise.all(candidateIds.map((id) => moderationQueue.excludeProject(id)))
+		return null
 	}
 
-	return null
+	await Promise.all(next.excluded.map((id) => moderationQueue.excludeProject(id)))
+	return next.project
+}
+
+async function navigateToModerationProject(projectId: string) {
+	await navigateTo({
+		path: '/moderation/project-review',
+		query: { project: projectId },
+	})
+}
+
+async function startModeratingByIds(projectIds: string[], skipProcessedIds: boolean) {
+	const token = loadingState.begin()
+	try {
+		await moderationQueue.setQueue(projectIds, skipProcessedIds)
+
+		const targetProjectId = await findFirstEligibleProject()
+
+		if (!targetProjectId) {
+			addNotification({
+				title: 'No projects available',
+				text: 'None of the provided projects are awaiting moderation or available to review.',
+				type: 'warning',
+			})
+			return
+		}
+
+		await navigateToModerationProject(targetProjectId)
+	} finally {
+		loadingState.end(token)
+	}
+}
+
+async function getFilteredProjectIds(): Promise<string[]> {
+	const response = await client.labrinth.moderation_internal.getProjectIds({
+		exclude_technical_review: excludeTechnicalReview.value,
+		query: query.value || undefined,
+		project_type: toApiProjectType(currentFilterType.value),
+		sort: toApiSort(currentSortType.value),
+	})
+
+	return response.ids
 }
 
 async function moderateAllInFilter() {
-	// Start from the current page - get projects from current page onwards
-	const startIndex = (currentPage.value - 1) * itemsPerPage
-	const projectsFromCurrentPage = filteredProjects.value.slice(startIndex)
-	const projectIds = projectsFromCurrentPage.map((queueItem) => queueItem.project.id)
-	moderationStore.setQueue(projectIds)
+	const token = loadingState.begin()
+	try {
+		const startIndex = (currentPage.value - 1) * itemsPerPage.value
+		const projectIds = (await getFilteredProjectIds()).slice(startIndex)
+		await moderationQueue.setQueue(projectIds)
 
-	// Find first unlocked project
-	const targetProject = await findFirstUnlockedProject()
+		const targetProjectId = await findFirstEligibleProject()
 
-	if (!targetProject) {
-		addNotification({
-			title: 'All projects locked',
-			text: 'All projects in queue are currently being moderated by others.',
-			type: 'warning',
-		})
-		return
+		if (!targetProjectId) {
+			addNotification({
+				title: 'No projects available',
+				text: 'All projects in queue are already moderated or locked by others.',
+				type: 'warning',
+			})
+			return
+		}
+
+		await navigateToModerationProject(targetProjectId)
+	} finally {
+		loadingState.end(token)
 	}
-
-	navigateTo({
-		name: 'type-id',
-		params: {
-			type: 'project',
-			id: targetProject.project.slug,
-		},
-		state: {
-			showChecklist: true,
-		},
-	})
 }
 
 async function startFromProject(projectId: string) {
-	// Find the index of the clicked project in the filtered list
-	const projectIndex = filteredProjects.value.findIndex((p) => p.project.id === projectId)
-	if (projectIndex === -1) {
-		// Project not found in filtered list, just moderate it alone
-		moderationStore.setSingleProject(projectId)
-	} else {
-		// Start queue from this project onwards
-		const projectsFromHere = filteredProjects.value.slice(projectIndex)
-		const projectIds = projectsFromHere.map((queueItem) => queueItem.project.id)
-		moderationStore.setQueue(projectIds)
+	const token = loadingState.begin()
+	try {
+		const allFilteredProjectIds = await getFilteredProjectIds()
+		const projectIndex = allFilteredProjectIds.indexOf(projectId)
+		const projectIds = projectIndex === -1 ? [projectId] : allFilteredProjectIds.slice(projectIndex)
+		await moderationQueue.setQueue(projectIds)
+
+		const targetProjectId = await findFirstEligibleProject()
+
+		if (!targetProjectId) {
+			addNotification({
+				title: 'No projects available',
+				text: 'All projects in queue are already moderated or locked by others.',
+				type: 'warning',
+			})
+			return
+		}
+
+		await navigateToModerationProject(targetProjectId)
+	} finally {
+		loadingState.end(token)
 	}
+}
 
-	// Find first unlocked project
-	const targetProject = await findFirstUnlockedProject()
+async function reviewSkippedQueue() {
+	const token = loadingState.begin()
+	try {
+		await moderationQueue.startSkippedReview()
 
-	if (!targetProject) {
-		addNotification({
-			title: 'All projects locked',
-			text: 'All projects in queue are currently being moderated by others.',
-			type: 'warning',
-		})
-		return
+		const targetProjectId = await findFirstEligibleProject()
+
+		if (!targetProjectId) {
+			addNotification({
+				title: 'No projects available',
+				text: 'All previously skipped projects are already moderated or locked by others.',
+				type: 'warning',
+			})
+			return
+		}
+
+		await navigateToModerationProject(targetProjectId)
+	} finally {
+		loadingState.end(token)
 	}
-
-	navigateTo({
-		name: 'type-id',
-		params: {
-			type: 'project',
-			id: targetProject.project.slug,
-		},
-		state: {
-			showChecklist: true,
-		},
-	})
 }
 </script>

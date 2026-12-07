@@ -7,57 +7,66 @@ import type {
 	SnapshotRestoreResult,
 } from './types'
 
-export async function list_snapshots(path: string): Promise<InstanceSnapshot[]> {
-	return await invoke('plugin:snapshots|snapshot_list', { path })
+export async function list_snapshots(instanceId: string): Promise<InstanceSnapshot[]> {
+	return await invoke('plugin:snapshots|snapshot_list', { instanceId })
 }
 
-export async function create_snapshot(path: string, name?: string): Promise<InstanceSnapshot> {
+export async function create_snapshot(
+	instanceId: string,
+	name?: string,
+): Promise<InstanceSnapshot> {
 	return await invoke('plugin:snapshots|snapshot_create', {
-		path,
+		instanceId,
 		name: name || null,
 	})
 }
 
 export async function restore_snapshot(
-	path: string,
+	instanceId: string,
 	id: string,
 	safetyBackup = true,
 ): Promise<SnapshotRestoreResult> {
 	return await invoke('plugin:snapshots|snapshot_restore', {
-		path,
+		instanceId,
 		id,
 		safetyBackup,
 	})
 }
 
-export async function delete_snapshot(path: string, id: string): Promise<void> {
-	return await invoke('plugin:snapshots|snapshot_delete', { path, id })
+export async function delete_snapshot(instanceId: string, id: string): Promise<void> {
+	return await invoke('plugin:snapshots|snapshot_delete', { instanceId, id })
 }
 
-export async function delete_all_snapshots(path: string): Promise<void> {
-	return await invoke('plugin:snapshots|snapshot_delete_all', { path })
+export async function delete_all_snapshots(instanceId: string): Promise<void> {
+	return await invoke('plugin:snapshots|snapshot_delete_all', { instanceId })
 }
 
-export async function prune_snapshots(path: string, keep: number): Promise<SnapshotPruneResult> {
-	return await invoke('plugin:snapshots|snapshot_prune', { path, keep })
+export async function prune_snapshots(
+	instanceId: string,
+	keep: number,
+): Promise<SnapshotPruneResult> {
+	return await invoke('plugin:snapshots|snapshot_prune', { instanceId, keep })
 }
 
 export async function export_snapshot(
-	path: string,
+	instanceId: string,
 	id: string,
 	destination: string,
 ): Promise<void> {
-	return await invoke('plugin:snapshots|snapshot_export', { path, id, destination })
+	return await invoke('plugin:snapshots|snapshot_export', { instanceId, id, destination })
 }
 
-export async function import_snapshot(path: string, source: string): Promise<InstanceSnapshot> {
-	return await invoke('plugin:snapshots|snapshot_import', { path, source })
+export async function import_snapshot(
+	instanceId: string,
+	source: string,
+): Promise<InstanceSnapshot> {
+	return await invoke('plugin:snapshots|snapshot_import', { instanceId, source })
 }
 
-export async function check_instance_health(path: string): Promise<InstanceHealth> {
-	return await invoke('plugin:snapshots|snapshot_health', { path })
+export async function check_instance_health(instanceId: string): Promise<InstanceHealth> {
+	return await invoke('plugin:snapshots|snapshot_health', { instanceId })
 }
 
-export async function export_instance_diagnostics(path: string): Promise<string> {
-	return await invoke('plugin:snapshots|export_instance_diagnostics', { path })
+export async function export_instance_diagnostics(instanceId: string): Promise<string> {
+	return await invoke('plugin:snapshots|export_instance_diagnostics', { instanceId })
 }

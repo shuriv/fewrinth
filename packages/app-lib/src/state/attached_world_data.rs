@@ -1,15 +1,16 @@
 use crate::worlds::{DisplayStatus, WorldType};
-use paste::paste;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default)]
 pub struct AttachedWorldData {
     pub display_status: DisplayStatus,
+    pub project_id: Option<String>,
+    pub content_kind: Option<String>,
 }
 
 impl AttachedWorldData {
     pub async fn get_for_world(
-        instance: &str,
+        instance_id: &str,
         world_type: WorldType,
         world_id: &str,
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
@@ -18,53 +19,59 @@ impl AttachedWorldData {
 
         let attached_data = sqlx::query!(
             "
-            SELECT display_status
-            FROM attached_world_data
-            WHERE profile_path = $1 and world_type = $2 and world_id = $3
-            ",
-            instance,
+			SELECT display_status, project_id, content_kind
+			FROM attached_world_data
+			WHERE instance_id = ? and world_type = ? and world_id = ?
+			",
+            instance_id,
             world_type,
-            world_id
+            world_id,
         )
         .fetch_optional(exec)
         .await?;
 
-        Ok(attached_data.map(|x| AttachedWorldData {
-            display_status: DisplayStatus::from_string(&x.display_status),
+        Ok(attached_data.map(|row| AttachedWorldData {
+            display_status: DisplayStatus::from_string(&row.display_status),
+            project_id: row.project_id,
+            content_kind: row.content_kind,
         }))
     }
 
     pub async fn get_all_for_instance(
-        instance: &str,
+        instance_id: &str,
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
     ) -> crate::Result<HashMap<(WorldType, String), Self>> {
         let attached_data = sqlx::query!(
             "
-            SELECT world_type, world_id, display_status
-            FROM attached_world_data
-            WHERE profile_path = $1
-            ",
-            instance
+			SELECT world_type, world_id, display_status, project_id, content_kind
+			FROM attached_world_data
+			WHERE instance_id = ?
+			",
+            instance_id,
         )
         .fetch_all(exec)
         .await?;
 
         Ok(attached_data
             .into_iter()
-            .map(|x| {
-                let world_type = WorldType::from_string(&x.world_type);
+            .map(|row| {
+                let world_type = WorldType::from_string(&row.world_type);
                 let display_status =
-                    DisplayStatus::from_string(&x.display_status);
+                    DisplayStatus::from_string(&row.display_status);
                 (
-                    (world_type, x.world_id),
-                    AttachedWorldData { display_status },
+                    (world_type, row.world_id),
+                    AttachedWorldData {
+                        display_status,
+                        project_id: row.project_id,
+                        content_kind: row.content_kind,
+                    },
                 )
             })
             .collect())
     }
 
     pub async fn remove_for_world(
-        instance: &str,
+        instance_id: &str,
         world_type: WorldType,
         world_id: &str,
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
@@ -73,12 +80,12 @@ impl AttachedWorldData {
 
         sqlx::query!(
             "
-            DELETE FROM attached_world_data
-            WHERE profile_path = $1 and world_type = $2 and world_id = $3
-            ",
-            instance,
+			DELETE FROM attached_world_data
+			WHERE instance_id = ? and world_type = ? and world_id = ?
+			",
+            instance_id,
             world_type,
-            world_id
+            world_id,
         )
         .execute(exec)
         .await?;
@@ -87,36 +94,84 @@ impl AttachedWorldData {
     }
 }
 
-macro_rules! attached_data_setter {
-    ($parameter:ident: $parameter_type:ty, $column:expr $(=> $adapter:expr)?) => {
-        paste! {
-            pub async fn [<set_ $parameter>](
-                instance: &str,
-                world_type: WorldType,
-                world_id: &str,
-                $parameter: $parameter_type,
-                exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
-            ) -> crate::Result<()> {
-                let world_type = world_type.as_str();
-                $(let $parameter = $adapter;)?
+pub async fn set_display_status(
+    instance_id: &str,
+    world_type: WorldType,
+    world_id: &str,
+    display_status: DisplayStatus,
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+) -> crate::Result<()> {
+    let world_type = world_type.as_str();
+    let display_status = display_status.as_str();
 
-                sqlx::query!(
-                    "INSERT INTO attached_world_data (profile_path, world_type, world_id, " + $column + ")\n" +
-                    "VALUES ($1, $2, $3, $4)\n" +
-                    "ON CONFLICT (profile_path, world_type, world_id) DO UPDATE\n" +
-                    "    SET " + $column + " = $4",
-                    instance,
-                    world_type,
-                    world_id,
-                    $parameter
-                )
-                .execute(exec)
-                .await?;
+    sqlx::query!(
+        "
+		INSERT INTO attached_world_data (instance_id, world_type, world_id, display_status)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT (instance_id, world_type, world_id) DO UPDATE
+			SET display_status = excluded.display_status
+		",
+        instance_id,
+        world_type,
+        world_id,
+        display_status,
+    )
+    .execute(exec)
+    .await?;
 
-                Ok(())
-            }
-        }
-    }
+    Ok(())
 }
 
-attached_data_setter!(display_status: DisplayStatus, "display_status" => display_status.as_str());
+pub async fn set_project_id(
+    instance_id: &str,
+    world_type: WorldType,
+    world_id: &str,
+    project_id: &str,
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+) -> crate::Result<()> {
+    let world_type = world_type.as_str();
+
+    sqlx::query!(
+        "
+		INSERT INTO attached_world_data (instance_id, world_type, world_id, project_id)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT (instance_id, world_type, world_id) DO UPDATE
+			SET project_id = excluded.project_id
+		",
+        instance_id,
+        world_type,
+        world_id,
+        project_id,
+    )
+    .execute(exec)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn set_content_kind(
+    instance_id: &str,
+    world_type: WorldType,
+    world_id: &str,
+    content_kind: &str,
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+) -> crate::Result<()> {
+    let world_type = world_type.as_str();
+
+    sqlx::query!(
+        "
+		INSERT INTO attached_world_data (instance_id, world_type, world_id, content_kind)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT (instance_id, world_type, world_id) DO UPDATE
+			SET content_kind = excluded.content_kind
+		",
+        instance_id,
+        world_type,
+        world_id,
+        content_kind,
+    )
+    .execute(exec)
+    .await?;
+
+    Ok(())
+}

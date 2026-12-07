@@ -18,11 +18,15 @@ function getCallerLocation(): string {
 	}
 }
 
+const noop = () => {}
+
 export function useDebugLogger(namespace: string) {
+	if (process.env.NODE_ENV === 'production') return noop
+
 	// eslint-disable-next-line
 	return (...args: any[]) => {
 		const location = getCallerLocation()
-		const prefix = location ? `[${namespace}] [${location}]` : `[${namespace}]`
+		const prefix = location ? `[${namespace}] ${location}` : `[${namespace}]`
 		console.debug(prefix, ...args)
 	}
 }

@@ -1,13 +1,13 @@
 use crate::models::ids::{
     ImageId, ProjectId, ReportId, ThreadId, ThreadMessageId,
 };
-use crate::models::projects::ProjectStatus;
+use crate::models::projects::LegacyProjectStatus;
 use crate::models::users::User;
 use ariadne::ids::UserId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LegacyThread {
     pub id: ThreadId,
     #[serde(rename = "type")]
@@ -18,7 +18,7 @@ pub struct LegacyThread {
     pub members: Vec<User>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LegacyThreadMessage {
     pub id: ThreadMessageId,
     pub author_id: Option<UserId>,
@@ -26,7 +26,7 @@ pub struct LegacyThreadMessage {
     pub created: DateTime<Utc>,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, utoipa::ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LegacyMessageBody {
     Text {
@@ -38,8 +38,8 @@ pub enum LegacyMessageBody {
         associated_images: Vec<ImageId>,
     },
     StatusChange {
-        new_status: ProjectStatus,
-        old_status: ProjectStatus,
+        new_status: LegacyProjectStatus,
+        old_status: LegacyProjectStatus,
     },
     ThreadClosure,
     ThreadReopen,
@@ -49,7 +49,9 @@ pub enum LegacyMessageBody {
     },
 }
 
-#[derive(Serialize, Deserialize, Eq, PartialEq, Copy, Clone)]
+#[derive(
+    Serialize, Deserialize, Eq, PartialEq, Copy, Clone, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LegacyThreadType {
     Report,
@@ -90,11 +92,20 @@ impl From<crate::models::v3::threads::MessageBody> for LegacyMessageBody {
             crate::models::v3::threads::MessageBody::StatusChange {
                 new_status,
                 old_status,
+            }
+            | crate::models::v3::threads::MessageBody::ReviewWithdrawn {
+                new_status,
+                old_status,
+            }
+            | crate::models::v3::threads::MessageBody::AutoApproval {
+                new_status,
+                old_status,
+                ..
             } => LegacyMessageBody::StatusChange {
                 new_status,
                 old_status,
             },
-            crate::models::v3::threads::MessageBody::TechReview { verdict } => {
+            crate::models::v3::threads::MessageBody::TechReview { verdict, .. } => {
                 LegacyMessageBody::Text {
                     body: format!(
                         "(legacy) Reviewed technical report and gave verdict {verdict:?}"
@@ -107,6 +118,14 @@ impl From<crate::models::v3::threads::MessageBody> for LegacyMessageBody {
             crate::models::v3::threads::MessageBody::TechReviewEntered => {
                 LegacyMessageBody::Text {
                     body: "(legacy) Entered technical review".into(),
+                    private: true,
+                    replying_to: None,
+                    associated_images: Vec::new(),
+                }
+            }
+            crate::models::v3::threads::MessageBody::TechReviewExited => {
+                LegacyMessageBody::Text {
+                    body: "(legacy) Exited technical review".into(),
                     private: true,
                     replying_to: None,
                     associated_images: Vec::new(),

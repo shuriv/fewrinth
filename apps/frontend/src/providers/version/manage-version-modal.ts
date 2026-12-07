@@ -1,10 +1,12 @@
-import type { Labrinth, UploadProgress } from '@modrinth/api-client'
+import { getApiErrorMessage, type Labrinth, type UploadProgress } from '@modrinth/api-client'
 import { SaveIcon, SpinnerIcon } from '@modrinth/assets'
 import {
+	type ComboboxOption,
 	createContext,
+	defineMessage,
 	injectModrinthClient,
 	injectNotificationManager,
-	injectProjectPageContext,
+	type MessageDescriptor,
 	type MultiStageModal,
 	resolveCtxFn,
 	type StageButtonConfig,
@@ -49,16 +51,16 @@ export type VersionStage =
 	| 'add-loaders'
 	| 'add-mc-versions'
 	| 'add-environment'
-	| 'add-dependencies'
 	| 'add-changelog'
 	| 'from-details-loaders'
 	| 'from-details-mc-versions'
 	| 'from-details-environment'
+	| 'from-details-dependencies'
 
 export type SuggestedDependency = Labrinth.Versions.v3.Dependency & {
 	name?: string
 	icon?: string
-	versionName?: string
+	versionNumber?: string
 }
 
 export interface PrimaryFile {
@@ -67,7 +69,15 @@ export interface PrimaryFile {
 	existing?: boolean
 }
 
+export type EditVersionStage = 'metadata' | 'add-details' | 'add-files'
+
+export interface ManageVersionHost {
+	projectV2: Ref<Labrinth.Projects.v2.Project>
+	invalidate: (projectId: string, versionId?: string) => Promise<unknown>
+}
+
 export interface ManageVersionContextValue {
+	projectV2: Ref<Labrinth.Projects.v2.Project>
 	// State
 	draftVersion: Ref<Labrinth.Versions.v3.DraftVersion>
 	filesToAdd: Ref<Labrinth.Versions.v3.DraftVersionFile[]>
@@ -79,6 +89,10 @@ export interface ManageVersionContextValue {
 	projectsFetchLoading: Ref<boolean>
 	handlingNewFiles: Ref<boolean>
 	suggestedDependencies: Ref<SuggestedDependency[] | null>
+	newDependencyProjectId: Ref<string | undefined>
+	newDependencyType: Ref<Labrinth.Versions.v2.DependencyType>
+	newDependencyVersionId: Ref<string | null>
+	newDependencyVersions: Ref<ComboboxOption<string>[]>
 	visibleSuggestedDependencies: ComputedRef<SuggestedDependency[]>
 	primaryFile: ComputedRef<PrimaryFile | null>
 
@@ -105,6 +119,8 @@ export interface ManageVersionContextValue {
 	replacePrimaryFile: (file: File) => Promise<void>
 	getProject: (projectId: string) => Promise<Labrinth.Projects.v3.Project>
 	getVersion: (versionId: string) => Promise<Labrinth.Versions.v3.Version>
+	resetNewDependency: () => void
+	addNewDependency: () => boolean
 
 	// Submission methods
 	handleCreateVersion: () => Promise<void>
@@ -157,16 +173,55 @@ export const fileTypeLabels: Record<Labrinth.Versions.v3.FileType | 'primary', s
 	signature: 'Signature',
 }
 
+export const fileTypeMessages: Record<
+	Labrinth.Versions.v3.FileType | 'primary',
+	MessageDescriptor
+> = {
+	primary: defineMessage({
+		id: 'version.file-type.primary',
+		defaultMessage: 'Primary',
+	}),
+	unknown: defineMessage({
+		id: 'version.file-type.unknown',
+		defaultMessage: 'Other',
+	}),
+	'required-resource-pack': defineMessage({
+		id: 'version.file-type.required-resource-pack',
+		defaultMessage: 'Required resource pack',
+	}),
+	'optional-resource-pack': defineMessage({
+		id: 'version.file-type.optional-resource-pack',
+		defaultMessage: 'Optional resource pack',
+	}),
+	'sources-jar': defineMessage({
+		id: 'version.file-type.sources-jar',
+		defaultMessage: 'Sources jar',
+	}),
+	'dev-jar': defineMessage({
+		id: 'version.file-type.dev-jar',
+		defaultMessage: 'Dev jar',
+	}),
+	'javadoc-jar': defineMessage({
+		id: 'version.file-type.javadoc-jar',
+		defaultMessage: 'Javadoc jar',
+	}),
+	signature: defineMessage({
+		id: 'version.file-type.signature',
+		defaultMessage: 'Signature file',
+	}),
+}
+
 export const [injectManageVersionContext, provideManageVersionContext] =
 	createContext<ManageVersionContextValue>('CreateProjectVersionModal')
 
 export function createManageVersionContext(
 	modal: ShallowRef<ComponentExposed<typeof MultiStageModal> | null>,
+	host: ManageVersionHost,
 	onSave?: () => void,
 ): ManageVersionContextValue {
 	const { labrinth } = injectModrinthClient()
 	const { addNotification } = injectNotificationManager()
-	const { refreshVersions, projectV2 } = injectProjectPageContext()
+	const { invalidate, projectV2 } = host
 
 	// State
 	const draftVersion = ref<Labrinth.Versions.v3.DraftVersion>(structuredClone(EMPTY_DRAFT_VERSION))
@@ -178,10 +233,18 @@ export function createManageVersionContext(
 	const dependencyVersions = ref<Record<string, Labrinth.Versions.v3.Version>>({})
 	const projectsFetchLoading = ref(false)
 	const suggestedDependencies = ref<SuggestedDependency[] | null>(null)
+	const newDependencyProjectId = ref<string>()
+	const newDependencyType = ref<Labrinth.Versions.v2.DependencyType>('required')
+	const newDependencyVersionId = ref<string | null>(null)
+	const newDependencyVersions = ref<ComboboxOption<string>[]>([])
 
 	const isSubmitting = ref(false)
 	const isUploading = ref(false)
-	const uploadProgress = ref<UploadProgress>({ loaded: 0, total: 0, progress: 0 })
+	const uploadProgress = ref<UploadProgress>({
+		loaded: 0,
+		total: 0,
+		progress: 0,
+	})
 
 	const projectType = computed<Labrinth.Projects.v2.ProjectType>(() => {
 		const primaryFile = filesToAdd.value[0]?.file
@@ -254,6 +317,7 @@ export function createManageVersionContext(
 		filesToAdd.value = []
 		existingFilesToDelete.value = []
 		inferredVersionData.value = undefined
+		resetNewDependency()
 	}
 
 	async function handleNewFiles(newFiles: File[]) {
@@ -261,21 +325,34 @@ export function createManageVersionContext(
 		// detect primary file if no primary file is set
 		const primaryFileIndex = primaryFile.value ? null : detectPrimaryFileIndex(newFiles)
 
+		if (hasSupplementaryMrpackFile(newFiles, primaryFileIndex)) {
+			notifyInvalidSupplementaryMrpack()
+			handlingNewFiles.value = false
+			return
+		}
+
 		newFiles.forEach((file) => filesToAdd.value.push({ file }))
 
 		if (primaryFileIndex !== null) {
 			if (primaryFileIndex) swapPrimaryFile(primaryFileIndex)
 		}
 
-		if (
-			filesToAdd.value.length === 1 &&
-			!editingVersion.value &&
-			modal.value?.currentStageIndex === 0
-		) {
-			if (await rejectOnRedundantWrappedZip(filesToAdd.value[0].file)) return
-
-			await addDetectedData()
-			modal.value?.nextStage()
+		if (!editingVersion.value && modal.value?.currentStageIndex === 0) {
+			if (primaryFileIndex !== null) {
+				const primaryFileData = filesToAdd.value[0]?.file
+				if (primaryFileData) {
+					if (
+						(await rejectOnRedundantWrappedZip(primaryFileData)) ||
+						(await addDetectedData(primaryFileData))
+					) {
+						handlingNewFiles.value = false
+						return
+					}
+				}
+				if (filesToAdd.value.length === 1 && primaryFileData) {
+					modal.value?.nextStage()
+				}
+			}
 		}
 
 		handlingNewFiles.value = false
@@ -286,7 +363,7 @@ export function createManageVersionContext(
 			filesToAdd.value[0] = { file }
 		}
 		if (await rejectOnRedundantWrappedZip(file)) return
-		await addDetectedData()
+		await addDetectedData(file)
 	}
 
 	async function swapPrimaryFile(index: number) {
@@ -297,7 +374,7 @@ export function createManageVersionContext(
 		;[files[0], files[index]] = [files[index], files[0]]
 
 		if (await rejectOnRedundantWrappedZip(files[0].file)) return
-		await addDetectedData()
+		await addDetectedData(files[0].file)
 	}
 
 	const tags = useGeneratedState()
@@ -374,6 +451,38 @@ export function createManageVersionContext(
 		return false
 	}
 
+	const JAR_ONLY_LOADERS = ['fabric', 'legacy-fabric', 'babric', 'ornithe']
+	const JAR_ONLY_MOD_MANIFESTS = ['fabric.mod.json', 'quilt.mod.json']
+
+	async function checkContainsJarOnlyModManifest(file: File): Promise<boolean> {
+		try {
+			const zip = await JSZip.loadAsync(file)
+			return JAR_ONLY_MOD_MANIFESTS.some((manifest) => zip.file(manifest) !== null)
+		} catch {
+			return false
+		}
+	}
+
+	async function rejectOnJarOnlyLoaderMismatch(
+		file: File,
+		loaders: string[] | undefined,
+	): Promise<boolean> {
+		if (file.name.toLowerCase().endsWith('.jar')) return false
+
+		if (!loaders?.some((l) => JAR_ONLY_LOADERS.includes(l))) return false
+
+		if (!(await checkContainsJarOnlyModManifest(file))) return false
+
+		newDraftVersion(projectV2.value.id)
+		modal.value?.setStage('add-files')
+		addNotification({
+			title: 'Invalid file type',
+			text: `"${file.name}" contains a Fabric mod. Fabric mods must be uploaded as a .jar file.`,
+			type: 'error',
+		})
+		return true
+	}
+
 	async function inferEnvironmentFromVersions(
 		projectId: string,
 		loaders: string[],
@@ -416,19 +525,18 @@ export function createManageVersionContext(
 			inferred.loaders = ['datapack']
 		}
 
-		if (noLoaders && projectType.value === 'modpack') {
-			inferred.loaders = ['minecraft']
-		}
-
 		inferredVersionData.value = inferred
 
 		return inferred
 	}
 
 	// Stage visibility computeds (inlined)
-	const noEnvironmentProject = computed(
-		() => projectType.value !== 'mod' && projectType.value !== 'modpack',
-	)
+	const noEnvironmentProject = computed(() => {
+		const hasModLoaders = draftVersion.value.loaders.some((loader) =>
+			PROJECT_TYPE_LOADERS.mod.includes(loader),
+		)
+		return !hasModLoaders && projectType.value !== 'modpack'
+	})
 	const noDependenciesProject = computed(() => projectType.value === 'modpack')
 
 	const getProject = async (projectId: string) => {
@@ -447,6 +555,44 @@ export function createManageVersionContext(
 		const version = await labrinth.versions_v3.getVersion(versionId)
 		dependencyVersions.value[versionId] = version
 		return version
+	}
+
+	function resetNewDependency() {
+		newDependencyProjectId.value = undefined
+		newDependencyVersionId.value = null
+		newDependencyType.value = 'required'
+		newDependencyVersions.value = []
+	}
+
+	function addNewDependency() {
+		if (!newDependencyProjectId.value) return false
+		if (!draftVersion.value.dependencies) draftVersion.value.dependencies = []
+
+		const dependency: Labrinth.Versions.v3.Dependency = {
+			project_id: newDependencyProjectId.value,
+			version_id: newDependencyVersionId.value || undefined,
+			dependency_type: newDependencyType.value,
+		}
+
+		const alreadyAdded = draftVersion.value.dependencies.some((existing) => {
+			if (existing.project_id !== dependency.project_id) return false
+			if (!existing.version_id && !dependency.version_id) return true
+			return existing.version_id === dependency.version_id
+		})
+
+		if (alreadyAdded) {
+			addNotification({
+				title: 'Dependency already added',
+				text: 'You cannot add the same dependency twice.',
+				type: 'error',
+			})
+			return false
+		}
+
+		projectsFetchLoading.value = true
+		draftVersion.value.dependencies.push(dependency)
+		resetNewDependency()
+		return true
 	}
 
 	// Primary file computed
@@ -473,6 +619,29 @@ export function createManageVersionContext(
 	})
 
 	// File handling helpers
+	function isMrpackFile(file: File): boolean {
+		const name = file.name.toLowerCase()
+		return name.endsWith('.mrpack') || name.endsWith('.mrpack-primary')
+	}
+
+	function hasSupplementaryMrpackFile(
+		files: File[] | Labrinth.Versions.v3.DraftVersionFile[],
+		primaryFileIndex: number | null = 0,
+	): boolean {
+		return files.some((file, index) => {
+			const rawFile = 'file' in file ? file.file : file
+			return index !== primaryFileIndex && isMrpackFile(rawFile)
+		})
+	}
+
+	function notifyInvalidSupplementaryMrpack() {
+		addNotification({
+			title: 'Invalid supplementary file',
+			text: 'mrpacks cannot be uploaded as supplementary files, only as the primary file',
+			type: 'error',
+		})
+	}
+
 	function detectPrimaryFileIndex(files: File[]): number {
 		const extensionPriority = ['.jar', '.zip', '.litemod', '.mrpack', '.mrpack-primary']
 
@@ -487,14 +656,16 @@ export function createManageVersionContext(
 		return 0
 	}
 
-	const addDetectedData = async () => {
-		if (editingVersion.value) return
+	const addDetectedData = async (file?: File): Promise<boolean> => {
+		if (editingVersion.value) return false
 
-		const primaryFileData = filesToAdd.value[0]?.file
-		if (!primaryFileData) return
+		const primaryFileData = file ?? filesToAdd.value[0]?.file
+		if (!primaryFileData) return false
 
 		try {
 			const inferredData = await setInferredVersionData(primaryFileData, projectV2.value)
+			if (await rejectOnJarOnlyLoaderMismatch(primaryFileData, inferredData.loaders)) return true
+
 			const mappedInferredData: Partial<Labrinth.Versions.v3.DraftVersion> = {
 				...inferredData,
 				name: inferredData.name || '',
@@ -507,6 +678,7 @@ export function createManageVersionContext(
 		} catch (err) {
 			console.error('Error parsing version file data', err)
 		}
+		return false
 	}
 
 	// Watch draft version dependencies to fetch project/version data
@@ -523,7 +695,7 @@ export function createManageVersionContext(
 				} catch (error: any) {
 					addNotification({
 						title: 'Could not fetch dependency data',
-						text: error.data ? error.data.description : error,
+						text: getApiErrorMessage(error),
 						type: 'error',
 					})
 				}
@@ -532,6 +704,30 @@ export function createManageVersionContext(
 		},
 		{ immediate: true, deep: true },
 	)
+
+	watch(newDependencyProjectId, async () => {
+		newDependencyVersionId.value = null
+		newDependencyType.value = 'required'
+
+		if (!newDependencyProjectId.value) {
+			newDependencyVersions.value = []
+			return
+		}
+
+		try {
+			const versions = await labrinth.versions_v3.getProjectVersions(newDependencyProjectId.value)
+			newDependencyVersions.value = versions.map((version) => ({
+				label: version.version_number,
+				value: version.id,
+			}))
+		} catch (error: any) {
+			addNotification({
+				title: 'An error occurred',
+				text: getApiErrorMessage(error),
+				type: 'error',
+			})
+		}
+	})
 
 	// Watch loaders to infer environment if not set
 	watch(
@@ -547,7 +743,10 @@ export function createManageVersionContext(
 			const environment = await inferEnvironmentFromVersions(projectId, loaders)
 			if (environment && !draftVersion.value.environment) {
 				draftVersion.value.environment = environment
-				inferredVersionData.value = { ...inferredVersionData.value, environment }
+				inferredVersionData.value = {
+					...inferredVersionData.value,
+					environment,
+				}
 			}
 		},
 	)
@@ -599,7 +798,7 @@ export function createManageVersionContext(
 
 						if (dep.version_id) {
 							const version = await getVersion(dep.version_id)
-							dep.versionName = version.name
+							dep.versionNumber = version.version_number
 						}
 					} catch (error: any) {
 						console.error(`Failed to fetch project/version data for dependency:`, error)
@@ -608,7 +807,7 @@ export function createManageVersionContext(
 			} catch (error: any) {
 				addNotification({
 					title: 'Could not fetch suggested dependencies',
-					text: error.data ? error.data.description : error,
+					text: getApiErrorMessage(error),
 					type: 'error',
 				})
 			}
@@ -620,6 +819,12 @@ export function createManageVersionContext(
 	async function handleCreateVersion() {
 		const version = toRaw(draftVersion.value)
 		const files = toRaw(filesToAdd.value)
+
+		if (hasSupplementaryMrpackFile(files)) {
+			notifyInvalidSupplementaryMrpack()
+			return
+		}
+
 		isSubmitting.value = true
 		isUploading.value = true
 
@@ -652,12 +857,12 @@ export function createManageVersionContext(
 				text: 'The version has been successfully added to your project.',
 				type: 'success',
 			})
-			await refreshVersions()
+			await invalidate(version.project_id, version.version_id)
 			onSave?.()
 		} catch (err: any) {
 			addNotification({
 				title: 'Could not create project version',
-				text: err.data ? err.data.description : err,
+				text: getApiErrorMessage(err),
 				type: 'error',
 			})
 		}
@@ -726,12 +931,12 @@ export function createManageVersionContext(
 				text: 'The version has been successfully saved to your project.',
 				type: 'success',
 			})
-			await refreshVersions()
+			await invalidate(version.project_id, version.version_id)
 			onSave?.()
 		} catch (err: any) {
 			addNotification({
 				title: 'An error occurred',
-				text: err.data ? err.data.description : err,
+				text: getApiErrorMessage(err),
 				type: 'error',
 			})
 		}
@@ -762,8 +967,6 @@ export function createManageVersionContext(
 				return editingVersion.value ? 'Edit loaders' : 'Set loaders'
 			case 'add-mc-versions':
 				return editingVersion.value ? 'Edit game versions' : 'Set game versions'
-			case 'add-dependencies':
-				return editingVersion.value ? 'Edit dependencies' : 'Set dependencies'
 			case 'add-environment':
 				return editingVersion.value ? 'Edit environment' : 'Add environment'
 			case 'add-changelog':
@@ -786,6 +989,7 @@ export function createManageVersionContext(
 	})
 
 	const contextValue: ManageVersionContextValue = {
+		projectV2,
 		// State
 		draftVersion,
 		filesToAdd,
@@ -797,6 +1001,10 @@ export function createManageVersionContext(
 		handlingNewFiles,
 		projectsFetchLoading,
 		suggestedDependencies,
+		newDependencyProjectId,
+		newDependencyType,
+		newDependencyVersionId,
+		newDependencyVersions,
 		visibleSuggestedDependencies,
 		primaryFile,
 
@@ -822,6 +1030,8 @@ export function createManageVersionContext(
 		replacePrimaryFile,
 		getProject,
 		getVersion,
+		resetNewDependency,
+		addNewDependency,
 		handleNewFiles,
 		handleCreateVersion,
 		handleSaveVersionEdits,

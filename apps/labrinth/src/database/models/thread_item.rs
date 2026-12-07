@@ -1,6 +1,7 @@
 use super::ids::*;
-use crate::database::models::DatabaseError;
+use crate::database::PgTransaction;
 use crate::models::threads::{MessageBody, ThreadType};
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,7 @@ pub struct DBThread {
     pub type_: ThreadType,
 
     pub messages: Vec<DBThreadMessage>,
+    pub issues: Vec<super::DBThreadIssue>,
     pub members: Vec<DBUserId>,
 }
 
@@ -43,9 +45,13 @@ pub struct DBThreadMessage {
 impl ThreadMessageBuilder {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBThreadMessageId, DatabaseError> {
-        let thread_message_id = generate_thread_message_id(transaction).await?;
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DBThreadMessageId> {
+        let thread_message_id = generate_thread_message_id(transaction)
+            .await
+            .context("generating thread message id")?;
+        let body = serde_json::value::to_value(self.body.clone())
+            .context("serializing thread message body")?;
 
         sqlx::query!(
             "
@@ -58,12 +64,13 @@ impl ThreadMessageBuilder {
             ",
             thread_message_id as DBThreadMessageId,
             self.author_id.map(|x| x.0),
-            serde_json::value::to_value(self.body.clone())?,
+            body,
             self.thread_id as DBThreadId,
             self.hide_identity
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting thread message")?;
 
         Ok(thread_message_id)
     }
@@ -72,9 +79,11 @@ impl ThreadMessageBuilder {
 impl ThreadBuilder {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBThreadId, DatabaseError> {
-        let thread_id = generate_thread_id(&mut *transaction).await?;
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DBThreadId> {
+        let thread_id = generate_thread_id(&mut *transaction)
+            .await
+            .context("generating thread id")?;
         sqlx::query!(
             "
             INSERT INTO threads (
@@ -89,8 +98,9 @@ impl ThreadBuilder {
             self.project_id.map(|x| x.0),
             self.report_id.map(|x| x.0),
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting thread")?;
 
         let (thread_ids, members): (Vec<_>, Vec<_>) =
             self.members.iter().map(|m| (thread_id.0, m.0)).unzip();
@@ -104,38 +114,77 @@ impl ThreadBuilder {
             &thread_ids[..],
             &members[..],
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting thread members")?;
 
         Ok(thread_id)
     }
 }
 
 impl DBThread {
-    pub async fn get<'a, E>(
-        id: DBThreadId,
-        exec: E,
-    ) -> Result<Option<DBThread>, sqlx::Error>
+    /// Whether an accepted project or organization team member has posted a
+    /// public, nonempty text message in the thread after the given time.
+    pub async fn has_project_member_reply(
+        thread_id: DBThreadId,
+        project_id: DBProjectId,
+        after: DateTime<Utc>,
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<bool> {
+        sqlx::query_scalar!(
+            r#"
+			SELECT EXISTS (
+				SELECT 1
+				FROM threads_messages message
+				WHERE message.thread_id = $1
+					AND message.created > $3
+					AND message.body->>'type' = 'text'
+					AND COALESCE(message.body->>'private', 'false') = 'false'
+					AND LENGTH(TRIM(message.body->>'body')) > 0
+					AND message.author_id IN (
+						SELECT member.user_id
+						FROM mods project
+						LEFT JOIN organizations organization
+							ON organization.id = project.organization_id
+						INNER JOIN team_members member
+							ON member.team_id = project.team_id
+								OR member.team_id = organization.team_id
+						WHERE project.id = $2 AND member.accepted
+					)
+			) AS "has_reply!"
+			"#,
+            thread_id as DBThreadId,
+            project_id as DBProjectId,
+            after,
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .context("checking whether a project team member has replied")
+    }
+
+    pub async fn get<'a, E>(id: DBThreadId, exec: E) -> Result<Option<DBThread>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
-        Self::get_many(&[id], exec)
+        Ok(Self::get_many(&[id], exec)
             .await
-            .map(|x| x.into_iter().next())
+            .context("fetching thread")?
+            .into_iter()
+            .next())
     }
 
     pub async fn get_many<'a, E>(
         thread_ids: &[DBThreadId],
         exec: E,
-    ) -> Result<Vec<DBThread>, sqlx::Error>
+    ) -> Result<Vec<DBThread>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
         use futures::stream::TryStreamExt;
 
         let thread_ids_parsed: Vec<i64> =
             thread_ids.iter().map(|x| x.0).collect();
-        let threads = sqlx::query!(
+        let mut threads = sqlx::query!(
             "
             SELECT t.id, t.thread_type, t.mod_id, t.report_id,
             ARRAY_AGG(DISTINCT tm.user_id) filter (where tm.user_id is not null) members,
@@ -160,21 +209,39 @@ impl DBThread {
                     )
                         .ok()
                         .unwrap_or_default();
-                    messages.sort_by(|a, b| a.created.cmp(&b.created));
+                    messages.sort_by_key(|a| a.created);
                     messages
                 },
+                issues: Vec::new(),
                 members: x.members.unwrap_or_default().into_iter().map(DBUserId).collect(),
             })
         .try_collect::<Vec<DBThread>>()
-        .await?;
+        .await
+        .context("fetching threads")?;
+
+        let mut issues =
+            super::DBThreadIssue::get_many_for_threads(thread_ids, exec)
+                .await
+                .context("fetching thread issues")?
+                .into_iter()
+                .fold(
+                    std::collections::HashMap::<DBThreadId, Vec<_>>::new(),
+                    |mut issues, issue| {
+                        issues.entry(issue.thread_id).or_default().push(issue);
+                        issues
+                    },
+                );
+        for thread in &mut threads {
+            thread.issues = issues.remove(&thread.id).unwrap_or_default();
+        }
 
         Ok(threads)
     }
 
     pub async fn remove_full(
         id: DBThreadId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<()>, sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Option<()>> {
         sqlx::query!(
             "
             DELETE FROM threads_messages
@@ -182,8 +249,9 @@ impl DBThread {
             ",
             id as DBThreadId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing thread messages")?;
         sqlx::query!(
             "
             DELETE FROM threads_members
@@ -191,8 +259,9 @@ impl DBThread {
             ",
             id as DBThreadId
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing thread members")?;
         sqlx::query!(
             "
             DELETE FROM threads
@@ -200,8 +269,9 @@ impl DBThread {
             ",
             id as DBThreadId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing thread")?;
 
         Ok(Some(()))
     }
@@ -211,21 +281,23 @@ impl DBThreadMessage {
     pub async fn get<'a, E>(
         id: DBThreadMessageId,
         exec: E,
-    ) -> Result<Option<DBThreadMessage>, sqlx::Error>
+    ) -> Result<Option<DBThreadMessage>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
-        Self::get_many(&[id], exec)
+        Ok(Self::get_many(&[id], exec)
             .await
-            .map(|x| x.into_iter().next())
+            .context("fetching thread message")?
+            .into_iter()
+            .next())
     }
 
     pub async fn get_many<'a, E>(
         message_ids: &[DBThreadMessageId],
         exec: E,
-    ) -> Result<Vec<DBThreadMessage>, sqlx::Error>
+    ) -> Result<Vec<DBThreadMessage>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         use futures::stream::TryStreamExt;
 
@@ -249,7 +321,8 @@ impl DBThreadMessage {
             hide_identity: x.hide_identity,
         })
         .try_collect::<Vec<DBThreadMessage>>()
-        .await?;
+        .await
+        .context("fetching thread messages")?;
 
         Ok(messages)
     }
@@ -257,8 +330,11 @@ impl DBThreadMessage {
     pub async fn remove_full(
         id: DBThreadMessageId,
         private: bool,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<()>, sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Option<()>> {
+        let body = serde_json::to_value(MessageBody::Deleted { private })
+            .context("serializing deleted thread message body")?;
+
         sqlx::query!(
             "
             UPDATE threads_messages
@@ -266,11 +342,11 @@ impl DBThreadMessage {
             WHERE id = $1
             ",
             id as DBThreadMessageId,
-            serde_json::to_value(MessageBody::Deleted { private })
-                .unwrap_or(serde_json::json!({}))
+            body,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing thread message")?;
 
         Ok(Some(()))
     }

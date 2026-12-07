@@ -1,10 +1,10 @@
+use crate::analytics::{self, AppEventType};
 use crate::state::{CacheBehaviour, CachedEntry};
 use crate::util::fetch::{FetchSemaphore, fetch_advanced};
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use dashmap::DashMap;
-use futures::TryStreamExt;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ModrinthCredentials {
@@ -35,6 +35,8 @@ impl ModrinthCredentials {
                     None,
                     Some(("Authorization", &*creds.session)),
                     None,
+                    None,
+                    Some("/v2/session/refresh"),
                     semaphore,
                     exec,
                 )
@@ -50,6 +52,13 @@ impl ModrinthCredentials {
                     Ok(Some(creds))
                 } else {
                     Self::remove(&creds.user_id, exec).await?;
+
+                    analytics::add_event(
+                        "Generic",
+                        AppEventType::ModrinthSignOut {
+                            is_refresh_failed: true,
+                        },
+                    );
 
                     Ok(None)
                 }
@@ -86,36 +95,40 @@ impl ModrinthCredentials {
         }))
     }
 
+    pub async fn get_active_user_id(
+        exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+    ) -> crate::Result<Option<String>> {
+        Ok(Self::get_active(exec)
+            .await?
+            .map(|credentials| credentials.user_id))
+    }
+
     pub async fn get_all(
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
-    ) -> crate::Result<DashMap<String, Self>> {
+    ) -> crate::Result<Vec<Self>> {
         let res = sqlx::query!(
             "
             SELECT
                 id, active, session_id, expires
             FROM modrinth_users
+            ORDER BY rowid
             "
         )
-        .fetch(exec)
-        .try_fold(DashMap::new(), |acc, x| {
-            acc.insert(
-                x.id.clone(),
-                Self {
-                    session: x.session_id,
-                    expires: Utc
-                        .timestamp_opt(x.expires, 0)
-                        .single()
-                        .unwrap_or_else(Utc::now),
-                    user_id: x.id,
-                    active: x.active == 1,
-                },
-            );
-
-            async move { Ok(acc) }
-        })
+        .fetch_all(exec)
         .await?;
 
-        Ok(res)
+        Ok(res
+            .into_iter()
+            .map(|x| Self {
+                session: x.session_id,
+                expires: Utc
+                    .timestamp_opt(x.expires, 0)
+                    .single()
+                    .unwrap_or_else(Utc::now),
+                user_id: x.id,
+                active: x.active == 1,
+            })
+            .collect())
     }
 
     pub async fn upsert(
@@ -125,14 +138,7 @@ impl ModrinthCredentials {
         let expires = self.expires.timestamp();
 
         if self.active {
-            sqlx::query!(
-                "
-                UPDATE modrinth_users
-                SET active = FALSE
-                "
-            )
-            .execute(exec)
-            .await?;
+            Self::deactivate_all(exec).await?;
         }
 
         sqlx::query!(
@@ -148,6 +154,21 @@ impl ModrinthCredentials {
             self.active,
             self.session,
             expires,
+        )
+        .execute(exec)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn deactivate_all(
+        exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+    ) -> crate::Result<()> {
+        sqlx::query!(
+            "
+                UPDATE modrinth_users
+                SET active = FALSE
+                "
         )
         .execute(exec)
         .await?;
@@ -171,17 +192,19 @@ impl ModrinthCredentials {
         Ok(())
     }
 
-    pub(crate) async fn refresh_all() -> crate::Result<()> {
-        let state = crate::State::get().await?;
-        let all = Self::get_all(&state.pool).await?;
+    pub(crate) async fn refresh_all(
+        pool: &SqlitePool,
+        fetch_semaphore: &FetchSemaphore,
+    ) -> crate::Result<()> {
+        let all = Self::get_all(pool).await?;
 
-        let user_ids = all.into_iter().map(|x| x.0).collect::<Vec<_>>();
+        let user_ids = all.into_iter().map(|x| x.user_id).collect::<Vec<_>>();
 
         CachedEntry::get_user_many(
             &user_ids.iter().map(|x| &**x).collect::<Vec<_>>(),
             Some(CacheBehaviour::Bypass),
-            &state.pool,
-            &state.fetch_semaphore,
+            pool,
+            fetch_semaphore,
         )
         .await?;
 
@@ -191,6 +214,10 @@ impl ModrinthCredentials {
 
 pub const fn get_login_url() -> &'static str {
     concat!(env!("MODRINTH_URL"), "auth/sign-in")
+}
+
+pub const fn get_signup_url() -> &'static str {
+    concat!(env!("MODRINTH_URL"), "auth/sign-up")
 }
 
 pub async fn finish_login_flow(
@@ -226,6 +253,8 @@ async fn fetch_info(
         None,
         Some(("Authorization", token)),
         None,
+        None,
+        Some("/v2/user"),
         semaphore,
         exec,
     )

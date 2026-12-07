@@ -1,12 +1,16 @@
 use std::path::PathBuf;
 
 use crate::{
+    ErrorKind,
     event::{
         CommandPayload,
         emit::{emit_command, emit_warning},
     },
     util::io,
 };
+use anyhow::{Context, bail};
+use url::form_urlencoded;
+use urlencoding::decode;
 
 /// Handles external functions (such as through URL deep linkage)
 /// Link is extracted value (link) in somewhat URL format, such as
@@ -24,15 +28,98 @@ pub async fn handle_url(sublink: &str) -> crate::Result<CommandPayload> {
         Some(("modpack", id)) => {
             CommandPayload::InstallModpack { id: id.to_string() }
         }
+        // /server/{id}   -    Opens a server project page and triggers play flow
+        Some(("server", id)) => {
+            CommandPayload::InstallServer { id: id.to_string() }
+        }
+        Some(("hosting", path)) => {
+            let (server_id, world_id) = path.split_once('/').ok_or(
+                ErrorKind::InputError("missing hosting world ID".to_string()),
+            )?;
+            let server_id = uuid::Uuid::parse_str(server_id).context(
+                ErrorKind::InputError("invalid hosting server ID".to_string()),
+            )?;
+            let world_id = uuid::Uuid::parse_str(world_id).context(
+                ErrorKind::InputError("invalid hosting world ID".to_string()),
+            )?;
+            CommandPayload::PlayHostingServer {
+                server_id: server_id.to_string(),
+                world_id: world_id.to_string(),
+            }
+        }
+        // /share/{invite_id}
+        Some(("share", raw)) => {
+            let (raw, _) = raw.split_once('?').unwrap_or((raw, ""));
+
+            match decode(raw) {
+                Ok(decoded) => CommandPayload::InstallSharedInstanceInvite {
+                    invite_id: decoded.to_string(),
+                },
+                Err(e) => {
+                    emit_warning(&format!(
+                        "Invalid UTF-8 in shared instance invite path: {e}"
+                    ))
+                    .await?;
+                    return Err(e).context(ErrorKind::InputError(
+                        "invalid UTF-8 in shared instance invite path"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+        // /launch/instance/{id}   -    Launches an instance
+        Some(("launch", rest)) if rest.starts_with("instance/") => {
+            let raw = rest.trim_start_matches("instance/");
+            let (raw, query) = raw.split_once('?').unwrap_or((raw, ""));
+            let mut server = None;
+            let mut singleplayer_world = None;
+
+            for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+                match &*key {
+                    "server" => server = Some(value.into_owned()),
+                    "singleplayer_world" => {
+                        singleplayer_world = Some(value.into_owned());
+                    }
+                    _ => {}
+                }
+            }
+
+            if server.is_some() && singleplayer_world.is_some() {
+                emit_warning(
+                    "Invalid command, cannot launch both a server and a singleplayer world",
+                )
+                .await?;
+                bail!(ErrorKind::InputError(
+                    "cannot launch both a server and a singleplayer world"
+                        .to_string(),
+                ));
+            }
+
+            match decode(raw) {
+                Ok(decoded) => CommandPayload::LaunchInstance {
+                    id: decoded.to_string(),
+                    server,
+                    singleplayer_world,
+                },
+                Err(e) => {
+                    emit_warning(&format!(
+                        "Invalid UTF-8 in instance path: {e}"
+                    ))
+                    .await?;
+                    return Err(e).context(ErrorKind::InputError(
+                        "invalid UTF-8 in instance path".to_string(),
+                    ));
+                }
+            }
+        }
         _ => {
             emit_warning(&format!(
                 "Invalid command, unrecognized path: {sublink}"
             ))
             .await?;
-            return Err(crate::ErrorKind::InputError(format!(
-                "Invalid command, unrecognized path: {sublink}"
-            ))
-            .into());
+            bail!(ErrorKind::InputError(format!(
+                "invalid command, unrecognized path {sublink}"
+            )));
         }
     })
 }
@@ -40,7 +127,7 @@ pub async fn handle_url(sublink: &str) -> crate::Result<CommandPayload> {
 pub async fn parse_command(
     command_string: &str,
 ) -> crate::Result<CommandPayload> {
-    tracing::debug!("Parsing command: {}", &command_string);
+    tracing::debug!("Parsing external command");
 
     // modrinth://some-command
     // This occurs when following a web redirect link
@@ -53,18 +140,19 @@ pub async fn parse_command(
         if let Some(ext) = path.extension()
             && ext == "mrpack"
         {
-            return Ok(CommandPayload::RunMRPack { path });
+            return Ok(CommandPayload::RunMRPack {
+                path: path.to_string_lossy().into_owned(),
+            });
         }
         emit_warning(&format!(
             "Invalid command, unrecognized filetype: {}",
             path.display()
         ))
         .await?;
-        Err(crate::ErrorKind::InputError(format!(
-            "Invalid command, unrecognized filetype: {}",
+        bail!(ErrorKind::InputError(format!(
+            "invalid command, unrecognized filetype {}",
             path.display()
-        ))
-        .into())
+        )))
     }
 }
 

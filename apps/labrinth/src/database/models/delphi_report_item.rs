@@ -3,13 +3,17 @@ use std::{
     fmt::{self, Display, Formatter},
 };
 
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 
-use crate::database::models::{
-    DBFileId, DBProjectId, DatabaseError, DelphiReportId,
-    DelphiReportIssueDetailsId, DelphiReportIssueId,
+use crate::database::{
+    PgTransaction,
+    models::{
+        DBFileId, DBProjectId, DelphiReportId, DelphiReportIssueDetailsId,
+        DelphiReportIssueId,
+    },
 };
 
 /// A Delphi malware analysis report for a project version file.
@@ -32,14 +36,14 @@ pub struct DBDelphiReport {
 impl DBDelphiReport {
     pub async fn upsert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DelphiReportId, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DelphiReportId> {
         Ok(DelphiReportId(sqlx::query_scalar!(
             "
             INSERT INTO delphi_reports (file_id, delphi_version, artifact_url, severity)
             VALUES ($1, $2, $3, $4)
             ON CONFLICT (file_id, delphi_version) DO UPDATE SET
-                delphi_version = $2, artifact_url = $3, created = CURRENT_TIMESTAMP, severity = $4
+                artifact_url = $3, created = CURRENT_TIMESTAMP, severity = $4
             RETURNING id
             ",
             self.file_id as Option<DBFileId>,
@@ -47,12 +51,13 @@ impl DBDelphiReport {
             self.artifact_url,
             self.severity as DelphiSeverity,
         )
-        .fetch_one(&mut **transaction)
-        .await?))
+        .fetch_one(&mut *transaction)
+        .await
+        .context("upserting delphi report")?))
     }
 }
 
-/// A severity level reported by Delphi.
+/// A severity level for a Delphi report or transformed issue detail.
 #[derive(
     Deserialize,
     Serialize,
@@ -73,6 +78,8 @@ impl DBDelphiReport {
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "delphi_severity", rename_all = "snake_case")]
 pub enum DelphiSeverity {
+    #[serde(alias = "HIDDEN")]
+    Hidden,
     #[serde(alias = "LOW")]
     Low,
     #[serde(alias = "MEDIUM")]
@@ -81,6 +88,8 @@ pub enum DelphiSeverity {
     High,
     #[serde(alias = "SEVERE")]
     Severe,
+    #[serde(alias = "MALWARE")]
+    Malware,
 }
 
 /// An issue found in a Delphi report. Every issue belongs to a report,
@@ -179,10 +188,32 @@ pub struct DelphiReportIssueResult {
 }
 
 impl DBDelphiReportIssue {
+    pub async fn upsert(
+        &self,
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DelphiReportIssueId> {
+        Ok(DelphiReportIssueId(
+            sqlx::query_scalar!(
+                "
+                INSERT INTO delphi_report_issues (report_id, issue_type)
+                VALUES ($1, $2)
+                ON CONFLICT (report_id, issue_type) DO UPDATE SET
+                    issue_type = EXCLUDED.issue_type
+                RETURNING id
+                ",
+                self.report_id as DelphiReportId,
+                self.issue_type,
+            )
+            .fetch_one(&mut *transaction)
+            .await
+            .context("upserting delphi report issue")?,
+        ))
+    }
+
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DelphiReportIssueId, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DelphiReportIssueId> {
         Ok(DelphiReportIssueId(
             sqlx::query_scalar!(
                 "
@@ -193,8 +224,9 @@ impl DBDelphiReportIssue {
                 self.report_id as DelphiReportId,
                 self.issue_type,
             )
-            .fetch_one(&mut **transaction)
-            .await?,
+            .fetch_one(&mut *transaction)
+            .await
+            .context("inserting delphi report issue")?,
         ))
     }
 }
@@ -218,6 +250,9 @@ pub struct ReportIssueDetail {
     /// This acts as a stable identifier for an issue detail, even across
     /// different versions of the same file.
     pub key: String,
+    /// If this detail was found inside a JAR embedded inside the scanned JAR,
+    /// this will point to the path of that JAR inside the outer JAR.
+    pub jar: Option<String>,
     /// Name of the Java class path in which this issue was found.
     pub file_path: String,
     /// Decompiled, pretty-printed source of the Java class.
@@ -227,6 +262,10 @@ pub struct ReportIssueDetail {
     pub data: HashMap<String, serde_json::Value>,
     /// How important is this issue, as flagged by Delphi?
     pub severity: DelphiSeverity,
+    /// Project-local verdict for this detail, if one exists.
+    pub local_status: Option<DelphiStatus>,
+    /// Global verdict for this detail's key, if one exists.
+    pub global_status: Option<DelphiStatus>,
     /// Has this issue detail been marked as safe or unsafe?
     pub status: DelphiStatus,
 }
@@ -234,35 +273,38 @@ pub struct ReportIssueDetail {
 impl ReportIssueDetail {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DelphiReportIssueDetailsId, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DelphiReportIssueDetailsId> {
         Ok(DelphiReportIssueDetailsId(sqlx::query_scalar!(
             "
-            INSERT INTO delphi_report_issue_details (issue_id, key, file_path, decompiled_source, data, severity)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO delphi_report_issue_details (issue_id, key, jar, file_path, decompiled_source, data, severity)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
             ",
             self.issue_id as DelphiReportIssueId,
             self.key,
+            self.jar,
             self.file_path,
             self.decompiled_source,
             sqlx::types::Json(&self.data) as Json<&HashMap<String, serde_json::Value>>,
             self.severity as DelphiSeverity,
         )
-        .fetch_one(&mut **transaction)
-        .await?))
+        .fetch_one(&mut *transaction)
+        .await
+        .context("inserting delphi report issue detail")?))
     }
 
     pub async fn remove_all_by_issue_id(
         issue_id: DelphiReportIssueId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<u64, DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<u64> {
         Ok(sqlx::query!(
             "DELETE FROM delphi_report_issue_details WHERE issue_id = $1",
             issue_id as DelphiReportIssueId,
         )
-        .execute(&mut **transaction)
-        .await?
+        .execute(&mut *transaction)
+        .await
+        .context("removing delphi report issue details")?
         .rows_affected())
     }
 }

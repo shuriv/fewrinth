@@ -1,49 +1,46 @@
-import 'floating-vue/dist/style.css'
+import 'overlayscrollbars/overlayscrollbars.css'
 
-import { VueQueryPlugin } from '@tanstack/vue-query'
-import FloatingVue from 'floating-vue'
-import { createPinia } from 'pinia'
+import { installTooltipDirective } from '@modrinth/ui'
+import { focusManager, VueQueryPlugin } from '@tanstack/vue-query'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { createApp } from 'vue'
 
 import App from '@/App.vue'
+import { overlayScrollbarsDirective } from '@/directives/overlayScrollbars'
+import { debugStartup, traceStartupStep } from '@/helpers/startup-debug'
 import i18nPlugin from '@/plugins/i18n'
+import i18nDebugPlugin from '@/plugins/i18n-debug'
 import router from '@/routes'
 
-const pinia = createPinia()
-
+debugStartup('Frontend entry module evaluated')
 const app = createApp(App)
+
+focusManager.setEventListener((setFocused) => {
+	const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload))
+	return () => void unlisten.then((stop) => stop())
+})
 
 app.use(VueQueryPlugin)
 app.use(router)
-app.use(pinia)
-app.use(FloatingVue, {
-	themes: {
-		'ribbit-popout': {
-			$extend: 'dropdown',
-			placement: 'bottom-end',
-			instantMove: true,
-			distance: 8,
-		},
-	},
-})
-app.use(i18nPlugin)
-
-// eslint-disable-next-line turbo/no-undeclared-env-vars
 if (import.meta.env.DEV) {
-	// Keep the render tracker out of production bundles. It is only useful while
-	// developing, and pulling it in dynamically lets Vite drop it from release builds.
-	import('@taijased/vue-render-tracker')
-		.then(({ VueScanPlugin }) => {
-			app.use(
-				new VueScanPlugin({
-					enabled: false, // Enable or disable the tracker
-					showOverlay: true, // Show overlay to visualize renders
-					log: false, // Log render events to the console
-					playSound: false, // Play sound on each render
-				}),
-			)
-		})
-		.finally(() => app.mount('#app'))
-} else {
-	app.mount('#app')
+	void traceStartupStep('Initial router readiness', () => router.isReady()).catch(() => {})
 }
+app.use(i18nPlugin)
+app.use(i18nDebugPlugin)
+installTooltipDirective(app)
+app.directive('overlay-scrollbars', overlayScrollbarsDirective)
+
+async function mount() {
+	if (import.meta.env.DEV && import.meta.env.VITE_VUE_SCAN === 'true') {
+		const { VueScanPlugin } = await traceStartupStep(
+			'Load Vue render tracker',
+			() => import('@taijased/vue-render-tracker'),
+		)
+		app.use(new VueScanPlugin({ enabled: true, showOverlay: true, log: false, playSound: false }))
+	}
+	debugStartup('Vue mount started')
+	app.mount('#app')
+	debugStartup('Vue mount completed')
+}
+
+void mount()

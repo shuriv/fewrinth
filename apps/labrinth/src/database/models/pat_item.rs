@@ -1,7 +1,8 @@
 use super::ids::*;
-use crate::database::models::DatabaseError;
-use crate::database::redis::RedisPool;
+use crate::database::PgTransaction;
+
 use crate::models::pats::Scopes;
+use anyhow::{Context, Result};
 use ariadne::ids::base62_impl::parse_base62;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
@@ -9,10 +10,11 @@ use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display};
 use std::hash::Hash;
+use xredis::RedisPool;
 
-const PATS_NAMESPACE: &str = "pats";
-const PATS_TOKENS_NAMESPACE: &str = "pats_tokens";
-const PATS_USERS_NAMESPACE: &str = "pats_users";
+const PATS_NAMESPACE: &str = "pats:v4";
+const PATS_TOKENS_NAMESPACE: &str = "pats_tokens:v4";
+const PATS_USERS_NAMESPACE: &str = "pats_users:v4";
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct DBPersonalAccessToken {
@@ -29,8 +31,8 @@ pub struct DBPersonalAccessToken {
 impl DBPersonalAccessToken {
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             INSERT INTO pats (
@@ -49,8 +51,9 @@ impl DBPersonalAccessToken {
             self.user_id as DBUserId,
             self.expires
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting personal access token")?;
 
         Ok(())
     }
@@ -63,12 +66,13 @@ impl DBPersonalAccessToken {
         id: T,
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Option<DBPersonalAccessToken>, DatabaseError>
+    ) -> Result<Option<DBPersonalAccessToken>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         Self::get_many(&[id], exec, redis)
             .await
+            .context("fetching personal access token")
             .map(|x| x.into_iter().next())
     }
 
@@ -76,15 +80,17 @@ impl DBPersonalAccessToken {
         pat_ids: &[DBPatId],
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBPersonalAccessToken>, DatabaseError>
+    ) -> Result<Vec<DBPersonalAccessToken>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let ids = pat_ids
             .iter()
             .map(|x| crate::models::ids::PatId::from(*x))
             .collect::<Vec<_>>();
-        DBPersonalAccessToken::get_many(&ids, exec, redis).await
+        DBPersonalAccessToken::get_many(&ids, exec, redis)
+            .await
+            .context("fetching personal access tokens by ID")
     }
 
     pub async fn get_many<
@@ -95,9 +101,9 @@ impl DBPersonalAccessToken {
         pat_strings: &[T],
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBPersonalAccessToken>, DatabaseError>
+    ) -> Result<Vec<DBPersonalAccessToken>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let val = redis
             .get_cached_keys_with_slug(
@@ -124,6 +130,7 @@ impl DBPersonalAccessToken {
                         &slugs,
                     )
                     .fetch(exec)
+                    .map_err(anyhow::Error::from)
                     .try_fold(DashMap::new(), |acc, x| {
                         let pat = DBPersonalAccessToken {
                             id: DBPatId(x.id),
@@ -137,34 +144,60 @@ impl DBPersonalAccessToken {
                         };
 
                         acc.insert(x.id, (Some(x.access_token), pat));
-                        async move { Ok(acc) }
+                        async move { anyhow::Ok(acc) }
                     })
-                    .await?;
-                    Ok(pats)
+                    .await
+                    .context("fetching personal access tokens from database")?;
+                    anyhow::Ok(pats)
                 },
             )
-            .await?;
+            .await
+            .context("fetching personal access tokens")?;
 
         Ok(val)
+    }
+
+    /// Cache-only lookup that never falls back to Postgres.
+    pub async fn get_cached(
+        access_token: &str,
+        redis: &RedisPool,
+    ) -> Result<Option<DBPersonalAccessToken>> {
+        redis
+            .get_cached_keys_with_slug(
+                PATS_NAMESPACE,
+                PATS_TOKENS_NAMESPACE,
+                true,
+                &[access_token],
+                |_| async {
+                    anyhow::Ok(DashMap::<
+                        i64,
+                        (Option<String>, DBPersonalAccessToken),
+                    >::new())
+                },
+            )
+            .await
+            .map(|x| x.into_iter().next())
+            .context("getting cached personal access token")
     }
 
     pub async fn get_user_pats<'a, E>(
         user_id: DBUserId,
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBPatId>, DatabaseError>
+    ) -> Result<Vec<DBPatId>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         {
-            let mut redis = redis.connect().await?;
+            let mut redis = redis.connect().await.context(
+                "connecting to Redis for user personal access tokens",
+            )?;
+            let key = redis.key().entity(PATS_USERS_NAMESPACE, user_id.0);
 
             let res = redis
-                .get_deserialized_from_json::<Vec<i64>>(
-                    PATS_USERS_NAMESPACE,
-                    &user_id.0.to_string(),
-                )
-                .await?;
+                .get_deserialized::<Vec<i64>>(&key)
+                .await
+                .context("fetching user personal access tokens from cache")?;
 
             if let Some(res) = res {
                 return Ok(res.into_iter().map(DBPatId).collect());
@@ -183,62 +216,105 @@ impl DBPersonalAccessToken {
         .fetch(exec)
         .map_ok(|x| DBPatId(x.id))
         .try_collect::<Vec<DBPatId>>()
-        .await?;
+        .await
+        .context("fetching user personal access tokens from database")?;
 
-        let mut redis = redis.connect().await?;
+        let mut redis = redis.connect().await.context(
+            "connecting to Redis to cache user personal access tokens",
+        )?;
+        let key = redis.key().entity(PATS_USERS_NAMESPACE, user_id.0);
 
         redis
-            .set(
-                PATS_USERS_NAMESPACE,
-                &user_id.0.to_string(),
-                &serde_json::to_string(&db_pats)?,
-                None,
-            )
-            .await?;
+            .set_serialized(&key, &db_pats, None)
+            .await
+            .context("caching user personal access tokens")?;
         Ok(db_pats)
     }
 
     pub async fn clear_cache(
         clear_pats: Vec<(Option<DBPatId>, Option<String>, Option<DBUserId>)>,
         redis: &RedisPool,
-    ) -> Result<(), DatabaseError> {
-        let mut redis = redis.connect().await?;
+    ) -> Result<()> {
+        let mut redis = redis.connect().await.context(
+            "connecting to Redis to clear personal access token cache",
+        )?;
 
         if clear_pats.is_empty() {
             return Ok(());
         }
 
+        let keys = clear_pats
+            .into_iter()
+            .flat_map(|(id, token, user_id)| {
+                [
+                    id.map(|id| redis.key().entity(PATS_NAMESPACE, id.0)),
+                    token.map(|token| {
+                        redis.key().entity(PATS_TOKENS_NAMESPACE, token)
+                    }),
+                    user_id.map(|user_id| {
+                        redis.key().entity(PATS_USERS_NAMESPACE, user_id.0)
+                    }),
+                ]
+                .into_iter()
+                .flatten()
+            })
+            .collect::<Vec<_>>();
         redis
-            .delete_many(clear_pats.into_iter().flat_map(
-                |(id, token, user_id)| {
-                    [
-                        (PATS_NAMESPACE, id.map(|i| i.0.to_string())),
-                        (PATS_TOKENS_NAMESPACE, token),
-                        (
-                            PATS_USERS_NAMESPACE,
-                            user_id.map(|i| i.0.to_string()),
-                        ),
-                    ]
-                },
-            ))
-            .await?;
+            .delete_many(&keys)
+            .await
+            .context("clearing personal access token cache")?;
 
         Ok(())
     }
 
     pub async fn remove(
         id: DBPatId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<Option<()>, sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Option<()>> {
         sqlx::query!(
             "
             DELETE FROM pats WHERE id = $1
             ",
             id as DBPatId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("removing personal access token")?;
 
         Ok(Some(()))
+    }
+
+    pub async fn remove_all_for_user(
+        user_id: DBUserId,
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<Vec<(DBPatId, String)>> {
+        let pats = sqlx::query!(
+            "
+            DELETE FROM pats WHERE user_id = $1 RETURNING id, access_token
+            ",
+            user_id.0
+        )
+        .fetch(&mut *transaction)
+        .map_ok(|x| (DBPatId(x.id), x.access_token))
+        .try_collect()
+        .await
+        .context("removing user personal access tokens")?;
+
+        Ok(pats)
+    }
+
+    pub async fn clear_user_pats_cache(
+        user_id: DBUserId,
+        pats: Vec<(DBPatId, String)>,
+        redis: &RedisPool,
+    ) -> Result<()> {
+        Self::clear_cache(
+            pats.into_iter()
+                .map(|(id, token)| (Some(id), Some(token), None))
+                .chain(std::iter::once((None, None, Some(user_id))))
+                .collect(),
+            redis,
+        )
+        .await
     }
 }

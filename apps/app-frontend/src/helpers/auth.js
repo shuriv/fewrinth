@@ -1,6 +1,6 @@
 /**
  * All theseus API calls return serialized values (both return values and errors);
- * So, for example, addDefaultInstance creates a blank Profile object, where the Rust struct is serialized,
+ * So, for example, addDefaultInstance creates a blank instance object, where the Rust struct is serialized,
  *  and deserialized into a usable JS object.
  */
 import { invoke } from '@tauri-apps/api/core'
@@ -82,4 +82,12 @@ export async function remove_user(user) {
  */
 export async function users() {
 	return await invoke('plugin:auth|get_users')
+}
+
+export function isOfflineAccount(account) {
+	return !!account && account.access_token === 'offline_token'
+}
+
+export function isElyByAccount(account) {
+	return !!account && account.refresh_token === 'ely_by_token'
 }

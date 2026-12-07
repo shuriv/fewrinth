@@ -1,16 +1,20 @@
 use crate::ErrorKind;
-use crate::util::fetch::REQWEST_CLIENT;
+use crate::util::fetch::{INSECURE_REQWEST_CLIENT, REQWEST_CLIENT};
+use anyhow::Context;
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use dashmap::DashMap;
 use futures::TryStreamExt;
 use heck::ToTitleCase;
+use modrinth_app_analytics_sdk::types::enums::{
+    MinecraftAuthErrorCode, MinecraftAuthStep as AnalyticsAuthStep,
+};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::elliptic_curve::Generate;
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
-use rand::Rng;
-use rand::rngs::OsRng;
+use rand::RngExt;
 use reqwest::header::HeaderMap;
 use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -20,13 +24,13 @@ use serde_json::json;
 use sha2::Digest;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::error::Error;
 use std::future::Future;
 use std::hash::{BuildHasherDefault, DefaultHasher};
-use std::io;
 use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Instant;
+use std::{io, iter};
 use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::sync::Mutex;
 use tokio::task;
@@ -80,6 +84,174 @@ pub enum MinecraftAuthenticationError {
     NoUserHash,
 }
 
+#[derive(Deserialize)]
+struct OAuthErrorResponse {
+    error: String,
+}
+
+#[derive(Deserialize)]
+struct XboxErrorResponse {
+    #[serde(rename = "XErr")]
+    xerr: u64,
+}
+
+impl From<MinecraftAuthStep> for AnalyticsAuthStep {
+    fn from(step: MinecraftAuthStep) -> Self {
+        match step {
+            MinecraftAuthStep::GetDeviceToken => Self::GetDeviceToken,
+            MinecraftAuthStep::SisuAuthenticate => Self::SisuAuthenticate,
+            MinecraftAuthStep::GetOAuthToken => Self::GetOAuthToken,
+            MinecraftAuthStep::RefreshOAuthToken => Self::RefreshOAuthToken,
+            MinecraftAuthStep::SisuAuthorize => Self::SisuAuthorize,
+            MinecraftAuthStep::XstsAuthorize => Self::XstsAuthorize,
+            MinecraftAuthStep::MinecraftToken => Self::MinecraftToken,
+            MinecraftAuthStep::MinecraftEntitlements => {
+                Self::MinecraftEntitlements
+            }
+            MinecraftAuthStep::MinecraftProfile => Self::MinecraftProfile,
+        }
+    }
+}
+
+impl MinecraftAuthenticationError {
+    pub(crate) fn code(&self) -> &'static str {
+        match self.error_code() {
+            MinecraftAuthErrorCode::TokenExpired => {
+                "minecraft_auth_token_expired"
+            }
+            MinecraftAuthErrorCode::ClockOutOfSync => {
+                "minecraft_auth_clock_out_of_sync"
+            }
+            MinecraftAuthErrorCode::RateLimited => {
+                "minecraft_auth_rate_limited"
+            }
+            MinecraftAuthErrorCode::ServiceUnavailable => {
+                "minecraft_auth_service_unavailable"
+            }
+            MinecraftAuthErrorCode::ConnectionRefused => {
+                "minecraft_auth_connection_refused"
+            }
+            MinecraftAuthErrorCode::Network => "minecraft_auth_network",
+            MinecraftAuthErrorCode::AgeVerification => {
+                "minecraft_auth_age_verification"
+            }
+            MinecraftAuthErrorCode::Banned => "minecraft_auth_banned",
+            MinecraftAuthErrorCode::Restricted => "minecraft_auth_restricted",
+            MinecraftAuthErrorCode::NoXboxProfile => {
+                "minecraft_auth_no_xbox_profile"
+            }
+            MinecraftAuthErrorCode::TermsNotAccepted => {
+                "minecraft_auth_terms_not_accepted"
+            }
+            MinecraftAuthErrorCode::RegionUnavailable => {
+                "minecraft_auth_region_unavailable"
+            }
+            MinecraftAuthErrorCode::AdultVerification => {
+                "minecraft_auth_adult_verification"
+            }
+            MinecraftAuthErrorCode::Underage => "minecraft_auth_underage",
+            MinecraftAuthErrorCode::XstsRejected(_) => {
+                "minecraft_auth_xsts_rejected"
+            }
+            MinecraftAuthErrorCode::OtherKnown(_)
+            | MinecraftAuthErrorCode::OtherUnknown => "minecraft_auth_error",
+        }
+    }
+
+    pub(crate) fn related_authentication_flow_step(
+        &self,
+    ) -> Option<MinecraftAuthStep> {
+        match self {
+            Self::SerializeBody { step, .. }
+            | Self::DeserializeResponse { step, .. }
+            | Self::Request { step, .. } => Some(*step),
+            Self::ReadingPublicKey
+            | Self::PEMSerialize(_)
+            | Self::NoSessionId
+            | Self::NoUserHash => None,
+        }
+    }
+
+    pub(crate) fn error_code(&self) -> MinecraftAuthErrorCode {
+        match self {
+            Self::DeserializeResponse {
+                step: MinecraftAuthStep::RefreshOAuthToken,
+                ..
+            } => MinecraftAuthErrorCode::TokenExpired,
+            Self::DeserializeResponse {
+                step: MinecraftAuthStep::SisuAuthenticate,
+                ..
+            } => MinecraftAuthErrorCode::ClockOutOfSync,
+            Self::DeserializeResponse {
+                step: MinecraftAuthStep::MinecraftToken,
+                status_code: StatusCode::TOO_MANY_REQUESTS,
+                ..
+            } => MinecraftAuthErrorCode::RateLimited,
+            Self::DeserializeResponse {
+                step: MinecraftAuthStep::MinecraftToken,
+                status_code,
+                ..
+            } if status_code.is_server_error() => {
+                MinecraftAuthErrorCode::ServiceUnavailable
+            }
+            Self::Request { source, .. } if source.is_request() => {
+                let connection_refused = iter::successors(
+                    Some(source as &(dyn Error + 'static)),
+                    |&error| error.source(),
+                )
+                .any(|error| {
+                    error.downcast_ref::<io::Error>().is_some_and(|error| {
+                        error.kind() == io::ErrorKind::ConnectionRefused
+                    })
+                });
+
+                if connection_refused {
+                    MinecraftAuthErrorCode::ConnectionRefused
+                } else {
+                    MinecraftAuthErrorCode::Network
+                }
+            }
+            Self::DeserializeResponse { step, raw, .. } => {
+                match serde_json::from_str::<XboxErrorResponse>(raw)
+                    .map(|response| response.xerr)
+                {
+                    Ok(2148916222) => MinecraftAuthErrorCode::AgeVerification,
+                    Ok(2148916227) => MinecraftAuthErrorCode::Banned,
+                    Ok(2148916229) => MinecraftAuthErrorCode::Restricted,
+                    Ok(2148916233) => MinecraftAuthErrorCode::NoXboxProfile,
+                    Ok(2148916234) => MinecraftAuthErrorCode::TermsNotAccepted,
+                    Ok(2148916235) => MinecraftAuthErrorCode::RegionUnavailable,
+                    Ok(2148916236 | 2148916237) => {
+                        MinecraftAuthErrorCode::AdultVerification
+                    }
+                    Ok(2148916238) => MinecraftAuthErrorCode::Underage,
+                    result
+                        if matches!(step, MinecraftAuthStep::XstsAuthorize) =>
+                    {
+                        MinecraftAuthErrorCode::XstsRejected(result.ok())
+                    }
+                    Ok(num) => MinecraftAuthErrorCode::OtherKnown(num),
+                    _ => MinecraftAuthErrorCode::OtherUnknown,
+                }
+            }
+            _ => MinecraftAuthErrorCode::OtherUnknown,
+        }
+    }
+
+    fn is_invalid_grant(&self) -> bool {
+        matches!(
+            self,
+            Self::DeserializeResponse {
+                step: MinecraftAuthStep::RefreshOAuthToken,
+                raw,
+                status_code: StatusCode::BAD_REQUEST,
+                ..
+            } if serde_json::from_str::<OAuthErrorResponse>(raw)
+                .is_ok_and(|response| response.error == "invalid_grant")
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MinecraftLoginFlow {
     pub verifier: String,
@@ -115,7 +287,7 @@ pub async fn login_begin(
                 auth_request_uri: redirect_uri.value.msa_oauth_redirect,
             });
         }
-        Err(err) => return Err(crate::ErrorKind::from(err).into()),
+        Err(err) => return Err(err.into()),
     }
 }
 
@@ -166,7 +338,7 @@ pub async fn login_finish(
     let online_profile = credentials
         .online_profile()
         .await
-        .ok_or(io::Error::other("Failed to fetch player profile"))?;
+        .ok_or(ErrorKind::NoMinecraftProfile)?;
     credentials.offline_profile = MinecraftProfile {
         id: online_profile.id,
         name: online_profile.name.clone(),
@@ -217,6 +389,34 @@ pub(super) static PROFILE_CACHE: Mutex<
     HashMap<Uuid, ProfileCacheEntry, BuildHasherDefault<DefaultHasher>>,
 > = Mutex::const_new(HashMap::with_hasher(BuildHasherDefault::new()));
 
+const ONLINE_PROFILE_CACHE_MAX_AGE: std::time::Duration =
+    std::time::Duration::from_secs(60);
+const ONLINE_PROFILE_LIVE_STATE_MAX_AGE: std::time::Duration =
+    std::time::Duration::from_secs(5);
+const ONLINE_PROFILE_AUTH_ERROR_BACKOFF: std::time::Duration =
+    std::time::Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy)]
+enum OnlineProfileCacheIntent {
+    NormalRead,
+    LiveStateRead,
+    RefreshFromMojang,
+}
+
+impl OnlineProfileCacheIntent {
+    fn max_age(self) -> std::time::Duration {
+        match self {
+            Self::NormalRead => ONLINE_PROFILE_CACHE_MAX_AGE,
+            Self::LiveStateRead => ONLINE_PROFILE_LIVE_STATE_MAX_AGE,
+            Self::RefreshFromMojang => std::time::Duration::ZERO,
+        }
+    }
+
+    fn can_use_stale_on_fetch_error(self) -> bool {
+        matches!(self, Self::LiveStateRead)
+    }
+}
+
 impl Credentials {
     /// Returns true if these credentials represent an offline user account.
     pub fn is_offline(&self) -> bool {
@@ -256,7 +456,7 @@ impl Credentials {
             let Some(client_token) =
                 self.ely_by_client_token().map(str::to_string)
             else {
-                return Err(ErrorKind::OtherError(
+                return Err(ErrorKind::InputError(
                     "Missing Ely.by client token".to_string(),
                 )
                 .into());
@@ -314,102 +514,141 @@ impl Credentials {
         Ok(())
     }
 
+    /// Returns online profile data when the cached copy is still recent enough.
     #[tracing::instrument(skip(self))]
     pub async fn online_profile(&self) -> Option<Arc<MinecraftProfile>> {
-        // Skip online profile fetching for offline users
+        self.online_profile_with_cache_intent(
+            OnlineProfileCacheIntent::NormalRead,
+        )
+        .await
+    }
+
+    /// Returns profile data recent enough for skin and cape state.
+    ///
+    /// Reuses a profile read from the last few seconds so opening the skins page
+    /// does not send several identical Mojang requests.
+    #[tracing::instrument(skip(self))]
+    pub async fn online_profile_fresh(&self) -> Option<Arc<MinecraftProfile>> {
+        self.online_profile_with_cache_intent(
+            OnlineProfileCacheIntent::LiveStateRead,
+        )
+        .await
+    }
+
+    /// Fetches the online profile from Mojang after a skin or cape change.
+    #[tracing::instrument(skip(self))]
+    pub async fn refresh_online_profile(
+        &self,
+    ) -> Option<Arc<MinecraftProfile>> {
+        self.online_profile_with_cache_intent(
+            OnlineProfileCacheIntent::RefreshFromMojang,
+        )
+        .await
+    }
+
+    async fn online_profile_with_cache_intent(
+        &self,
+        cache_intent: OnlineProfileCacheIntent,
+    ) -> Option<Arc<MinecraftProfile>> {
         if self.is_offline() {
-            // return ok
             return None;
         }
 
         if self.is_ely_by() {
-            return self.ely_by_online_profile().await;
+            return self.ely_by_online_profile(cache_intent.max_age()).await;
         }
 
-        let mut profile_cache = PROFILE_CACHE.lock().await;
+        let max_age = cache_intent.max_age();
+        let stale_profile = {
+            let mut profile_cache = PROFILE_CACHE.lock().await;
+            let mut remove_cached_entry = false;
 
-        loop {
-            match profile_cache.entry(self.offline_profile.id) {
-                Entry::Occupied(entry) => {
-                    match entry.get() {
-                        ProfileCacheEntry::Hit(profile)
-                            if profile.is_fresh() =>
-                        {
-                            return Some(Arc::clone(profile));
-                        }
-                        ProfileCacheEntry::Hit(_) => {
-                            // The profile is stale, so remove it and try again
-                            entry.remove();
-                            continue;
-                        }
-                        // Auth errors must be handled with a backoff strategy because it
-                        // has been experimentally found that Mojang quickly rate limits
-                        // the profile data endpoint on repeated attempts with bad auth
-                        ProfileCacheEntry::AuthErrorBackoff {
-                            likely_expired_token,
-                            last_attempt,
-                        } if &self.access_token != likely_expired_token
-                            || Instant::now()
-                                .saturating_duration_since(*last_attempt)
-                                > std::time::Duration::from_secs(60) =>
-                        {
-                            entry.remove();
-                            continue;
-                        }
-                        ProfileCacheEntry::AuthErrorBackoff { .. } => {
-                            return None;
-                        }
+            let stale_profile = if let Some(cache_entry) =
+                profile_cache.get(&self.offline_profile.id)
+            {
+                match cache_entry {
+                    ProfileCacheEntry::Hit(profile)
+                        if profile.is_fresh(max_age) =>
+                    {
+                        return Some(Arc::clone(profile));
+                    }
+                    ProfileCacheEntry::Hit(profile) => {
+                        Some(Arc::clone(profile))
+                    }
+                    // Auth errors must be handled with a backoff strategy because it
+                    // has been experimentally found that Mojang quickly rate limits
+                    // the profile data endpoint on repeated attempts with bad auth
+                    ProfileCacheEntry::AuthErrorBackoff {
+                        likely_expired_token,
+                        last_attempt,
+                    } if &self.access_token != likely_expired_token
+                        || Instant::now()
+                            .saturating_duration_since(*last_attempt)
+                            > ONLINE_PROFILE_AUTH_ERROR_BACKOFF =>
+                    {
+                        remove_cached_entry = true;
+                        None
+                    }
+                    ProfileCacheEntry::AuthErrorBackoff { .. } => {
+                        return None;
                     }
                 }
-                Entry::Vacant(entry) => {
-                    match minecraft_profile(&self.access_token).await {
-                        Ok(profile) => {
-                            let profile = Arc::new(profile);
-                            let cache_entry =
-                                ProfileCacheEntry::Hit(Arc::clone(&profile));
+            } else {
+                None
+            };
 
-                            // When fetching a profile for the first time, the player UUID may
-                            // be unknown (i.e., set to a dummy value), so make sure we don't
-                            // cache it in the wrong place
-                            if entry.key() != &profile.id {
-                                profile_cache.insert(profile.id, cache_entry);
-                            } else {
-                                entry.insert(cache_entry);
-                            }
+            if remove_cached_entry {
+                profile_cache.remove(&self.offline_profile.id);
+            }
 
-                            return Some(profile);
-                        }
-                        Err(
-                            err @ MinecraftAuthenticationError::DeserializeResponse {
-                                status_code: StatusCode::UNAUTHORIZED,
-                                ..
-                            },
-                        ) => {
-                            tracing::warn!(
-                                "Failed to fetch online profile for UUID {} likely due to stale credentials, backing off: {err}",
-                                self.offline_profile.id
-                            );
+            stale_profile
+        };
 
-                            // We have to assume the player UUID key we have is correct here, which
-                            // should always be the case assuming a non-adversarial server. In any
-                            // case, any cache poisoning is inconsequential due to the entry expiration
-                            // and the fact that we use at most one single dummy UUID
-                            entry.insert(ProfileCacheEntry::AuthErrorBackoff {
-                                likely_expired_token: self.access_token.clone(),
-                                last_attempt: Instant::now(),
-                            });
+        match minecraft_profile(&self.access_token).await {
+            Ok(profile) => {
+                let profile = Arc::new(profile);
+                let cache_entry = ProfileCacheEntry::Hit(Arc::clone(&profile));
 
-                            return None;
-                        }
-                        Err(err) => {
-                            tracing::warn!(
-                                "Failed to fetch online profile for UUID {}: {err}",
-                                self.offline_profile.id
-                            );
+                let mut profile_cache = PROFILE_CACHE.lock().await;
+                if self.offline_profile.id != profile.id {
+                    profile_cache.remove(&self.offline_profile.id);
+                }
+                profile_cache.insert(profile.id, cache_entry);
 
-                            return None;
-                        }
-                    }
+                Some(profile)
+            }
+            Err(
+                err @ MinecraftAuthenticationError::DeserializeResponse {
+                    status_code: StatusCode::UNAUTHORIZED,
+                    ..
+                },
+            ) => {
+                tracing::warn!(
+                    "Failed to fetch online profile for UUID {} likely due to stale credentials, backing off: {err}",
+                    self.offline_profile.id
+                );
+
+                let mut profile_cache = PROFILE_CACHE.lock().await;
+                profile_cache.insert(
+                    self.offline_profile.id,
+                    ProfileCacheEntry::AuthErrorBackoff {
+                        likely_expired_token: self.access_token.clone(),
+                        last_attempt: Instant::now(),
+                    },
+                );
+
+                None
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "Failed to fetch online profile for UUID {}: {err}",
+                    self.offline_profile.id
+                );
+
+                if cache_intent.can_use_stale_on_fetch_error() {
+                    stale_profile
+                } else {
+                    None
                 }
             }
         }
@@ -417,13 +656,16 @@ impl Credentials {
 
     /// Fetches this Ely.by account's skin and cape from the skins system,
     /// caching the result briefly like the Mojang profile path does.
-    async fn ely_by_online_profile(&self) -> Option<Arc<MinecraftProfile>> {
+    async fn ely_by_online_profile(
+        &self,
+        max_age: std::time::Duration,
+    ) -> Option<Arc<MinecraftProfile>> {
         let key = self.offline_profile.id;
 
         {
             let cache = PROFILE_CACHE.lock().await;
             if let Some(ProfileCacheEntry::Hit(profile)) = cache.get(&key)
-                && profile.is_fresh()
+                && profile.is_fresh(max_age)
             {
                 return Some(Arc::clone(profile));
             }
@@ -476,15 +718,42 @@ impl Credentials {
             match res {
                 Ok(_) => Ok(Some(creds)),
                 Err(err) => {
-                    if let ErrorKind::MinecraftAuthenticationError(
-                        MinecraftAuthenticationError::Request {
-                            ref source,
-                            ..
-                        },
-                    ) = *err.raw
+                    let auth_error =
+                        err.downcast_ref::<MinecraftAuthenticationError>();
+
+                    if let Some(MinecraftAuthenticationError::Request {
+                        source,
+                        ..
+                    }) = auth_error
                         && (source.is_connect() || source.is_timeout())
                     {
                         return Ok(Some(creds));
+                    }
+
+                    if creds.is_ely_by()
+                        && err.chain().any(|cause| {
+                            cause.downcast_ref::<reqwest::Error>().is_some_and(
+                                |source| {
+                                    source.is_connect() || source.is_timeout()
+                                },
+                            )
+                        })
+                    {
+                        return Ok(Some(creds));
+                    }
+
+                    if auth_error.is_some_and(|error| error.is_invalid_grant())
+                    {
+                        Self::remove(creds.offline_profile.id, exec).await?;
+
+                        if let Some((_, mut user)) =
+                            Self::get_all(exec).await?.into_iter().next()
+                        {
+                            user.active = true;
+                            user.upsert(exec).await?;
+                        }
+
+                        return Ok(None);
                     }
 
                     Err(err)
@@ -806,6 +1075,8 @@ impl DeviceTokenPair {
 const MICROSOFT_CLIENT_ID: &str = "00000000402b5328";
 const AUTH_REPLY_URL: &str = "https://login.live.com/oauth20_desktop.srf";
 const REQUESTED_SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
+pub const MINECRAFT_SERVICES_USER_AGENT: &str =
+    "Modrinth App (support@modrinth.com; https://modrinth.com/app)";
 
 pub struct RequestWithDate<T> {
     pub date: DateTime<Utc>,
@@ -907,7 +1178,7 @@ async fn sisu_authenticate(
         .headers
         .get("X-SessionId")
         .and_then(|x| x.to_str().ok())
-        .ok_or_else(|| MinecraftAuthenticationError::NoSessionId)?
+        .ok_or(MinecraftAuthenticationError::NoSessionId)?
         .to_string();
 
     Ok((
@@ -944,7 +1215,7 @@ async fn oauth_token(
     query.insert("scope", REQUESTED_SCOPE);
 
     let res = auth_retry(|| {
-        REQWEST_CLIENT
+        INSECURE_REQWEST_CLIENT
             .post("https://login.live.com/oauth20_token.srf")
             .header("Accept", "application/json")
             .form(&query)
@@ -992,7 +1263,7 @@ async fn oauth_refresh(
     query.insert("scope", REQUESTED_SCOPE);
 
     let res = auth_retry(|| {
-        REQWEST_CLIENT
+        INSECURE_REQWEST_CLIENT
             .post("https://login.live.com/oauth20_token.srf")
             .header("Accept", "application/json")
             .form(&query)
@@ -1132,14 +1403,15 @@ async fn minecraft_token(
         .and_then(|x| x.get(0))
         .and_then(|x| x.get("uhs"))
         .and_then(|x| x.as_str().map(String::from))
-        .ok_or_else(|| MinecraftAuthenticationError::NoUserHash)?;
+        .ok_or(MinecraftAuthenticationError::NoUserHash)?;
 
     let token = token.token;
 
     let res = auth_retry(|| {
-        REQWEST_CLIENT
+        INSECURE_REQWEST_CLIENT
             .post("https://api.minecraftservices.com/launcher/login")
             .header("Accept", "application/json")
+            .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
             .json(&json!({
                 "platform": "PC_LAUNCHER",
                 "xtoken": format!("XBL3.0 x={uhs};{token}"),
@@ -1313,25 +1585,22 @@ impl MinecraftProfile {
     /// from the Mojang API: the vanilla launcher was seen refreshing profile
     /// data every 60 seconds when re-entering the skin selection screen, and
     /// external applications may change this data at any time.
-    fn is_fresh(&self) -> bool {
+    fn is_fresh(&self, max_age: std::time::Duration) -> bool {
         self.fetch_time.is_some_and(|last_profile_fetch_time| {
             Instant::now().saturating_duration_since(last_profile_fetch_time)
-                < std::time::Duration::from_secs(60)
+                < max_age
         })
     }
 
     /// Returns the currently selected skin for this profile.
     pub fn current_skin(&self) -> crate::Result<&MinecraftSkin> {
-        Ok(self
-            .skins
+        self.skins
             .iter()
             .find(|skin| {
                 skin.state == MinecraftCharacterExpressionState::Active
             })
             // There should always be one active skin, even when the player uses their default skin
-            .ok_or_else(|| {
-                ErrorKind::OtherError("No active skin found".into())
-            })?)
+            .context("no active skin found")
     }
 
     /// Returns the currently selected cape for this profile.
@@ -1440,7 +1709,7 @@ async fn ely_by_request(
                 format!("Ely.by request failed with status {status}")
             });
 
-        return Err(ErrorKind::OtherError(message).into());
+        return Err(ErrorKind::InputError(message).into());
     }
 
     Ok(serde_json::from_str(&text)?)
@@ -1498,8 +1767,9 @@ async fn ely_by_profile(
         ..MinecraftProfile::default()
     };
 
+    let encoded_name = urlencoding::encode(name);
     let response = REQWEST_CLIENT
-        .get(format!("{ELY_BY_SKINSYSTEM_URL}/textures/{name}"))
+        .get(format!("{ELY_BY_SKINSYSTEM_URL}/textures/{encoded_name}"))
         .header("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
         .send()
@@ -1570,12 +1840,17 @@ pub async fn ely_by_login(
         .selected_profile
         .or_else(|| auth.available_profiles.into_iter().next())
         .ok_or_else(|| {
-            ErrorKind::OtherError(
+            ErrorKind::InputError(
                 "This Ely.by account has no Minecraft profile".to_string(),
             )
         })?;
 
-    let uuid = Uuid::parse_str(&selected.id).unwrap_or_default();
+    let uuid = Uuid::parse_str(&selected.id).map_err(|err| {
+        ErrorKind::InputError(format!(
+            "Invalid profile UUID '{}' returned by Ely.by: {err}",
+            selected.id
+        ))
+    })?;
 
     let mut credentials = Credentials {
         offline_profile: MinecraftProfile {
@@ -1590,7 +1865,10 @@ pub async fn ely_by_login(
     };
 
     // Populate skins and capes up front so they render without a second request.
-    if let Some(profile) = credentials.ely_by_online_profile().await {
+    if let Some(profile) = credentials
+        .ely_by_online_profile(std::time::Duration::ZERO)
+        .await
+    {
         credentials.offline_profile.skins = profile.skins.clone();
         credentials.offline_profile.capes = profile.capes.clone();
     }
@@ -1605,9 +1883,10 @@ async fn minecraft_profile(
     token: &str,
 ) -> Result<MinecraftProfile, MinecraftAuthenticationError> {
     let res = auth_retry(|| {
-        REQWEST_CLIENT
+        INSECURE_REQWEST_CLIENT
             .get("https://api.minecraftservices.com/minecraft/profile")
             .header("Accept", "application/json")
+            .header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
             .bearer_auth(token)
             // Profiles may be refreshed periodically in response to user actions,
             // so we want each refresh to be fast
@@ -1656,12 +1935,13 @@ async fn minecraft_entitlements(
     token: &str,
 ) -> Result<MinecraftEntitlements, MinecraftAuthenticationError> {
     let res = auth_retry(|| {
-        REQWEST_CLIENT
-            .get(format!("https://api.minecraftservices.com/entitlements/license?requestId={}", Uuid::new_v4()))
-            .header("Accept", "application/json")
-            .bearer_auth(token)
-            .send()
-    })
+		INSECURE_REQWEST_CLIENT
+			.get(format!("https://api.minecraftservices.com/entitlements/license?requestId={}", Uuid::new_v4()))
+			.header("Accept", "application/json")
+			.header("User-Agent", MINECRAFT_SERVICES_USER_AGENT)
+			.bearer_auth(token)
+			.send()
+	})
     .await.map_err(|source| MinecraftAuthenticationError::Request { source, step: MinecraftAuthStep::MinecraftEntitlements })?;
 
     let status = res.status();
@@ -1730,23 +2010,23 @@ pub struct DeviceTokenKey {
 fn generate_key() -> Result<DeviceTokenKey, MinecraftAuthenticationError> {
     let uuid = Uuid::new_v4();
 
-    let signing_key = SigningKey::random(&mut OsRng);
+    let signing_key = SigningKey::generate_from_rng(&mut rand::rng());
     let public_key = VerifyingKey::from(&signing_key);
 
-    let encoded_point = public_key.to_encoded_point(false);
+    let encoded_point = public_key.to_sec1_point(false);
 
     Ok(DeviceTokenKey {
         id: uuid,
         key: signing_key,
         x: BASE64_URL_SAFE_NO_PAD.encode(
-            encoded_point.x().ok_or_else(|| {
-                MinecraftAuthenticationError::ReadingPublicKey
-            })?,
+            encoded_point
+                .x()
+                .ok_or(MinecraftAuthenticationError::ReadingPublicKey)?,
         ),
         y: BASE64_URL_SAFE_NO_PAD.encode(
-            encoded_point.y().ok_or_else(|| {
-                MinecraftAuthenticationError::ReadingPublicKey
-            })?,
+            encoded_point
+                .y()
+                .ok_or(MinecraftAuthenticationError::ReadingPublicKey)?,
         ),
     })
 }
@@ -1794,13 +2074,12 @@ async fn send_signed_request<T: DeserializeOwned>(
     let mut sig_buffer = Vec::new();
     sig_buffer.extend_from_slice(&1_i32.to_be_bytes()[..]);
     sig_buffer.extend_from_slice(&(time as u64).to_be_bytes()[..]);
-    sig_buffer.extend_from_slice(&ecdsa_sig.r().to_bytes());
-    sig_buffer.extend_from_slice(&ecdsa_sig.s().to_bytes());
+    sig_buffer.extend_from_slice(&ecdsa_sig.to_bytes());
 
     let signature = BASE64_STANDARD.encode(&sig_buffer);
 
     let res = auth_retry(|| {
-        let mut request = REQWEST_CLIENT
+        let mut request = INSECURE_REQWEST_CLIENT
             .post(url)
             .header("Content-Type", "application/json; charset=utf-8")
             .header("Accept", "application/json")
@@ -1854,8 +2133,8 @@ fn get_date_header(headers: &HeaderMap) -> DateTime<Utc> {
 
 #[tracing::instrument]
 fn generate_oauth_challenge() -> String {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
-    let bytes: Vec<u8> = (0..64).map(|_| rng.r#gen::<u8>()).collect();
+    let bytes: Vec<u8> = (0..64).map(|_| rng.random::<u8>()).collect();
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

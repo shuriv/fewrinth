@@ -1,20 +1,31 @@
-use crate::database::redis::RedisPool;
+use crate::env::ENV;
 use crate::models::ids::PayoutId;
 use crate::routes::ApiError;
 use crate::routes::internal::gotenberg::{GotenbergDocument, GotenbergError};
-use crate::util::env::env_var;
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
 use actix_web::http::header::HeaderName;
 use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use std::time::Duration;
+use xredis::RedisPool;
 
 pub const MODRINTH_GENERATED_PDF_TYPE: HeaderName =
     HeaderName::from_static("modrinth-generated-pdf-type");
 pub const MODRINTH_PAYMENT_ID: HeaderName =
     HeaderName::from_static("modrinth-payment-id");
-pub const PAYMENT_STATEMENTS_NAMESPACE: &str = "payment_statements";
+pub const PAYMENT_STATEMENTS_NAMESPACE: &str = "payment_statements:v4";
+const REDIS_TIMEOUT_MARGIN_MS: u64 = 250;
+
+pub(crate) fn payment_statement_key(
+    redis: &RedisPool,
+    payment_id: &PayoutId,
+) -> String {
+    redis
+        .key()
+        .with_slot(PAYMENT_STATEMENTS_NAMESPACE, payment_id, payment_id)
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PaymentStatement {
@@ -65,21 +76,20 @@ pub struct GotenbergClient {
 
 impl GotenbergClient {
     /// Initialize the client from environment variables.
-    pub fn from_env(redis: RedisPool) -> eyre::Result<Self> {
+    pub fn from_env(redis: RedisPool) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .user_agent("Modrinth")
             .build()
-            .wrap_err("failed to build reqwest client")?;
-
-        let gotenberg_url = env_var("GOTENBERG_URL")?;
-        let site_url = env_var("SITE_URL")?;
-        let callback_base = env_var("GOTENBERG_CALLBACK_BASE")?;
+            .context("failed to build reqwest client")?;
 
         Ok(Self {
             client,
-            gotenberg_url: gotenberg_url.trim_end_matches('/').to_owned(),
-            site_url: site_url.trim_end_matches('/').to_owned(),
-            callback_base: callback_base.trim_end_matches('/').to_owned(),
+            gotenberg_url: ENV.GOTENBERG_URL.trim_end_matches('/').to_owned(),
+            site_url: ENV.SITE_URL.trim_end_matches('/').to_owned(),
+            callback_base: ENV
+                .GOTENBERG_CALLBACK_BASE
+                .trim_end_matches('/')
+                .to_owned(),
             redis,
         })
     }
@@ -105,13 +115,13 @@ impl GotenbergClient {
                 .get(template_url)
                 .send()
                 .await
-                .wrap_internal_err(
+                .internal_context(
                     "failed to request payment statement template",
                 )?;
-            let resp = resp.error_for_status().wrap_internal_err(
+            let resp = resp.error_for_status().internal_context(
                 "failed to fetch payment statement template (bad status)",
             )?;
-            resp.text().await.wrap_internal_err(
+            resp.text().await.internal_context(
                 "failed to read payment statement template body",
             )?
         };
@@ -123,7 +133,7 @@ impl GotenbergClient {
             reqwest::multipart::Part::text(filled_html)
                 .file_name("index.html")
                 .mime_str("text/html")
-                .wrap_internal_err("invalid mime type for html part")?,
+                .internal_context("invalid mime type for html part")?,
         );
 
         let success_webhook = format!("{}/success", self.callback_base);
@@ -155,9 +165,9 @@ impl GotenbergClient {
             .multipart(form)
             .send()
             .await
-            .wrap_internal_err("failed to submit HTML to Gotenberg")?
+            .internal_context("failed to submit HTML to Gotenberg")?
             .error_for_status()
-            .wrap_internal_err("Gotenberg returned an error status")?;
+            .internal_context("received an error status from Gotenberg")?;
 
         Ok(())
     }
@@ -181,39 +191,32 @@ impl GotenbergClient {
         &self,
         statement: &PaymentStatement,
     ) -> Result<GotenbergDocument, ApiError> {
-        let mut redis = self
-            .redis
-            .connect()
+        self.generate_payment_statement(statement)
             .await
-            .wrap_internal_err("failed to get Redis connection")?;
+            .api_context("executing `generate_payment_statement`")?;
 
-        self.generate_payment_statement(statement).await?;
-
-        let timeout_ms = env_var("GOTENBERG_TIMEOUT")
-            .map_err(ApiError::Internal)?
-            .parse::<u64>()
-            .wrap_internal_err(
-                "`GOTENBERG_TIMEOUT` is not a valid number of milliseconds",
-            )?;
+        let timeout_ms = ENV.GOTENBERG_TIMEOUT;
+        let redis_timeout_ms =
+            timeout_ms.saturating_sub(REDIS_TIMEOUT_MARGIN_MS).max(1);
+        let client_timeout_ms = timeout_ms.max(redis_timeout_ms + 1);
+        let response_key =
+            payment_statement_key(&self.redis, &statement.payment_id);
 
         let [_key, document] = tokio::time::timeout(
-            Duration::from_millis(timeout_ms),
-            redis.brpop(
-                PAYMENT_STATEMENTS_NAMESPACE,
-                &statement.payment_id.to_string(),
-                None,
-            ),
+            Duration::from_millis(client_timeout_ms),
+            self.redis
+                .brpop(&response_key, Duration::from_millis(redis_timeout_ms)),
         )
         .await
-        .wrap_internal_err("Gotenberg document generation timed out")?
-        .wrap_internal_err("failed to get document over Redis")?
-        .wrap_internal_err("no document was returned from Redis")?;
+        .internal_context("timed out generating Gotenberg document")?
+        .internal_context("failed to get document over Redis")?
+        .internal_context("no document was returned from Redis")?;
 
-        let document = serde_json::from_str::<
+        let document = postcard::from_bytes::<
             Result<GotenbergDocument, GotenbergError>,
         >(&document)
-        .wrap_internal_err("failed to deserialize Redis document response")?
-        .wrap_internal_err("Gotenberg document generation failed")?;
+        .internal_context("failed to deserialize Redis document response")?
+        .internal_context("failed to generate Gotenberg document")?;
 
         Ok(document)
     }

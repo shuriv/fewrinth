@@ -1,26 +1,33 @@
+use crate::auth::validate::{
+    extract_authorization_header, get_user_from_bearer_token,
+};
 use crate::auth::{AuthenticationError, get_user_from_headers};
 use crate::database::models::DBUserId;
 use crate::database::models::session_item::DBSession;
 use crate::database::models::session_item::SessionBuilder;
-use crate::database::redis::RedisPool;
+use crate::database::models::user_lock_item::DBUserLock;
+use crate::database::{PgPool, PgTransaction};
+use crate::env::ENV;
 use crate::models::pats::Scopes;
 use crate::models::sessions::Session;
 use crate::queue::session::AuthQueue;
 use crate::routes::ApiError;
-use crate::util::env::parse_var;
+use crate::util::error::Context as _;
 use actix_web::http::header::AUTHORIZATION;
-use actix_web::web::{Data, ServiceConfig, scope};
+use actix_web::web::Data;
 use actix_web::{HttpRequest, HttpResponse, delete, get, post, web};
-use chrono::Utc;
-use rand::distributions::Alphanumeric;
-use rand::{Rng, SeedableRng};
+use anyhow::anyhow;
+use chrono::{DateTime, Utc};
+use rand::distr::Alphanumeric;
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha20Rng;
-use sqlx::PgPool;
+use serde::Serialize;
 use woothee::parser::Parser;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut ServiceConfig) {
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
     cfg.service(
-        scope("session")
+        web::scope("/session")
             .service(list)
             .service(delete)
             .service(refresh),
@@ -41,7 +48,7 @@ pub async fn get_session_metadata(
     req: &HttpRequest,
 ) -> Result<SessionMetadata, AuthenticationError> {
     let conn_info = req.connection_info().clone();
-    let ip_addr = if parse_var("CLOUDFLARE_INTEGRATION").unwrap_or(false) {
+    let ip_addr = if ENV.CLOUDFLARE_INTEGRATION {
         if let Some(header) = req.headers().get("CF-Connecting-IP") {
             header.to_str().ok()
         } else {
@@ -86,12 +93,36 @@ pub async fn get_session_metadata(
 pub async fn issue_session(
     req: HttpRequest,
     user_id: DBUserId,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transaction: &mut PgTransaction<'_>,
     redis: &RedisPool,
+    session_expires: Option<DateTime<Utc>>,
 ) -> Result<DBSession, AuthenticationError> {
+    issue_session_with_created(
+        req,
+        user_id,
+        transaction,
+        redis,
+        session_expires,
+        None,
+    )
+    .await
+}
+
+async fn issue_session_with_created(
+    req: HttpRequest,
+    user_id: DBUserId,
+    transaction: &mut PgTransaction<'_>,
+    redis: &RedisPool,
+    session_expires: Option<DateTime<Utc>>,
+    created: Option<DateTime<Utc>>,
+) -> Result<DBSession, AuthenticationError> {
+    if DBUserLock::exists(user_id, &mut *transaction).await? {
+        return Err(AuthenticationError::AccountLocked);
+    }
+
     let metadata = get_session_metadata(&req).await?;
 
-    let session = ChaCha20Rng::from_entropy()
+    let session = ChaCha20Rng::from_rng(&mut rand::rng())
         .sample_iter(&Alphanumeric)
         .take(60)
         .map(char::from)
@@ -108,11 +139,14 @@ pub async fn issue_session(
         country: metadata.country,
         ip: metadata.ip,
         user_agent: metadata.user_agent,
+        expires: None,
+        session_expires,
+        created,
     }
     .insert(transaction)
     .await?;
 
-    let session = DBSession::get_id(id, &mut **transaction, redis)
+    let session = DBSession::get_id(id, &mut *transaction, redis)
         .await?
         .ok_or_else(|| AuthenticationError::InvalidCredentials)?;
 
@@ -129,7 +163,52 @@ pub async fn issue_session(
     Ok(session)
 }
 
-#[get("list")]
+#[derive(Serialize)]
+pub struct AuthSession {
+    #[serde(flatten)]
+    pub session: Session,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_session: Option<String>,
+}
+
+pub async fn issue_auth_sessions(
+    req: HttpRequest,
+    user_id: DBUserId,
+    transaction: &mut PgTransaction<'_>,
+    redis: &RedisPool,
+    include_app_session: bool,
+) -> Result<AuthSession, AuthenticationError> {
+    let session =
+        issue_session(req.clone(), user_id, transaction, redis, None).await?;
+    let app_session = if include_app_session {
+        Some(
+            issue_session(req, user_id, transaction, redis, None)
+                .await?
+                .session,
+        )
+    } else {
+        None
+    };
+
+    Ok(AuthSession {
+        session: Session::from(session, true, None),
+        app_session,
+    })
+}
+
+/// List sessions.
+#[utoipa::path(
+	context_path = "/session",
+	tag = "sessions",
+    get,
+	operation_id = "listSessions",
+	responses(
+		(status = 200, description = "List of active sessions", body = serde_json::Value),
+		(status = 401, description = "Unauthorized")
+	),
+    security(("bearer_auth" = ["SESSION_READ"]))
+)]
+#[get("/list")]
 pub async fn list(
     req: HttpRequest,
     pool: Data<PgPool>,
@@ -143,20 +222,20 @@ pub async fn list(
         &session_queue,
         Scopes::SESSION_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
-    let session = req
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|x| x.to_str().ok())
-        .ok_or_else(|| AuthenticationError::InvalidCredentials)?;
+    let session = extract_authorization_header(&req)
+        .auth_context("authenticating API request")?;
 
     let session_ids =
         DBSession::get_user_sessions(current_user.id.into(), &**pool, &redis)
-            .await?;
+            .await
+            .internal_context("fetching sessions from database")?;
     let sessions = DBSession::get_many_ids(&session_ids, &**pool, &redis)
-        .await?
+        .await
+        .internal_context("fetching sessions from database")?
         .into_iter()
         .filter(|x| x.expires > Utc::now())
         .map(|x| Session::from(x, false, Some(session)))
@@ -165,7 +244,22 @@ pub async fn list(
     Ok(HttpResponse::Ok().json(sessions))
 }
 
-#[delete("{id}")]
+/// Delete a session.
+#[utoipa::path(
+	context_path = "/session",
+	tag = "sessions",
+    delete,
+    operation_id = "deleteSession",
+    params(
+        ("id" = String, Path, description = "The session ID")
+    ),
+    responses(
+        (status = 204, description = "Session deleted"),
+        (status = 401, description = "Unauthorized")
+    ),
+    security(("bearer_auth" = ["SESSION_DELETE"]))
+)]
+#[delete("/{id}")]
 pub async fn delete(
     info: web::Path<(String,)>,
     req: HttpRequest,
@@ -180,17 +274,28 @@ pub async fn delete(
         &session_queue,
         Scopes::SESSION_DELETE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
-    let session = DBSession::get(info.into_inner().0, &**pool, &redis).await?;
+    let session = DBSession::get(info.into_inner().0, &**pool, &redis)
+        .await
+        .internal_context("fetching session from database")?;
 
     if let Some(session) = session
         && session.user_id == current_user.id.into()
     {
-        let mut transaction = pool.begin().await?;
-        DBSession::remove(session.id, &mut transaction).await?;
-        transaction.commit().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
+        DBSession::remove(session.id, &mut transaction)
+            .await
+            .internal_context("deleting session from database")?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
         DBSession::clear_cache(
             vec![(
                 Some(session.id),
@@ -199,54 +304,92 @@ pub async fn delete(
             )],
             &redis,
         )
-        .await?;
+        .await
+        .internal_context("clearing cached data from Redis")?;
     }
 
     Ok(HttpResponse::NoContent().body(""))
 }
 
-#[post("refresh")]
+/// Refresh a session.
+#[utoipa::path(
+	context_path = "/session",
+	tag = "sessions",
+    post,
+	operation_id = "refreshSession",
+	responses(
+		(status = 200, description = "Session refreshed", body = serde_json::Value),
+		(status = 401, description = "Unauthorized")
+	)
+)]
+#[post("/refresh")]
 pub async fn refresh(
     req: HttpRequest,
     pool: Data<PgPool>,
     redis: Data<RedisPool>,
     session_queue: Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let current_user = get_user_from_headers(
-        &req,
-        &**pool,
-        &redis,
-        &session_queue,
-        Scopes::empty(),
-    )
-    .await?
-    .1;
     let session = req
         .headers()
         .get(AUTHORIZATION)
         .and_then(|x| x.to_str().ok())
-        .ok_or_else(|| {
-            ApiError::Authentication(AuthenticationError::InvalidCredentials)
-        })?;
+        .auth_context_with(|| AuthenticationError::InvalidCredentials)?;
 
-    let session = DBSession::get(session, &**pool, &redis).await?;
+    // We should ensure that the authorization given is a session token, and not some other type of token (like a PAT), since this endpoint is only for refreshing sessions.
+    // This is done by checking the prefix of the token, which should be "mra_" for session tokens.
+    if !session.starts_with("mra_") {
+        return Err(ApiError::Auth(anyhow!(
+            AuthenticationError::InvalidCredentials,
+        )));
+    }
+
+    let current_user = get_user_from_bearer_token(
+        &req,
+        Some(session),
+        &**pool,
+        &redis,
+        &session_queue,
+        true, // Allow expired sessions, since we want to allow refreshing expired sessions
+    )
+    .await
+    .auth_context("authenticating API request")?
+    .user;
+
+    let session = DBSession::get(session, &**pool, &redis)
+        .await
+        .internal_context("fetching session from database")?;
 
     if let Some(session) = session {
         if current_user.id != session.user_id.into()
             || session.refresh_expires < Utc::now()
         {
-            return Err(ApiError::Authentication(
+            return Err(ApiError::Auth(anyhow!(
                 AuthenticationError::InvalidCredentials,
-            ));
+            )));
         }
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
-        DBSession::remove(session.id, &mut transaction).await?;
-        let new_session =
-            issue_session(req, session.user_id, &mut transaction, &redis)
-                .await?;
-        transaction.commit().await?;
+        DBSession::remove(session.id, &mut transaction)
+            .await
+            .internal_context("deleting session from database")?;
+        let new_session = issue_session_with_created(
+            req,
+            session.user_id,
+            &mut transaction,
+            &redis,
+            Some(session.refresh_expires),
+            Some(session.created),
+        )
+        .await
+        .auth_context("authenticating API request")?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
         DBSession::clear_cache(
             vec![(
                 Some(session.id),
@@ -255,12 +398,13 @@ pub async fn refresh(
             )],
             &redis,
         )
-        .await?;
+        .await
+        .internal_context("clearing cached data from Redis")?;
 
         Ok(HttpResponse::Ok().json(Session::from(new_session, true, None)))
     } else {
-        Err(ApiError::Authentication(
+        Err(ApiError::Auth(anyhow!(
             AuthenticationError::InvalidCredentials,
-        ))
+        )))
     }
 }

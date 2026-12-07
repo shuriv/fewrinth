@@ -11,6 +11,7 @@ const props = withDefaults(
 		fullWidth?: boolean
 		striped?: boolean
 		gradientBorder?: boolean
+		animated?: boolean
 		label?: string
 		labelClass?: string
 		showProgress?: boolean
@@ -22,6 +23,7 @@ const props = withDefaults(
 		fullWidth: false,
 		striped: false,
 		gradientBorder: true,
+		animated: true,
 		showProgress: false,
 	},
 )
@@ -66,15 +68,24 @@ const percent = computed(() => props.progress / props.max)
 			<div v-if="showProgress" class="flex items-center gap-1 text-sm text-secondary">
 				<span>{{ Math.round(percent * 100) }}%</span>
 				<slot name="progress-icon">
-					<SpinnerIcon class="size-5 animate-spin" />
+					<SpinnerIcon class="size-5 animate-spin" aria-hidden="true" />
 				</slot>
 			</div>
 		</div>
-		<div class="flex h-2 w-full overflow-hidden rounded-full" :class="[colors[props.color].bg]">
+		<div
+			role="progressbar"
+			:aria-valuenow="waiting ? undefined : Math.round(percent * 100)"
+			aria-valuemin="0"
+			aria-valuemax="100"
+			:aria-label="label || undefined"
+			class="flex h-2 w-full overflow-hidden rounded-full"
+			:class="[colors[props.color].bg]"
+		>
 			<div
 				class="rounded-full progress-bar"
 				:class="[
 					colors[props.color].fg,
+					{ 'progress-bar--animated': animated },
 					{ 'progress-bar--waiting': waiting },
 					{ 'progress-bar--gradient-border': gradientBorder },
 					striped ? `progress-bar--striped--${color}` : '',
@@ -85,7 +96,7 @@ const percent = computed(() => props.progress / props.max)
 	</div>
 </template>
 <style scoped lang="scss">
-.progress-bar {
+.progress-bar--animated {
 	transition: width 0.2s ease-in-out;
 }
 

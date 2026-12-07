@@ -1,9 +1,10 @@
 use crate::database::models::{
-    DBProductPriceId, DBUserId, DBUserSubscriptionId, DatabaseError,
+    DBProductPriceId, DBUserId, DBUserSubscriptionId,
 };
 use crate::models::billing::{
     PriceDuration, ProductMetadata, SubscriptionMetadata, SubscriptionStatus,
 };
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
 use std::convert::{TryFrom, TryInto};
@@ -46,7 +47,9 @@ macro_rules! select_user_subscriptions_with_predicate {
 impl TryFrom<UserSubscriptionQueryResult> for DBUserSubscription {
     type Error = serde_json::Error;
 
-    fn try_from(r: UserSubscriptionQueryResult) -> Result<Self, Self::Error> {
+    fn try_from(
+        r: UserSubscriptionQueryResult,
+    ) -> std::result::Result<Self, Self::Error> {
         Ok(DBUserSubscription {
             id: DBUserSubscriptionId(r.id),
             user_id: DBUserId(r.user_id),
@@ -62,15 +65,19 @@ impl TryFrom<UserSubscriptionQueryResult> for DBUserSubscription {
 impl DBUserSubscription {
     pub async fn get(
         id: DBUserSubscriptionId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Option<DBUserSubscription>, DatabaseError> {
-        Ok(Self::get_many(&[id], exec).await?.into_iter().next())
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Option<DBUserSubscription>> {
+        Ok(Self::get_many(&[id], exec)
+            .await
+            .context("fetching user subscription")?
+            .into_iter()
+            .next())
     }
 
     pub async fn get_many(
         ids: &[DBUserSubscriptionId],
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBUserSubscription>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBUserSubscription>> {
         let ids = ids.iter().map(|id| id.0).collect_vec();
         let ids_ref: &[i64] = &ids;
         let results = select_user_subscriptions_with_predicate!(
@@ -78,36 +85,40 @@ impl DBUserSubscription {
             ids_ref
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching user subscriptions")?;
 
-        Ok(results
+        results
             .into_iter()
-            .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .map(TryInto::try_into)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .context("deserializing user subscription metadata")
     }
 
     pub async fn get_all_user(
         user_id: DBUserId,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBUserSubscription>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBUserSubscription>> {
         let user_id = user_id.0;
         let results = select_user_subscriptions_with_predicate!(
             "WHERE us.user_id = $1",
             user_id
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching user subscriptions for user")?;
 
-        Ok(results
+        results
             .into_iter()
-            .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .map(TryInto::try_into)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .context("deserializing user subscription metadata")
     }
 
     pub async fn get_all_servers(
         status: Option<SubscriptionStatus>,
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBUserSubscription>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBUserSubscription>> {
         let status = status.map(|x| x.as_str());
 
         let results = select_user_subscriptions_with_predicate!(
@@ -120,18 +131,20 @@ impl DBUserSubscription {
             status
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching server subscriptions")?;
 
-        Ok(results
+        results
             .into_iter()
-            .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .map(TryInto::try_into)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .context("deserializing user subscription metadata")
     }
 
     pub async fn upsert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             INSERT INTO users_subscriptions (
@@ -153,18 +166,20 @@ impl DBUserSubscription {
             self.interval.as_str(),
             self.created,
             self.status.as_str(),
-            serde_json::to_value(&self.metadata)?,
+            serde_json::to_value(&self.metadata)
+                .context("serializing user subscription metadata")?,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(exec)
+        .await
+        .context("upserting user subscription")?;
 
         Ok(())
     }
 
     pub async fn get_many_by_server_ids(
         server_ids: &[String],
-        exec: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
-    ) -> Result<Vec<DBUserSubscription>, DatabaseError> {
+        exec: impl crate::database::Executor<'_, Database = sqlx::Postgres>,
+    ) -> Result<Vec<DBUserSubscription>> {
         if server_ids.is_empty() {
             return Ok(vec![]);
         }
@@ -179,12 +194,14 @@ impl DBUserSubscription {
             server_ids
         )
         .fetch_all(exec)
-        .await?;
+        .await
+        .context("fetching user subscriptions by server ID")?;
 
-        Ok(results
+        results
             .into_iter()
-            .map(|r| r.try_into())
-            .collect::<Result<Vec<_>, serde_json::Error>>()?)
+            .map(TryInto::try_into)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .context("deserializing user subscription metadata")
     }
 }
 

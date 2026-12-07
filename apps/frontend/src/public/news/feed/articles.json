@@ -1,6 +1,111 @@
 {
 	"articles": [
 		{
+			"title": "Sandboxing: A safer way to play with mods",
+			"summary": "We need your help testing our new safety feature with your mods.",
+			"thumbnail": "https://modrinth.com/news/article/sandboxing/thumbnail.webp",
+			"date": "2026-12-01T12:00:00.000Z",
+			"link": "https://modrinth.com/news/article/sandboxing"
+		},
+		{
+			"title": "Joining your server just got easier",
+			"summary": "Share your server with friends directly in the app. When they accept, we'll create an instance for them that's managed by your server.",
+			"thumbnail": "https://modrinth.com/news/article/server-play/thumbnail.webp",
+			"date": "2026-11-02T12:00:00.000Z",
+			"link": "https://modrinth.com/news/article/server-play"
+		},
+		{
+			"title": "Sync settings across instances",
+			"summary": "Keep game options, servers, resource packs, and more the same across your instances.",
+			"thumbnail": "https://modrinth.com/news/article/sync-settings/thumbnail.webp",
+			"date": "2026-09-07T19:00:00.000Z",
+			"link": "https://modrinth.com/news/article/sync-settings"
+		},
+		{
+			"title": "More ways to personalize your library",
+			"summary": "The new Play page, overhauled instance groups, custom icons, and a smoother onboarding experience.",
+			"thumbnail": "https://modrinth.com/news/article/app-personalization/thumbnail.webp",
+			"date": "2026-08-18T00:30:00.000Z",
+			"link": "https://modrinth.com/news/article/app-personalization"
+		},
+		{
+			"title": "New AI rules and project disclosures",
+			"summary": "An update to Modrinth’s Content Rules and our new mandatory content disclosures.",
+			"thumbnail": "https://modrinth.com/news/article/ai-policy-and-disclosures/thumbnail.webp",
+			"date": "2026-08-13T16:00:00.000Z",
+			"link": "https://modrinth.com/news/article/ai-policy-and-disclosures"
+		},
+		{
+			"title": "Share instances with friends",
+			"summary": "Play more easily with friends without having to share .mrpack files.",
+			"thumbnail": "https://modrinth.com/news/article/shared-instances/thumbnail.webp",
+			"date": "2026-07-24T11:00:00.000Z",
+			"link": "https://modrinth.com/news/article/shared-instances"
+		},
+		{
+			"title": "Proud of you all",
+			"summary": "Over 2,400 of you came together to raise more than $40,000 for charity this Pride month!",
+			"thumbnail": "https://modrinth.com/news/article/proud-of-you-2026/thumbnail.webp",
+			"date": "2026-07-02T01:00:00.000Z",
+			"link": "https://modrinth.com/news/article/proud-of-you-2026"
+		},
+		{
+			"title": "Improving Modpack review delays",
+			"summary": "Reducing the back-and-forth needed to get your modpack approved.",
+			"thumbnail": "https://modrinth.com/news/article/modpack-permissions/thumbnail.webp",
+			"date": "2026-06-23T20:00:00.000Z",
+			"link": "https://modrinth.com/news/article/modpack-permissions"
+		},
+		{
+			"title": "Modrinth joins Spark Universe",
+			"summary": "The next chapter. What it means and why we think it’s right for Modrinth.",
+			"thumbnail": "https://modrinth.com/news/article/joining-spark-universe/thumbnail.webp",
+			"date": "2026-06-15T14:00:00.000Z",
+			"link": "https://modrinth.com/news/article/joining-spark-universe"
+		},
+		{
+			"title": "Manage servers together",
+			"summary": "Add other users to your server, assign roles, and track what’s changed.",
+			"thumbnail": "https://modrinth.com/news/article/server-access/thumbnail.webp",
+			"date": "2026-06-04T15:59:11.000Z",
+			"link": "https://modrinth.com/news/article/server-access"
+		},
+		{
+			"title": "Pride 2026 Fundraiser: Matching up to $10,000",
+			"summary": "Celebrating our community and working together to make a difference.",
+			"thumbnail": "https://modrinth.com/news/article/pride-campaign-2026/thumbnail.webp",
+			"date": "2026-06-01T16:00:00.000Z",
+			"link": "https://modrinth.com/news/article/pride-campaign-2026"
+		},
+		{
+			"title": "Project Analytics are good now",
+			"summary": "Get deeper insights into how people are using your projects with breakdowns, filtering, and more!",
+			"thumbnail": "https://modrinth.com/news/article/analytics-overhaul/thumbnail.webp",
+			"date": "2026-05-29T20:00:00.000Z",
+			"link": "https://modrinth.com/news/article/analytics-overhaul"
+		},
+		{
+			"title": "Modrinth Hosting in the App",
+			"summary": "Buy, setup, and manage your server all in the Modrinth App.",
+			"thumbnail": "https://modrinth.com/news/article/modrinth-hosting-in-app/thumbnail.webp",
+			"date": "2026-04-12T21:30:00.000Z",
+			"link": "https://modrinth.com/news/article/modrinth-hosting-in-app"
+		},
+		{
+			"title": "Content Management Overhaul",
+			"summary": "Overhauled content management for both Modrinth Hosting servers and Modrinth App instances.",
+			"thumbnail": "https://modrinth.com/news/article/content-management-overhaul/thumbnail.webp",
+			"date": "2026-03-17T20:15:00.000Z",
+			"link": "https://modrinth.com/news/article/content-management-overhaul"
+		},
+		{
+			"title": "Introducing Server Projects",
+			"summary": "A new project type made for seamless modded multiplayer on Modrinth.",
+			"thumbnail": "https://modrinth.com/news/article/introducing-server-projects/thumbnail.webp",
+			"date": "2026-03-04T01:30:00.000Z",
+			"link": "https://modrinth.com/news/article/introducing-server-projects"
+		},
+		{
 			"title": "Streamlined Version Creation",
 			"summary": "Version creation is now dramatically more intelligent and easier for creators.",
 			"thumbnail": "https://modrinth.com/news/article/streamlined-version-creation/thumbnail.webp",

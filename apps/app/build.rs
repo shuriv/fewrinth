@@ -15,6 +15,7 @@ fn main() {
                         "check_reachable",
                         "login",
                         "login_offline",
+                        "login_ely_by",
                         "remove_user",
                         "get_default_user",
                         "set_default_user",
@@ -30,6 +31,8 @@ fn main() {
                     .commands(&[
                         "get_project",
                         "get_project_many",
+                        "get_project_v3",
+                        "get_project_v3_many",
                         "get_version",
                         "get_version_many",
                         "get_user",
@@ -40,7 +43,10 @@ fn main() {
                         "get_organization_many",
                         "get_search_results",
                         "get_search_results_many",
+                        "get_search_results_v3",
+                        "get_search_results_v3_many",
                         "purge_cache_types",
+                        "get_project_versions",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -51,7 +57,6 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "get_importable_instances",
-                        "import_instance",
                         "is_valid_importable_instance",
                         "get_default_launcher_path",
                     ])
@@ -85,6 +90,9 @@ fn main() {
                         "logs_delete_logs",
                         "logs_delete_logs_by_filename",
                         "logs_get_latest_log_cursor",
+                        "logs_get_live_log_buffer",
+                        "logs_clear_live_log_buffer",
+                        "logs_log_webview",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -108,12 +116,18 @@ fn main() {
                         "get_available_capes",
                         "get_available_skins",
                         "add_and_equip_custom_skin",
-                        "set_default_cape",
                         "equip_skin",
                         "remove_custom_skin",
+                        "save_custom_skin",
+                        "set_custom_skin_order",
                         "unequip_skin",
+                        "flush_pending_skin_change",
+                        "flush_pending_skin_change_for_profile",
                         "normalize_skin_texture",
                         "get_dragged_skin_data",
+                        "render_skin_preview",
+                        "render_skin_head",
+                        "get_skin_ears",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -126,6 +140,9 @@ fn main() {
                         "modrinth_login",
                         "logout",
                         "get",
+                        "get_all",
+                        "set_active",
+                        "remove_account",
                         "cancel_modrinth_login",
                     ])
                     .default_permission(
@@ -133,9 +150,46 @@ fn main() {
                     ),
             )
             .plugin(
-                "pack",
+                "onboarding-checklist",
                 InlinedPlugin::new()
-                    .commands(&["pack_install", "pack_get_profile_from_pack"])
+                    .commands(&[
+                        "get_onboarding_checklist",
+                        "skip_create_instance_onboarding",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
+                "install",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "install_get_modpack_preview",
+                        "install_create_instance",
+                        "install_create_modpack_instance",
+                        "install_get_shared_instance_preview",
+                        "install_accept_shared_instance_invite",
+                        "install_get_shared_instance_invite_preview",
+                        "install_accept_pending_shared_instance_invite",
+                        "install_get_shared_instance_update_preview",
+                        "install_shared_instance",
+                        "install_update_shared_instance",
+                        "install_bulk_update_content",
+                        "install_import_instance",
+                        "install_duplicate_instance",
+                        "install_existing_instance",
+                        "install_pack_to_existing_instance",
+                        "install_job_list",
+                        "install_job_get",
+                        "install_job_retry",
+                        "install_job_pause",
+                        "install_job_resume",
+                        "install_job_cancel",
+                        "install_job_dismiss",
+                        "install_job_support_details",
+                        "install_job_support_paste_url",
+                        "install_job_set_support_paste_url",
+                    ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
                     ),
@@ -145,7 +199,7 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "process_get_all",
-                        "process_get_by_profile_path",
+                        "process_get_by_instance_id",
                         "process_kill",
                         "process_wait_for",
                     ])
@@ -154,42 +208,130 @@ fn main() {
                     ),
             )
             .plugin(
-                "profile",
+                "reports",
                 InlinedPlugin::new()
-                    .commands(&[
-                        "profile_remove",
-                        "profile_get",
-                        "profile_get_many",
-                        "profile_get_projects",
-                        "profile_get_optimal_jre_key",
-                        "profile_get_full_path",
-                        "profile_get_mod_full_path",
-                        "profile_list",
-                        "profile_check_installed",
-                        "profile_install",
-                        "profile_update_all",
-                        "profile_update_project",
-                        "profile_add_project_from_version",
-                        "profile_add_project_from_path",
-                        "profile_toggle_disable_project",
-                        "profile_remove_project",
-                        "profile_update_managed_modrinth_version",
-                        "profile_repair_managed_modrinth",
-                        "profile_run",
-                        "profile_kill",
-                        "profile_edit",
-                        "profile_edit_icon",
-                        "profile_export_mrpack",
-                        "profile_get_pack_export_candidates",
-                    ])
+                    .commands(&["reports_create"])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
                     ),
             )
             .plugin(
-                "profile-create",
+                "instance",
                 InlinedPlugin::new()
-                    .commands(&["profile_create", "profile_duplicate"])
+                    .commands(&[
+                        "instance_remove",
+                        "instance_get",
+                        "instance_get_many",
+                        "instance_get_projects",
+                        "instance_get_installed_project_ids",
+                        "instance_get_install_candidates",
+                        "instance_content",
+                        "instance_get_content_items",
+                        "instance_sync_content_files",
+                        "instance_refresh_content_updates",
+                        "instance_get_dependencies_as_content_items",
+                        "instance_get_linked_modpack_info",
+                        "instance_get_linked_modpack_content",
+                        "instance_get_linked_modpack_content_counts",
+                        "instance_get_optimal_jre_key",
+                        "instance_get_recommended_java_version",
+                        "instance_get_full_path",
+                        "instance_get_mod_full_path",
+                        "instance_list_screenshots",
+                        "instance_list_all_screenshots",
+                        "instance_list_synced_screenshots",
+                        "instance_save_edited_screenshot",
+                        "instance_list_screenshot_groups",
+                        "instance_create_screenshot_group",
+                        "instance_rename_screenshot_group",
+                        "instance_delete_screenshot_group",
+                        "instance_set_screenshot_group_memberships",
+                        "instance_import_screenshot_groups",
+                        "instance_delete_screenshots",
+                        "instance_export_screenshots",
+                        "instance_move_screenshots",
+                        "instance_open_screenshot",
+                        "instance_set_synced_option",
+                        "instance_get_synced_option_join_preview",
+                        "instance_get_synced_options_overview",
+                        "instance_get_global_synced_options",
+                        "instance_get_initialized_synced_options",
+                        "instance_set_global_synced_option",
+                        "instance_list_game_options_sync_sources",
+                        "instance_get_synced_game_options_config",
+                        "instance_get_game_setting_locale_labels",
+                        "instance_preview_synced_game_option_changes",
+                        "instance_save_synced_game_option_changes",
+                        "instance_get_local_game_options_config",
+                        "instance_preview_local_game_option_changes",
+                        "instance_save_local_game_option_changes",
+                        "instance_get_command_history",
+                        "instance_set_command_history",
+                        "instance_open_synced_options_folder",
+                        "instance_list_synced_servers",
+                        "instance_update_synced_server",
+                        "instance_remove_synced_server",
+                        "instance_get_pack_sync_preview",
+                        "instance_sync_pack",
+                        "instance_desync_pack",
+                        "instance_list_synced_packs",
+                        "instance_upload_synced_pack",
+                        "instance_set_synced_pack_enabled",
+                        "instance_remove_synced_pack",
+                        "instance_rebuild_synced_options",
+                        "instance_list",
+                        "instance_list_groups",
+                        "instance_create_group",
+                        "instance_rename_group",
+                        "instance_delete_group",
+                        "instance_set_group_order",
+                        "instance_set_group_memberships",
+                        "instance_check_installed",
+                        "instance_update_project",
+                        "instance_add_project_from_version",
+                        "instance_install_project_with_dependencies",
+                        "instance_switch_project_version_with_dependencies",
+                        "instance_add_project_from_path",
+                        "instance_is_file_on_modrinth",
+                        "instance_toggle_disable_project",
+                        "instance_set_project_locked",
+                        "instance_remove_project",
+                        "instance_update_managed_modrinth_version",
+                        "instance_repair_managed_modrinth",
+                        "instance_run",
+                        "instance_kill",
+                        "instance_edit",
+                        "instance_edit_icon",
+                        "instance_cache_icon",
+                        "instance_edit_generated_icon",
+                        "instance_cache_generated_icon",
+                        "instance_get_recent_icon_configs",
+                        "instance_share_can_current_user_use",
+                        "instance_share_get_users",
+                        "instance_share_invite_users",
+                        "instance_share_create_invite_link",
+                        "instance_share_get_invites",
+                        "instance_share_revoke_invite",
+                        "instance_share_remove_users",
+                        "instance_share_get_publish_preview",
+                        "instance_share_publish",
+                        "instance_share_publish_support_details",
+                        "instance_share_unlink",
+                        "instance_share_get_relink_preview",
+                        "instance_share_relink",
+                        "instance_share_unpublish",
+                        "instance_share_unpublish_remote",
+                        "instance_share_leave_remote",
+                        "instance_share_get_cached_library",
+                        "instance_share_cache_library",
+                        "instance_get_hidden_ids",
+                        "instance_set_hidden",
+                        "instance_share_dismiss_restored_notice",
+                        "instance_share_refresh_lock",
+                        "instance_share_refresh_locks",
+                        "instance_export_mrpack",
+                        "instance_get_pack_export_candidates",
+                    ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
                     ),
@@ -200,7 +342,12 @@ fn main() {
                     .commands(&[
                         "settings_get",
                         "settings_set",
+                        "store_usage",
+                        "store_cleanup",
+                        "store_set_cache_limit",
                         "cancel_directory_change",
+                        "default_app_directory",
+                        "settings_sandbox_unavailable_reason",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -221,6 +368,36 @@ fn main() {
                     ),
             )
             .plugin(
+                "shortcuts",
+                InlinedPlugin::new()
+                    .commands(&["create_instance_shortcut"])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
+                "users",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "search_user",
+                        "get_user_profile",
+                        "get_user_projects",
+                        "get_user_organizations",
+                        "get_user_collections",
+                        "get_user_preferences",
+                        "patch_user_preferences",
+                        "patch_user",
+                        "change_user_avatar",
+                        "delete_user_avatar",
+                        "block_user",
+                        "unblock_user",
+                        "get_blocked_users",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
                 "utils",
                 InlinedPlugin::new()
                     .commands(&[
@@ -230,8 +407,56 @@ fn main() {
                         "highlight_in_folder",
                         "open_path",
                         "show_launcher_logs_folder",
+                        "show_app_db_backups_folder",
+                        "export_debug_info",
+                        "cancel_debug_info_export",
                         "progress_bars_list",
                         "get_opening_command",
+                        "get_image_thumbnail",
+                        "cache_remote_icon",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
+                "files",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "file_extract_zip",
+                        "file_list",
+                        "file_read",
+                        "file_write",
+                        "file_create_directory",
+                        "file_rename",
+                        "file_delete",
+                        "file_save_as",
+                        "files_select_external",
+                        "files_save_external",
+                        "files_release_external",
+                        "file_read_dragged_file",
+                        "file_local_info",
+                        "file_upload_local",
+                        "file_cancel_local_upload",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
+                "snapshots",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "snapshot_list",
+                        "snapshot_create",
+                        "snapshot_restore",
+                        "snapshot_delete",
+                        "snapshot_delete_all",
+                        "snapshot_prune",
+                        "snapshot_export",
+                        "snapshot_import",
+                        "snapshot_health",
+                        "export_instance_diagnostics",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -255,17 +480,19 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "get_recent_worlds",
-                        "get_profile_worlds",
+                        "get_instance_worlds",
                         "get_singleplayer_world",
                         "set_world_display_status",
                         "rename_world",
                         "reset_world_icon",
                         "backup_world",
                         "delete_world",
-                        "add_server_to_profile",
-                        "edit_server_in_profile",
-                        "remove_server_from_profile",
-                        "get_profile_protocol_version",
+                        "add_server_to_instance",
+                        "ensure_managed_server_in_instance",
+                        "edit_server_in_instance",
+                        "remove_server_from_instance",
+                        "desync_server",
+                        "get_instance_protocol_version",
                         "get_server_status",
                         "start_join_singleplayer_world",
                         "start_join_server",

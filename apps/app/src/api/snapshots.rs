@@ -22,66 +22,72 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
 }
 
 #[tauri::command]
-pub async fn snapshot_list(path: &str) -> Result<Vec<Snapshot>> {
-    Ok(snapshots::list(path).await?)
+pub async fn snapshot_list(instance_id: &str) -> Result<Vec<Snapshot>> {
+    Ok(snapshots::list(instance_id).await?)
 }
 
 #[tauri::command]
 pub async fn snapshot_create(
-    path: &str,
+    instance_id: &str,
     name: Option<String>,
 ) -> Result<Snapshot> {
-    Ok(snapshots::create(path, name).await?)
+    Ok(snapshots::create(instance_id, name).await?)
 }
 
 #[tauri::command]
 pub async fn snapshot_restore(
-    path: &str,
+    instance_id: &str,
     id: &str,
     safety_backup: bool,
 ) -> Result<SnapshotRestore> {
-    Ok(snapshots::restore(path, id, safety_backup).await?)
+    Ok(snapshots::restore(instance_id, id, safety_backup).await?)
 }
 
 #[tauri::command]
-pub async fn snapshot_delete(path: &str, id: &str) -> Result<()> {
-    snapshots::delete(path, id).await?;
+pub async fn snapshot_delete(instance_id: &str, id: &str) -> Result<()> {
+    snapshots::delete(instance_id, id).await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn snapshot_delete_all(path: &str) -> Result<()> {
-    snapshots::delete_all(path).await?;
+pub async fn snapshot_delete_all(instance_id: &str) -> Result<()> {
+    snapshots::delete_all(instance_id).await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn snapshot_prune(path: &str, keep: usize) -> Result<SnapshotPrune> {
-    Ok(snapshots::prune(path, keep).await?)
+pub async fn snapshot_prune(
+    instance_id: &str,
+    keep: usize,
+) -> Result<SnapshotPrune> {
+    Ok(snapshots::prune(instance_id, keep).await?)
 }
 
 #[tauri::command]
 pub async fn snapshot_export(
-    path: &str,
+    instance_id: &str,
     id: &str,
     destination: &str,
 ) -> Result<()> {
-    snapshots::export(path, id, Path::new(destination)).await?;
+    snapshots::export(instance_id, id, Path::new(destination)).await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn snapshot_import(path: &str, source: &str) -> Result<Snapshot> {
-    Ok(snapshots::import(path, Path::new(source)).await?)
+pub async fn snapshot_import(
+    instance_id: &str,
+    source: &str,
+) -> Result<Snapshot> {
+    Ok(snapshots::import(instance_id, Path::new(source)).await?)
 }
 
 #[tauri::command]
-pub async fn snapshot_health(path: &str) -> Result<InstanceHealth> {
-    Ok(health::check(path).await?)
+pub async fn snapshot_health(instance_id: &str) -> Result<InstanceHealth> {
+    Ok(health::check(instance_id).await?)
 }
 
 #[tauri::command]
-pub async fn export_instance_diagnostics(path: &str) -> Result<String> {
-    let path = health::export_diagnostics(path).await?;
+pub async fn export_instance_diagnostics(instance_id: &str) -> Result<String> {
+    let path = health::export_diagnostics(instance_id).await?;
     Ok(path.to_string_lossy().to_string())
 }

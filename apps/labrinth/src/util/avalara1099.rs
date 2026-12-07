@@ -1,5 +1,9 @@
 use crate::database::models::{DBUserId, users_compliance::FormType};
+use crate::env::ENV;
 use crate::routes::ApiError;
+use crate::util::error::ApiContext as _;
+use crate::util::error::Context as _;
+use anyhow::anyhow;
 use ariadne::ids::base62_impl::to_base62;
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
@@ -61,7 +65,8 @@ pub async fn request_form(
     }
 
     let (request_builder, company_id) =
-        team_request(reqwest::Method::POST, "/form_requests")?;
+        team_request(reqwest::Method::POST, "/form_requests")
+            .api_context("executing `team_request`")?;
 
     let response = request_builder
         .json(&DataWrapper {
@@ -83,12 +88,19 @@ pub async fn request_form(
             },
         })
         .send()
-        .await?;
+        .await
+        .internal_context("deserializing HTTP response")?;
 
     Ok(if response.status().is_success() {
-        Ok(response.json::<DataWrapper<FormResponse>>().await?)
+        Ok(response
+            .json::<DataWrapper<FormResponse>>()
+            .await
+            .internal_context("deserializing HTTP response")?)
     } else {
-        Err(response.json().await?)
+        Err(response
+            .json()
+            .await
+            .internal_context("deserializing HTTP response")?)
     })
 }
 
@@ -103,12 +115,18 @@ pub async fn check_form(
         &format!(
             "/w9forms?filter[reference_id_eq]={reference_id}&page[number]=1&page[size]=1"
         ),
-    )?;
+    ).api_context("executing `team_request`")?;
 
-    let response = request_builder.send().await?;
+    let response = request_builder
+        .send()
+        .await
+        .internal_context("sending HTTP request")?;
 
     Ok(if response.status().is_success() {
-        let body = response.text().await?;
+        let body = response
+            .text()
+            .await
+            .internal_context("reading HTTP response body")?;
         let serde_result =
             serde_json::from_str::<ListWrapper<W9FormsResponse>>(&body);
 
@@ -117,13 +135,16 @@ pub async fn check_form(
                 Ok(list_wrapper.data.pop().map(|data| DataWrapper { data }))
             }
             Err(e) => {
-                return Err(ApiError::InvalidInput(format!(
+                return Err(ApiError::Request(anyhow!(format!(
                     "Error parsing avalara1099 response: {e}. Actual response body: {body}"
-                )));
+                ))));
             }
         }
     } else {
-        Err(response.json().await?)
+        Err(response
+            .json()
+            .await
+            .internal_context("deserializing HTTP response")?)
     })
 }
 
@@ -131,10 +152,10 @@ fn team_request(
     method: reqwest::Method,
     route: &str,
 ) -> Result<(reqwest::RequestBuilder, String), ApiError> {
-    let key = dotenvy::var("AVALARA_1099_API_KEY")?;
-    let url = dotenvy::var("AVALARA_1099_API_URL")?;
-    let team = dotenvy::var("AVALARA_1099_API_TEAM_ID")?;
-    let company = dotenvy::var("AVALARA_1099_COMPANY_ID")?;
+    let key = &ENV.AVALARA_1099_API_KEY;
+    let url = &ENV.AVALARA_1099_API_URL;
+    let team = &ENV.AVALARA_1099_API_TEAM_ID;
+    let company = &ENV.AVALARA_1099_COMPANY_ID;
 
     let url = url.trim_end_matches('/');
 
@@ -144,8 +165,8 @@ fn team_request(
         client
             .request(method, format!("{url}/v1/{team}{route}"))
             .header(reqwest::header::USER_AGENT, "Modrinth")
-            .bearer_auth(&key),
-        company,
+            .bearer_auth(key),
+        company.to_string(),
     ))
 }
 

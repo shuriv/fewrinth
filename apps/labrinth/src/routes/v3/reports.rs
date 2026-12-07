@@ -1,12 +1,14 @@
-use crate::auth::{check_is_moderator_from_headers, get_user_from_headers};
+use crate::auth::{UserWithScopes, get_user_from_headers};
 use crate::database;
+use crate::database::PgPool;
+use crate::database::models::SharedInstanceId;
 use crate::database::models::image_item;
 use crate::database::models::notification_item::NotificationBuilder;
 use crate::database::models::thread_item::{
     ThreadBuilder, ThreadMessageBuilder,
 };
-use crate::database::redis::RedisPool;
-use crate::models::ids::ImageId;
+use crate::env::ENV;
+use crate::models::ids::{ImageId, OrganizationId};
 use crate::models::ids::{ProjectId, VersionId};
 use crate::models::images::{Image, ImageContext};
 use crate::models::notifications::NotificationBody;
@@ -15,26 +17,30 @@ use crate::models::reports::{ItemType, Report};
 use crate::models::threads::{MessageBody, ThreadType};
 use crate::queue::session::AuthQueue;
 use crate::routes::ApiError;
+use crate::util::error::ApiContext as _;
+use crate::util::error::Context;
+use crate::util::http::HTTP_CLIENT;
 use crate::util::img;
 use crate::util::routes::read_typed_from_payload;
-use actix_web::{HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, delete, get, patch, post, web};
+use anyhow::anyhow;
 use ariadne::ids::UserId;
-use ariadne::ids::base62_impl::parse_base62;
+use ariadne::ids::base62_impl::{parse_base62, to_base62};
 use chrono::Utc;
 use serde::Deserialize;
-use sqlx::PgPool;
 use validator::Validate;
+use xredis::RedisPool;
 
-pub fn config(cfg: &mut web::ServiceConfig) {
-    cfg.route("report", web::post().to(report_create));
-    cfg.route("report", web::get().to(reports));
-    cfg.route("reports", web::get().to(reports_get));
-    cfg.route("report/{id}", web::get().to(report_get));
-    cfg.route("report/{id}", web::patch().to(report_edit));
-    cfg.route("report/{id}", web::delete().to(report_delete));
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.service(report_create_route)
+        .service(reports_route)
+        .service(reports_get_route)
+        .service(report_get_route)
+        .service(report_edit_route)
+        .service(report_delete_route);
 }
 
-#[derive(Deserialize, Validate)]
+#[derive(Deserialize, Validate, utoipa::ToSchema)]
 pub struct CreateReport {
     pub report_type: String,
     pub item_id: String,
@@ -46,6 +52,22 @@ pub struct CreateReport {
     pub uploaded_images: Vec<ImageId>,
 }
 
+#[utoipa::path(
+	tag = "reports",
+	request_body = CreateReport,
+	responses((status = OK))
+)]
+#[post("/report")]
+pub async fn report_create_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    body: web::Payload,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    report_create(req, pool, body, redis, session_queue).await
+}
+
 pub async fn report_create(
     req: HttpRequest,
     pool: web::Data<PgPool>,
@@ -53,7 +75,10 @@ pub async fn report_create(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     let current_user = get_user_from_headers(
         &req,
@@ -62,23 +87,25 @@ pub async fn report_create(
         &session_queue,
         Scopes::REPORT_CREATE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
-    let new_report: CreateReport = read_typed_from_payload(&mut body).await?;
+    let new_report: CreateReport = read_typed_from_payload(&mut body)
+        .await
+        .api_context("reading request payload")?;
 
-    let id =
-        crate::database::models::generate_report_id(&mut transaction).await?;
+    let id = crate::database::models::generate_report_id(&mut transaction)
+        .await
+        .internal_context("generating report ID")?;
     let report_type = crate::database::models::categories::ReportType::get_id(
         &new_report.report_type,
-        &mut *transaction,
+        &mut transaction,
     )
-    .await?
-    .ok_or_else(|| {
-        ApiError::InvalidInput(format!(
-            "Invalid report type: {}",
-            new_report.report_type
-        ))
+    .await
+    .internal_context("generating report ID")?
+    .request_context_with(|| {
+        format!("invalid report type: `{}`", new_report.report_type)
     })?;
 
     let mut report = crate::database::models::report_item::DBReport {
@@ -87,6 +114,9 @@ pub async fn report_create(
         project_id: None,
         version_id: None,
         user_id: None,
+        organization_id: None,
+        shared_instance_id: None,
+        shared_instance_version_id: None,
         body: new_report.body.clone(),
         reporter: current_user.id.into(),
         created: Utc::now(),
@@ -95,86 +125,178 @@ pub async fn report_create(
 
     match new_report.item_type {
         ItemType::Project => {
-            let project_id =
-                ProjectId(parse_base62(new_report.item_id.as_str())?);
+            let project_id = ProjectId(
+                parse_base62(new_report.item_id.as_str())
+                    .request_context("parsing reported project ID")?,
+            );
 
             let result = sqlx::query!(
                 "SELECT EXISTS(SELECT 1 FROM mods WHERE id = $1)",
                 project_id.0 as i64
             )
-            .fetch_one(&mut *transaction)
-            .await?;
+            .fetch_one(&mut transaction)
+            .await
+            .internal_context("querying database for `report_create`")?;
 
             if !result.exists.unwrap_or(false) {
-                return Err(ApiError::InvalidInput(format!(
+                return Err(ApiError::Request(anyhow!(format!(
                     "Project could not be found: {}",
                     new_report.item_id
-                )));
+                ))));
             }
 
             report.project_id = Some(project_id.into())
         }
         ItemType::Version => {
-            let version_id =
-                VersionId(parse_base62(new_report.item_id.as_str())?);
+            let version_id = VersionId(
+                parse_base62(new_report.item_id.as_str())
+                    .request_context("parsing reported version ID")?,
+            );
 
             let result = sqlx::query!(
                 "SELECT EXISTS(SELECT 1 FROM versions WHERE id = $1)",
                 version_id.0 as i64
             )
-            .fetch_one(&mut *transaction)
-            .await?;
+            .fetch_one(&mut transaction)
+            .await
+            .internal_context("querying database for `report_create`")?;
 
             if !result.exists.unwrap_or(false) {
-                return Err(ApiError::InvalidInput(format!(
+                return Err(ApiError::Request(anyhow!(format!(
                     "Version could not be found: {}",
                     new_report.item_id
-                )));
+                ))));
             }
 
             report.version_id = Some(version_id.into())
         }
         ItemType::User => {
-            let user_id = UserId(parse_base62(new_report.item_id.as_str())?);
+            let user_id = UserId(
+                parse_base62(new_report.item_id.as_str())
+                    .request_context("parsing reported user ID")?,
+            );
 
             let result = sqlx::query!(
                 "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)",
                 user_id.0 as i64
             )
-            .fetch_one(&mut *transaction)
-            .await?;
+            .fetch_one(&mut transaction)
+            .await
+            .internal_context("querying database for `report_create`")?;
 
             if !result.exists.unwrap_or(false) {
-                return Err(ApiError::InvalidInput(format!(
+                return Err(ApiError::Request(anyhow!(format!(
                     "User could not be found: {}",
                     new_report.item_id
-                )));
+                ))));
             }
 
             report.user_id = Some(user_id.into())
         }
+        ItemType::Organization => {
+            let organization_id = OrganizationId(
+                parse_base62(new_report.item_id.as_str())
+                    .request_context("parsing reported organization ID")?,
+            );
+
+            let result = sqlx::query!(
+                "SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)",
+                organization_id.0 as i64
+            )
+            .fetch_one(&mut transaction)
+            .await
+            .internal_context("querying database for `report_create`")?;
+
+            if !result.exists.unwrap_or(false) {
+                return Err(ApiError::Request(anyhow!(
+                    "Organization could not be found: {}",
+                    new_report.item_id
+                )));
+            }
+
+            report.organization_id = Some(organization_id.into())
+        }
+        ItemType::SharedInstance => {
+            // parsing
+            let (instance_part, version_part) = new_report
+                .item_id
+                .split_once('/')
+                .request_context_with(|| "shared instance reports must format the item ID as `instance_id/version_id`"
+                            .to_string())?;
+
+            let shared_instance_id = SharedInstanceId(
+                parse_base62(instance_part)
+                    .request_context("parsing reported shared instance ID")?
+                    as i64,
+            );
+            let shared_instance_version_id: i32 =
+                version_part.parse().request_context(format!(
+                    "shared instance version is not a number: `{version_part}`"
+                ))?;
+
+            // validation
+            let url = format!(
+                "{}/v1/instances/{}",
+                ENV.SHARED_INSTANCES_URL,
+                to_base62(shared_instance_id.0 as u64)
+            );
+            let instance_response = HTTP_CLIENT
+                .get(&url)
+                .bearer_auth(&ENV.SHARED_INSTANCES_KEY)
+                .send()
+                .await
+                .internal_context(
+                    "failed to reach the shared instance service (instance lookup)",
+                )?;
+
+            if !instance_response.status().is_success() {
+                return Err(ApiError::Request(anyhow!(format!(
+                    "Shared instance could not be found: {instance_part}"
+                ))));
+            }
+
+            let version_response = HTTP_CLIENT
+                .get(format!("{url}/versions/{version_part}"))
+                .bearer_auth(&ENV.SHARED_INSTANCES_KEY)
+                .send()
+                .await
+                .internal_context("failed to reach the shared instance service (version lookup)")?;
+
+            if !version_response.status().is_success() {
+                return Err(ApiError::Request(anyhow!(format!(
+                    "Shared instance version could not be found: {instance_part}/{version_part}"
+                ))));
+            }
+
+            report.shared_instance_id = Some(shared_instance_id);
+            report.shared_instance_version_id = Some(shared_instance_version_id)
+        }
         ItemType::Unknown => {
-            return Err(ApiError::InvalidInput(format!(
+            return Err(ApiError::Request(anyhow!(format!(
                 "Invalid report item type: {}",
                 new_report.item_type.as_str()
-            )));
+            ))));
         }
     }
 
-    report.insert(&mut transaction).await?;
+    report
+        .insert(&mut transaction)
+        .await
+        .internal_context("inserting database records for `report_create`")?;
 
     for image_id in new_report.uploaded_images {
         if let Some(db_image) =
-            image_item::DBImage::get(image_id.into(), &mut *transaction, &redis)
-                .await?
+            image_item::DBImage::get(image_id.into(), &mut transaction, &redis)
+                .await
+                .internal_context("fetching image from database")?
         {
             let image: Image = db_image.into();
             if !matches!(image.context, ImageContext::Report { .. })
                 || image.context.inner_id().is_some()
             {
-                return Err(ApiError::InvalidInput(format!(
+                return Err(ApiError::Request(anyhow!(format!(
                     "Image {image_id} is not unused and in the 'report' context"
-                )));
+                ))));
             }
 
             sqlx::query!(
@@ -186,14 +308,17 @@ pub async fn report_create(
                 id.0 as i64,
                 image_id.0 as i64
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("querying database for `report_create`")?;
 
-            image_item::DBImage::clear_cache(image.id.into(), &redis).await?;
+            image_item::DBImage::clear_cache(image.id.into(), &redis)
+                .await
+                .internal_context("clearing cached data from Redis")?;
         } else {
-            return Err(ApiError::InvalidInput(format!(
+            return Err(ApiError::Request(anyhow!(format!(
                 "Image {image_id} could not be found"
-            )));
+            ))));
         }
     }
 
@@ -204,7 +329,8 @@ pub async fn report_create(
         report_id: Some(report.id),
     }
     .insert(&mut transaction)
-    .await?;
+    .await
+    .internal_context("inserting database records for `report_create`")?;
 
     // Notify the reporter that the report has been submitted
     NotificationBuilder {
@@ -213,15 +339,23 @@ pub async fn report_create(
         },
     }
     .insert(current_user.id.into(), &mut transaction, &redis)
-    .await?;
+    .await
+    .internal_context("inserting database records for `report_create`")?;
 
-    transaction.commit().await?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(HttpResponse::Ok().json(Report {
         id: id.into(),
         report_type: new_report.report_type.clone(),
-        item_id: new_report.item_id.clone(),
+        item_id: match report.shared_instance_id {
+            Some(shared_instance_id) => to_base62(shared_instance_id.0 as u64),
+            None => new_report.item_id.clone(),
+        },
         item_type: new_report.item_type.clone(),
+        shared_instance_version_id: report.shared_instance_version_id,
         reporter: current_user.id,
         body: new_report.body.clone(),
         created: Utc::now(),
@@ -236,15 +370,35 @@ pub struct ReportsRequestOptions {
     pub count: u16,
     #[serde(default)]
     pub offset: u32,
-    #[serde(default = "default_all")]
+    #[serde(default)]
     pub all: bool,
+    #[serde(default)]
+    pub item_id: Option<String>,
 }
 
 fn default_count() -> u16 {
     100
 }
-fn default_all() -> bool {
-    true
+
+#[utoipa::path(
+	tag = "reports",
+	params(
+		("count" = Option<u16>, Query),
+		("offset" = Option<u32>, Query),
+		("all" = Option<bool>, Query),
+		("item_id" = Option<String>, Query)
+	),
+	responses((status = OK))
+)]
+#[get("/report")]
+pub async fn reports_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    request_opts: web::Query<ReportsRequestOptions>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    reports(req, pool, redis, request_opts, session_queue).await
 }
 
 pub async fn reports(
@@ -254,51 +408,73 @@ pub async fn reports(
     request_opts: web::Query<ReportsRequestOptions>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::REPORT_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     use futures::stream::TryStreamExt;
 
-    let report_ids = if user.role.is_mod() && request_opts.all {
+    let item_id = request_opts
+        .item_id
+        .as_deref()
+        .map(parse_base62)
+        .transpose()
+        .request_context("parsing `item_id`")?
+        .map(|id| id as i64);
+
+    let report_ids = if scopes.contains(Scopes::MODERATION_READ)
+        && request_opts.all
+    {
         sqlx::query!(
-            "
+            r#"
             SELECT id FROM reports
             WHERE closed = FALSE
+            AND (
+                $3::bigint IS NULL
+                OR $3 IN (mod_id, version_id, user_id, organization_id, shared_instance_id)
+            )
             ORDER BY created ASC
             OFFSET $2
             LIMIT $1
-            ",
+            "#,
             request_opts.count as i64,
-            request_opts.offset as i64
+            request_opts.offset as i64,
+            item_id,
         )
         .fetch(&**pool)
         .map_ok(|m| crate::database::models::ids::DBReportId(m.id))
         .try_collect::<Vec<crate::database::models::ids::DBReportId>>()
-        .await?
+        .await
+        .internal_context("fetching report IDs from database")?
     } else {
         sqlx::query!(
-            "
+            r#"
             SELECT id FROM reports
             WHERE closed = FALSE AND reporter = $1
+            AND (
+                $4::bigint IS NULL
+                OR $4 IN (mod_id, version_id, user_id, organization_id, shared_instance_id)
+            )
             ORDER BY created ASC
             OFFSET $3
             LIMIT $2
-            ",
+            "#,
             user.id.0 as i64,
             request_opts.count as i64,
-            request_opts.offset as i64
+            request_opts.offset as i64,
+            item_id,
         )
         .fetch(&**pool)
         .map_ok(|m| crate::database::models::ids::DBReportId(m.id))
         .try_collect::<Vec<crate::database::models::ids::DBReportId>>()
-        .await?
+        .await
+        .internal_context("querying database for `reports`")?
     };
 
     let query_reports =
@@ -306,7 +482,8 @@ pub async fn reports(
             &report_ids,
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching reports from database")?;
 
     let mut reports: Vec<Report> = Vec::new();
 
@@ -322,6 +499,22 @@ pub struct ReportIds {
     pub ids: String,
 }
 
+#[utoipa::path(
+	tag = "reports",
+	params(("ids" = String, Query)),
+	responses((status = OK))
+)]
+#[get("/reports")]
+pub async fn reports_get_route(
+    req: HttpRequest,
+    ids: web::Query<ReportIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    reports_get(req, ids, pool, redis, session_queue).await
+}
+
 pub async fn reports_get(
     req: HttpRequest,
     web::Query(ids): web::Query<ReportIds>,
@@ -330,7 +523,8 @@ pub async fn reports_get(
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
     let report_ids: Vec<crate::database::models::ids::DBReportId> =
-        serde_json::from_str::<Vec<crate::models::ids::ReportId>>(&ids.ids)?
+        serde_json::from_str::<Vec<crate::models::ids::ReportId>>(&ids.ids)
+            .request_context("deserializing JSON data")?
             .into_iter()
             .map(|x| x.into())
             .collect();
@@ -340,25 +534,41 @@ pub async fn reports_get(
             &report_ids,
             &**pool,
         )
-        .await?;
+        .await
+        .internal_context("fetching reports from database")?;
 
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::REPORT_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
     let all_reports = reports_data
         .into_iter()
-        .filter(|x| user.role.is_mod() || x.reporter == user.id.into())
+        .filter(|x| {
+            scopes.contains(Scopes::MODERATION_READ)
+                || x.reporter == user.id.into()
+        })
         .map(|x| x.into())
         .collect::<Vec<Report>>();
 
     Ok(HttpResponse::Ok().json(all_reports))
+}
+
+#[utoipa::path(tag = "reports", responses((status = OK)))]
+#[get("/report/{id}")]
+pub async fn report_get_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    info: web::Path<(crate::models::ids::ReportId,)>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    report_get(req, pool, redis, info, session_queue).await
 }
 
 pub async fn report_get(
@@ -368,38 +578,54 @@ pub async fn report_get(
     info: web::Path<(crate::models::ids::ReportId,)>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::REPORT_READ,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
     let id = info.into_inner().0.into();
 
     let report =
         crate::database::models::report_item::DBReport::get(id, &**pool)
-            .await?;
+            .await
+            .internal_context("fetching report from database")?;
 
     if let Some(report) = report {
-        if !user.role.is_mod() && report.reporter != user.id.into() {
-            return Err(ApiError::NotFound);
+        if !scopes.contains(Scopes::MODERATION_READ)
+            && report.reporter != user.id.into()
+        {
+            return Err(ApiError::NotFound(anyhow!("resource not found")));
         }
 
         let report: Report = report.into();
         Ok(HttpResponse::Ok().json(report))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }
 
-#[derive(Deserialize, Validate)]
+#[derive(Deserialize, Validate, utoipa::ToSchema)]
 pub struct EditReport {
     #[validate(length(max = 65536))]
     pub body: Option<String>,
     pub closed: Option<bool>,
+}
+
+#[utoipa::path(tag = "reports", responses((status = NO_CONTENT)))]
+#[patch("/report/{id}")]
+pub async fn report_edit_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    info: web::Path<(crate::models::ids::ReportId,)>,
+    session_queue: web::Data<AuthQueue>,
+    edit_report: web::Json<EditReport>,
+) -> Result<HttpResponse, ApiError> {
+    report_edit(req, pool, redis, info, session_queue, edit_report).await
 }
 
 pub async fn report_edit(
@@ -410,27 +636,33 @@ pub async fn report_edit(
     session_queue: web::Data<AuthQueue>,
     edit_report: web::Json<EditReport>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = get_user_from_headers(
+    let UserWithScopes { user, scopes } = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
         Scopes::REPORT_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
     let id = info.into_inner().0.into();
 
     let report =
         crate::database::models::report_item::DBReport::get(id, &**pool)
-            .await?;
+            .await
+            .internal_context("fetching report from database")?;
 
     if let Some(report) = report {
-        if !user.role.is_mod() && report.reporter != user.id.into() {
-            return Err(ApiError::NotFound);
+        if !scopes.contains(Scopes::MODERATION_WRITE)
+            && report.reporter != user.id.into()
+        {
+            return Err(ApiError::NotFound(anyhow!("resource not found")));
         }
 
-        let mut transaction = pool.begin().await?;
+        let mut transaction = pool
+            .begin()
+            .await
+            .internal_context("starting database transaction")?;
 
         if let Some(edit_body) = &edit_report.body {
             sqlx::query!(
@@ -442,15 +674,16 @@ pub async fn report_edit(
                 edit_body,
                 id as crate::database::models::ids::DBReportId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("updating edit body in database")?;
         }
 
         if let Some(edit_closed) = edit_report.closed {
-            if !user.role.is_mod() {
-                return Err(ApiError::InvalidInput(
-                    "You cannot reopen a report!".to_string(),
-                ));
+            if !scopes.contains(Scopes::MODERATION_WRITE) {
+                return Err(ApiError::Request(anyhow!(
+                    "You cannot reopen a report!",
+                )));
             }
 
             ThreadMessageBuilder {
@@ -461,10 +694,11 @@ pub async fn report_edit(
                     MessageBody::ThreadClosure
                 },
                 thread_id: report.thread_id,
-                hide_identity: user.role.is_mod(),
+                hide_identity: scopes.contains(Scopes::MODERATION_WRITE),
             }
             .insert(&mut transaction)
-            .await?;
+            .await
+            .internal_context("inserting database records for `report_edit`")?;
 
             NotificationBuilder {
                 body: NotificationBody::ReportStatusUpdated {
@@ -472,7 +706,8 @@ pub async fn report_edit(
                 },
             }
             .insert(report.reporter, &mut transaction, &redis)
-            .await?;
+            .await
+            .internal_context("inserting database records for `report_edit`")?;
 
             sqlx::query!(
                 "
@@ -483,8 +718,9 @@ pub async fn report_edit(
                 edit_closed,
                 id as crate::database::models::ids::DBReportId,
             )
-            .execute(&mut *transaction)
-            .await?;
+            .execute(&mut transaction)
+            .await
+            .internal_context("updating database records for `report_edit`")?;
         }
 
         // delete any images no longer in the body
@@ -501,14 +737,30 @@ pub async fn report_edit(
             &mut transaction,
             &redis,
         )
-        .await?;
+        .await
+        .api_context("deleting unused images")?;
 
-        transaction.commit().await?;
+        transaction
+            .commit()
+            .await
+            .internal_context("committing database transaction")?;
 
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
+}
+
+#[utoipa::path(tag = "reports", responses((status = NO_CONTENT)))]
+#[delete("/report/{id}")]
+pub async fn report_delete_route(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    info: web::Path<(crate::models::ids::ReportId,)>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<HttpResponse, ApiError> {
+    report_delete(req, pool, info, redis, session_queue).await
 }
 
 pub async fn report_delete(
@@ -518,16 +770,20 @@ pub async fn report_delete(
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
 ) -> Result<HttpResponse, ApiError> {
-    check_is_moderator_from_headers(
+    get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::REPORT_DELETE,
+        Scopes::REPORT_DELETE | Scopes::MODERATION_WRITE,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
     let id = info.into_inner().0;
     let context = ImageContext::Report {
@@ -537,21 +793,28 @@ pub async fn report_delete(
         context,
         &mut transaction,
     )
-    .await?;
+    .await
+    .internal_context("fetching images from database")?;
     for image in uploaded_images {
-        image_item::DBImage::remove(image.id, &mut transaction, &redis).await?;
+        image_item::DBImage::remove(image.id, &mut transaction, &redis)
+            .await
+            .internal_context("deleting image from database")?;
     }
 
     let result = crate::database::models::report_item::DBReport::remove_full(
         id.into(),
         &mut transaction,
     )
-    .await?;
-    transaction.commit().await?;
+    .await
+    .internal_context("deleting report from database")?;
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     if result.is_some() {
         Ok(HttpResponse::NoContent().body(""))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }

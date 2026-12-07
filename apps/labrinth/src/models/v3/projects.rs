@@ -1,17 +1,92 @@
 use std::collections::HashMap;
-use std::mem;
 
-use crate::database::models::loader_fields::VersionField;
 use crate::database::models::project_item::{LinkUrl, ProjectQueryResult};
 use crate::database::models::version_item::VersionQueryResult;
+use crate::models::exp;
 use crate::models::ids::{
-    FileId, OrganizationId, ProjectId, TeamId, ThreadId, VersionId,
+    FileId, GalleryImageId, OrganizationId, ProjectId, TeamId, ThreadId,
+    ThreadIssueId, VersionId,
 };
+use crate::models::minecraft::legacy_game_version_name;
+use crate::routes::{FileHash, HashAlgorithm};
 use ariadne::ids::UserId;
 use chrono::{DateTime, Utc};
 use itertools::Itertools;
+
 use serde::{Deserialize, Serialize};
+use url::Url;
 use validator::Validate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub enum ApprovalReason {
+    ByUser(UserId),
+    Auto(ApprovalProvenance),
+}
+
+/// Why a project's review outcome changed.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ReviewOutcomeReason {
+    ByUser { reason: Option<String> },
+    Auto { provenance: ApprovalProvenance },
+}
+
+/// A project history entry, including its actor and timestamp.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ProjectHistoryEntry {
+    pub id: i64,
+    pub project_id: ProjectId,
+    pub done_by: Option<UserId>,
+    pub occurred_at: DateTime<Utc>,
+    pub delta: ProjectDelta,
+}
+
+/// A durable record of a project's lifecycle or state change.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProjectDelta {
+    Created,
+    Deleted,
+    AutoApprovalCancelled,
+    AutoApprovalScheduled {
+        provenance: ApprovalProvenance,
+        scheduled_for: DateTime<Utc>,
+    },
+    ChangeVisibility {
+        from: ProjectVisibility,
+        to: ProjectVisibility,
+    },
+    ChangeInReview {
+        from: bool,
+        to: bool,
+    },
+    ChangeReviewOutcome {
+        from: ReviewOutcome,
+        to: ReviewOutcome,
+        reason: Option<ReviewOutcomeReason>,
+    },
+}
+
+/// Evidence captured when automatic approval is scheduled or performed.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ApprovalProvenance {
+    pub trigger: AutoApprovalCause,
+
+    pub resolved_issue_ids: Vec<ThreadIssueId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AutoApprovalCause {
+    Resubmission { user_id: UserId },
+    TechnicalReviewNoDetails,
+    ProjectFlags { ruleset_id: uuid::Uuid },
+    ScanCompleted { report_id: i64, scan_id: String },
+    RulesChanged { revision: i64, user_id: UserId },
+    ModeratorTechnicalReviewPass { user_id: UserId },
+    LocalVerdictsUpdated { user_id: UserId },
+    GlobalVerdictsUpdated { user_id: UserId },
+}
 
 /// A project returned from the API
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
@@ -47,10 +122,14 @@ pub struct Project {
     /// The date at which the project entered the moderation queue
     pub queued: Option<DateTime<Utc>>,
 
-    /// The status of the project
-    pub status: ProjectStatus,
-    /// The requested status of this project
-    pub requested_status: Option<ProjectStatus>,
+    /// The visibility requested by the project owner.
+    pub visibility: ProjectVisibility,
+    pub status: crate::models::v2::projects::ProjectStatus,
+    pub requested_status: Option<crate::models::v2::projects::ProjectStatus>,
+    /// Whether the project is currently queued for review.
+    pub in_review: bool,
+    /// The latest moderation outcome, which caps public visibility.
+    pub review_outcome: ReviewOutcome,
 
     /// DEPRECATED: moved to threads system
     /// The rejection data of the project
@@ -76,6 +155,8 @@ pub struct Project {
     pub versions: Vec<VersionId>,
     /// The URL of the icon of the project
     pub icon_url: Option<String>,
+    /// The URL of the unoptimized icon of the project
+    pub raw_icon_url: Option<String>,
 
     /// A collection of links to the project's various pages.
     pub link_urls: HashMap<String, Link>,
@@ -95,52 +176,112 @@ pub struct Project {
     /// The status of the manual review of the migration of side types of this project
     pub side_types_migration_review_status: SideTypesMigrationReviewStatus,
 
+    #[serde(flatten)]
+    pub components: exp::ProjectQuery,
     /// Aggregated loader-fields across its myriad of versions
     #[serde(flatten)]
     pub fields: HashMap<String, Vec<serde_json::Value>>,
 }
 
-// This is a helper function to convert a list of VersionFields into a HashMap of field name to vecs of values
-// This allows for removal of duplicates
-pub fn from_duplicate_version_fields(
-    version_fields: Vec<VersionField>,
-) -> HashMap<String, Vec<serde_json::Value>> {
-    let mut fields: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
-    for vf in version_fields {
-        // We use a string directly, so we can remove duplicates
-        let serialized = if let Some(inner_array) =
-            vf.value.serialize_internal().as_array()
-        {
-            inner_array.clone()
-        } else {
-            vec![vf.value.serialize_internal()]
-        };
-
-        // Create array if doesnt exist, otherwise push, or if json is an array, extend
-        if let Some(arr) = fields.get_mut(&vf.field_name) {
-            arr.extend(serialized);
-        } else {
-            fields.insert(vf.field_name, serialized);
-        }
+/// Projects typed Minecraft metadata into the flattened compatibility fields.
+fn minecraft_version_fields(
+    component: &exp::minecraft::ModVersion,
+    mrpack: bool,
+) -> HashMap<String, serde_json::Value> {
+    let mut fields = HashMap::from([(
+        "game_versions".to_owned(),
+        serde_json::Value::Array(
+            component
+                .game_versions
+                .iter()
+                .map(|name| {
+                    serde_json::Value::String(
+                        legacy_game_version_name(&name.0).to_owned(),
+                    )
+                })
+                .collect(),
+        ),
+    )]);
+    if let Some(environment) = component.environment {
+        fields.insert("environment".to_owned(), environment.as_str().into());
     }
-
-    // Remove duplicates
-    for v in fields.values_mut() {
-        *v = mem::take(v).into_iter().unique().collect_vec();
+    if mrpack {
+        fields.insert(
+            "mrpack_loaders".to_owned(),
+            serde_json::Value::Array(
+                component
+                    .mrpack_loaders
+                    .iter()
+                    .map(|loader| loader.as_str().into())
+                    .collect(),
+            ),
+        );
     }
     fields
 }
 
-impl From<ProjectQueryResult> for Project {
-    fn from(data: ProjectQueryResult) -> Self {
-        let fields =
-            from_duplicate_version_fields(data.aggregate_version_fields);
+fn minecraft_games(java: bool, bedrock: bool) -> Vec<String> {
+    let mut games = Vec::new();
+    if java {
+        games.push("minecraft-java".to_owned());
+    }
+    if bedrock {
+        games.push("minecraft-bedrock".to_owned());
+    }
+    games
+}
+
+impl Project {
+    /// Raw conversion from the database model. Callers must go through
+    /// [`Project::from_db_for_viewer`] or [`Project::from_db_unredacted`] so
+    /// that review-state visibility is an explicit decision.
+    fn from_db(data: ProjectQueryResult) -> Self {
+        let mut fields: HashMap<String, Vec<serde_json::Value>> =
+            HashMap::new();
+        let mrpack = data.inner.loaders.iter().any(|loader| loader == "mrpack");
+        if let Some(metadata) = &data.minecraft_mod_metadata {
+            fields.insert(
+                "game_versions".to_owned(),
+                metadata
+                    .game_versions
+                    .iter()
+                    .map(|name| legacy_game_version_name(&name.0))
+                    .unique()
+                    .map(|name| serde_json::Value::String(name.to_owned()))
+                    .collect(),
+            );
+            if !metadata.environments.is_empty() {
+                fields.insert(
+                    "environment".to_owned(),
+                    metadata
+                        .environments
+                        .iter()
+                        .map(|value| value.as_str().into())
+                        .collect(),
+                );
+            }
+            if mrpack {
+                fields.insert(
+                    "mrpack_loaders".to_owned(),
+                    metadata
+                        .mrpack_loaders
+                        .iter()
+                        .map(|value| value.as_str().into())
+                        .collect(),
+                );
+            }
+        }
         let m = data.inner;
+        let games = minecraft_games(
+            !m.loaders.is_empty()
+                || m.components.minecraft_java_server.is_some(),
+            m.components.minecraft_bedrock_server.is_some(),
+        );
         Self {
             id: m.id.into(),
             slug: m.slug,
             project_types: data.project_types,
-            games: data.games,
+            games,
             team_id: m.team_id.into(),
             organization: m.organization_id.map(|i| i.into()),
             name: m.name,
@@ -150,8 +291,19 @@ impl From<ProjectQueryResult> for Project {
             updated: m.updated,
             approved: m.approved,
             queued: m.queued,
-            status: m.status,
-            requested_status: m.requested_status,
+            status: crate::models::v2::projects::ProjectStatus::from_state(
+                m.visibility,
+                m.in_review,
+                m.review_outcome,
+            ),
+            requested_status: Some(
+                crate::models::v2::projects::ProjectStatus::from_visibility(
+                    m.visibility,
+                ),
+            ),
+            visibility: m.visibility,
+            in_review: m.in_review,
+            review_outcome: m.review_outcome,
             moderator_message: if let Some(message) = m.moderation_message {
                 Some(ModeratorMessage {
                     message,
@@ -188,15 +340,17 @@ impl From<ProjectQueryResult> for Project {
             loaders: m.loaders,
             versions: data.versions.into_iter().map(|v| v.into()).collect(),
             icon_url: m.icon_url,
+            raw_icon_url: m.raw_icon_url,
             link_urls: data
                 .urls
                 .into_iter()
-                .map(|d| (d.platform_name.clone(), Link::from(d)))
+                .map(|d| (d.platform.to_string(), Link::from(d)))
                 .collect(),
             gallery: data
                 .gallery_items
                 .into_iter()
                 .map(|x| GalleryItem {
+                    id: x.id.map(|id| GalleryImageId(id as u32)),
                     url: x.image_url,
                     raw_url: x.raw_image_url,
                     featured: x.featured,
@@ -212,11 +366,53 @@ impl From<ProjectQueryResult> for Project {
             side_types_migration_review_status: m
                 .side_types_migration_review_status,
             fields,
+            components: data.components,
         }
     }
 }
 
 impl Project {
+    /// Builds a project response for a specific viewer. Review state
+    /// (`in_review`) is hidden from viewers who are neither moderators nor
+    /// members of the project's team or organization.
+    pub fn from_db_for_viewer(
+        data: ProjectQueryResult,
+        can_view_review: bool,
+    ) -> Self {
+        let mut project = Project::from_db(data);
+        if !can_view_review {
+            project.in_review = false;
+        }
+        project
+    }
+
+    /// Builds a complete project with unredacted review state for internal
+    /// server-side use (rule evaluation, validation, moderation internals).
+    /// Never serialize the result to a viewer who is not a moderator or a
+    /// member of the project's team or organization.
+    pub fn from_db_unredacted(data: ProjectQueryResult) -> Self {
+        Project::from_db(data)
+    }
+
+    pub fn effective_visibility(&self) -> ProjectVisibility {
+        crate::database::models::DBProject::calculate_effective_visibility(
+            self.visibility,
+            self.review_outcome,
+        )
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.effective_visibility() == ProjectVisibility::Private
+    }
+
+    pub fn is_searchable(&self) -> bool {
+        self.effective_visibility() == ProjectVisibility::Public
+    }
+
+    pub fn is_approved(&self) -> bool {
+        self.review_outcome == ReviewOutcome::Approved
+    }
+
     // Matches the from QueryProject, but with a ResultSearchProject
     // pub fn from_search(m: ResultSearchProject) -> Option<Self> {
     //     let project_id = ProjectId(parse_base62(&m.project_id).ok()?);
@@ -245,10 +441,9 @@ impl Project {
     //         .and_then(|dq| DateTime::parse_from_rfc3339(&dq).ok())
     //         .map(|d| d.into());
     //
-    //     let status = ProjectStatus::from_string(&m.status);
-    //     let requested_status = m
-    //         .requested_status
-    //         .map(|mrs| ProjectStatus::from_string(&mrs));
+    //     let visibility = ProjectVisibility::from_string(&m.visibility);
+    //     let in_review = m.in_review;
+    //     let review_outcome = ReviewOutcome::from_string(&m.review_outcome);
     //
     //     let license_url = m.license_url;
     //     let icon_url = m.icon_url;
@@ -296,7 +491,7 @@ impl Project {
     //     let link_urls = m
     //         .links
     //         .into_iter()
-    //         .map(|d| (d.platform_name.clone(), Link::from(d)))
+    //         .map(|d| (d.platform.to_string(), Link::from(d)))
     //         .collect();
     //
     //     let gallery = m
@@ -326,8 +521,9 @@ impl Project {
     //         updated,
     //         approved,
     //         queued,
-    //         status,
-    //         requested_status,
+    //         visibility,
+    //         in_review,
+    //         review_outcome,
     //         moderator_message: None, // Deprecated
     //         license: License {
     //             id: m.license.clone(),
@@ -372,6 +568,8 @@ impl Project {
 }
 #[derive(Serialize, Deserialize, Clone, Debug, utoipa::ToSchema)]
 pub struct GalleryItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<GalleryImageId>,
     pub url: String,
     pub raw_url: String,
     pub featured: bool,
@@ -418,160 +616,379 @@ pub struct Link {
 impl From<LinkUrl> for Link {
     fn from(data: LinkUrl) -> Self {
         Self {
-            platform: data.platform_name,
-            donation: data.donation,
+            platform: data.platform.to_string(),
+            donation: data.platform.is_donation(),
             url: data.url,
         }
     }
 }
 
-/// A status decides the visibility of a project in search, URLs, and the whole site itself.
-/// Approved - Project is displayed on search, and accessible by URL
-/// Rejected - Project is not displayed on search, and not accessible by URL (Temporary state, project can reapply)
-/// Draft - Project is not displayed on search, and not accessible by URL
-/// Unlisted - Project is not displayed on search, but accessible by URL
-/// Withheld - Same as unlisted, but set by a moderator. Cannot be switched to another type without moderator approval
-/// Processing - Project is not displayed on search, and not accessible by URL (Temporary state, project under review)
-/// Scheduled - Project is scheduled to be released in the future
-/// Private - Project is approved, but is not viewable to the public
+#[cfg(test)]
+mod project_state_tests {
+    use super::{
+        ApprovalProvenance, AutoApprovalCause, LegacyProjectStatus,
+        ProjectDelta, ProjectVisibility, ReviewOutcome, ReviewOutcomeReason,
+    };
+
+    #[test]
+    fn in_review_history_uses_kind_discriminator() {
+        let delta = serde_json::to_value(ProjectDelta::ChangeInReview {
+            from: false,
+            to: true,
+        })
+        .unwrap();
+        assert_eq!(
+            delta,
+            serde_json::json!({
+                "kind": "change_in_review",
+                "from": false,
+                "to": true,
+            })
+        );
+    }
+
+    #[test]
+    fn project_history_deltas_round_trip() {
+        let provenance = ApprovalProvenance {
+            trigger: AutoApprovalCause::TechnicalReviewNoDetails,
+
+            resolved_issue_ids: Vec::new(),
+        };
+        for delta in [
+            ProjectDelta::Created,
+            ProjectDelta::Deleted,
+            ProjectDelta::AutoApprovalCancelled,
+            ProjectDelta::AutoApprovalScheduled {
+                provenance: provenance.clone(),
+                scheduled_for: "2026-11-24T12:00:00Z".parse().unwrap(),
+            },
+            ProjectDelta::ChangeInReview {
+                from: false,
+                to: true,
+            },
+            ProjectDelta::ChangeInReview {
+                from: true,
+                to: false,
+            },
+            ProjectDelta::ChangeVisibility {
+                from: ProjectVisibility::Public,
+                to: ProjectVisibility::Private,
+            },
+            ProjectDelta::ChangeReviewOutcome {
+                from: ReviewOutcome::NeverReviewed,
+                to: ReviewOutcome::Approved,
+                reason: Some(ReviewOutcomeReason::Auto {
+                    provenance: provenance.clone(),
+                }),
+            },
+            ProjectDelta::ChangeReviewOutcome {
+                from: ReviewOutcome::Approved,
+                to: ReviewOutcome::Withheld,
+                reason: Some(ReviewOutcomeReason::ByUser {
+                    reason: Some("Please fix the project description".into()),
+                }),
+            },
+        ] {
+            let value = serde_json::to_value(delta).unwrap();
+            let decoded: ProjectDelta =
+                serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+        }
+        let delta = serde_json::to_value(ProjectDelta::ChangeReviewOutcome {
+            from: ReviewOutcome::NeverReviewed,
+            to: ReviewOutcome::Approved,
+            reason: Some(ReviewOutcomeReason::Auto {
+                provenance: provenance.clone(),
+            }),
+        })
+        .unwrap();
+        let message = serde_json::to_value(
+            crate::models::threads::MessageBody::AutoApproval {
+                old_status: LegacyProjectStatus::Processing,
+                new_status: LegacyProjectStatus::Approved,
+                provenance: Some(provenance),
+            },
+        )
+        .unwrap();
+        assert_eq!(delta["reason"]["type"], "auto");
+        assert_eq!(
+            delta["reason"]["provenance"]["trigger"]["kind"],
+            "technical_review_no_details"
+        );
+        assert!(
+            delta["reason"]["provenance"]
+                .get("previous_status")
+                .is_none()
+        );
+        assert_eq!(delta["reason"]["provenance"], message["provenance"]);
+    }
+
+    #[test]
+    fn visibility_round_trips_and_ordering() {
+        let values = [
+            ProjectVisibility::Private,
+            ProjectVisibility::Unlisted,
+            ProjectVisibility::Public,
+        ];
+        assert!(values[0] < values[1] && values[1] < values[2]);
+        for value in values {
+            assert_eq!(ProjectVisibility::from_string(value.as_str()), value);
+            let json = serde_json::to_string(&value).unwrap();
+            assert_eq!(json, format!("\"{}\"", value.as_str()));
+            assert_eq!(
+                serde_json::from_str::<ProjectVisibility>(&json).unwrap(),
+                value
+            );
+        }
+        assert_eq!(
+            ProjectVisibility::from_string("unknown"),
+            ProjectVisibility::Private
+        );
+    }
+
+    #[test]
+    fn review_outcome_round_trips_and_effective_visibility_matrix() {
+        use ProjectVisibility::{Private, Public, Unlisted};
+        use ReviewOutcome::{Approved, NeverReviewed, Rejected, Withheld};
+        for (outcome, expected) in [
+            (NeverReviewed, [Private, Private, Private]),
+            (Approved, [Private, Unlisted, Public]),
+            (Rejected, [Private, Private, Private]),
+            (Withheld, [Private, Unlisted, Unlisted]),
+        ] {
+            assert_eq!(ReviewOutcome::from_string(outcome.as_str()), outcome);
+            let json = serde_json::to_string(&outcome).unwrap();
+            assert_eq!(json, format!("\"{}\"", outcome.as_str()));
+            assert_eq!(
+                serde_json::from_str::<ReviewOutcome>(&json).unwrap(),
+                outcome
+            );
+            for (visibility, effective) in
+                [Private, Unlisted, Public].into_iter().zip(expected)
+            {
+                assert_eq!(
+                    crate::database::models::DBProject::calculate_effective_visibility(
+                        visibility,
+                        outcome,
+                    ),
+                    effective,
+                );
+            }
+        }
+        assert_eq!(ReviewOutcome::from_string("unknown"), NeverReviewed);
+    }
+
+    #[test]
+    fn removed_historical_states_are_unknown() {
+        for value in ["scheduled", "archived"] {
+            assert_eq!(
+                LegacyProjectStatus::from_string(value),
+                LegacyProjectStatus::Unknown
+            );
+            assert_eq!(
+                serde_json::from_value::<LegacyProjectStatus>(
+                    serde_json::json!(value)
+                )
+                .unwrap(),
+                LegacyProjectStatus::Unknown
+            );
+        }
+    }
+}
+
+/// Owner-selected visibility, ordered from least to most public.
+#[derive(
+    Serialize,
+    Deserialize,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Debug,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectVisibility {
+    Private,
+    Unlisted,
+    Public,
+}
+
+impl ProjectVisibility {
+    pub fn from_string(value: &str) -> Self {
+        match value {
+            "public" => Self::Public,
+            "unlisted" => Self::Unlisted,
+            _ => Self::Private,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Private => "private",
+            Self::Unlisted => "unlisted",
+            Self::Public => "public",
+        }
+    }
+}
+
+impl std::fmt::Display for ProjectVisibility {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fmt.write_str(self.as_str())
+    }
+}
+
+/// The latest review outcome, independent of current queue membership.
+#[derive(
+    Serialize,
+    Deserialize,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Hash,
+    Debug,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewOutcome {
+    NeverReviewed,
+    Approved,
+    Rejected,
+    Withheld,
+}
+
+impl ReviewOutcome {
+    pub fn from_string(value: &str) -> Self {
+        match value {
+            "approved" => Self::Approved,
+            "rejected" => Self::Rejected,
+            "withheld" => Self::Withheld,
+            _ => Self::NeverReviewed,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::NeverReviewed => "never_reviewed",
+            Self::Approved => "approved",
+            Self::Rejected => "rejected",
+            Self::Withheld => "withheld",
+        }
+    }
+
+    pub fn max_visibility(&self) -> ProjectVisibility {
+        match self {
+            Self::Approved => ProjectVisibility::Public,
+            Self::Withheld => ProjectVisibility::Unlisted,
+            Self::NeverReviewed | Self::Rejected => ProjectVisibility::Private,
+        }
+    }
+}
+
+impl std::fmt::Display for ReviewOutcome {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fmt.write_str(self.as_str())
+    }
+}
+
+/// A review outcome that can be assigned to a project.
+///
+/// Unlike [`ReviewOutcome`], this excludes
+/// [`ReviewOutcome::NeverReviewed`], since a project can never be
+/// returned to a never-reviewed state once reviewed.
 #[derive(
     Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Debug, utoipa::ToSchema,
 )]
-#[serde(rename_all = "lowercase")]
-pub enum ProjectStatus {
+#[serde(rename_all = "snake_case")]
+pub enum SetReviewOutcome {
     Approved,
-    Archived,
+    Rejected,
+    Withheld,
+}
+
+impl From<SetReviewOutcome> for ReviewOutcome {
+    fn from(outcome: SetReviewOutcome) -> Self {
+        match outcome {
+            SetReviewOutcome::Approved => Self::Approved,
+            SetReviewOutcome::Rejected => Self::Rejected,
+            SetReviewOutcome::Withheld => Self::Withheld,
+        }
+    }
+}
+
+/// Historical event data only; never use this enum for current project state.
+#[derive(
+    Serialize,
+    Deserialize,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Hash,
+    Debug,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum LegacyProjectStatus {
+    Approved,
     Rejected,
     Draft,
     Unlisted,
     Processing,
     Withheld,
-    Scheduled,
     Private,
+    #[serde(other)]
     Unknown,
 }
 
-impl std::fmt::Display for ProjectStatus {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(fmt, "{}", self.as_str())
+impl LegacyProjectStatus {
+    pub fn from_string(value: &str) -> Self {
+        match value {
+            "approved" => Self::Approved,
+            "rejected" => Self::Rejected,
+            "draft" => Self::Draft,
+            "unlisted" => Self::Unlisted,
+            "processing" => Self::Processing,
+            "withheld" => Self::Withheld,
+            "private" => Self::Private,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::Rejected => "rejected",
+            Self::Draft => "draft",
+            Self::Unlisted => "unlisted",
+            Self::Processing => "processing",
+            Self::Withheld => "withheld",
+            Self::Private => "private",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn as_friendly_str(&self) -> &'static str {
+        match self {
+            Self::Approved => "Listed",
+            Self::Rejected => "Rejected",
+            Self::Draft => "Draft",
+            Self::Unlisted => "Unlisted",
+            Self::Processing => "Under review",
+            Self::Withheld => "Withheld",
+            Self::Private => "Private",
+            Self::Unknown => "Unknown",
+        }
     }
 }
 
-impl ProjectStatus {
-    pub fn from_string(string: &str) -> ProjectStatus {
-        match string {
-            "processing" => ProjectStatus::Processing,
-            "rejected" => ProjectStatus::Rejected,
-            "approved" => ProjectStatus::Approved,
-            "draft" => ProjectStatus::Draft,
-            "unlisted" => ProjectStatus::Unlisted,
-            "archived" => ProjectStatus::Archived,
-            "withheld" => ProjectStatus::Withheld,
-            "private" => ProjectStatus::Private,
-            _ => ProjectStatus::Unknown,
-        }
-    }
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ProjectStatus::Approved => "approved",
-            ProjectStatus::Rejected => "rejected",
-            ProjectStatus::Draft => "draft",
-            ProjectStatus::Unlisted => "unlisted",
-            ProjectStatus::Processing => "processing",
-            ProjectStatus::Unknown => "unknown",
-            ProjectStatus::Archived => "archived",
-            ProjectStatus::Withheld => "withheld",
-            ProjectStatus::Scheduled => "scheduled",
-            ProjectStatus::Private => "private",
-        }
-    }
-    pub fn as_friendly_str(&self) -> &'static str {
-        match self {
-            ProjectStatus::Approved => "Listed",
-            ProjectStatus::Rejected => "Rejected",
-            ProjectStatus::Draft => "Draft",
-            ProjectStatus::Unlisted => "Unlisted",
-            ProjectStatus::Processing => "Under review",
-            ProjectStatus::Unknown => "Unknown",
-            ProjectStatus::Archived => "Archived",
-            ProjectStatus::Withheld => "Withheld",
-            ProjectStatus::Scheduled => "Scheduled",
-            ProjectStatus::Private => "Private",
-        }
-    }
-
-    pub fn iterator() -> impl Iterator<Item = ProjectStatus> {
-        [
-            ProjectStatus::Approved,
-            ProjectStatus::Archived,
-            ProjectStatus::Rejected,
-            ProjectStatus::Draft,
-            ProjectStatus::Unlisted,
-            ProjectStatus::Processing,
-            ProjectStatus::Withheld,
-            ProjectStatus::Scheduled,
-            ProjectStatus::Private,
-            ProjectStatus::Unknown,
-        ]
-        .iter()
-        .copied()
-    }
-
-    // Project pages + info cannot be viewed
-    pub fn is_hidden(&self) -> bool {
-        match self {
-            ProjectStatus::Rejected => true,
-            ProjectStatus::Draft => true,
-            ProjectStatus::Processing => true,
-            ProjectStatus::Unknown => true,
-            ProjectStatus::Scheduled => true,
-            ProjectStatus::Private => true,
-
-            ProjectStatus::Approved => false,
-            ProjectStatus::Unlisted => false,
-            ProjectStatus::Archived => false,
-            ProjectStatus::Withheld => false,
-        }
-    }
-
-    // Project can be displayed in search
-    // IMPORTANT: if this is changed, make sure to:
-    // - update the `mods_searchable_ids_gist`
-    //   index in the DB to keep random project queries fast (see the
-    //   `20250609134334_spatial-random-project-index.sql` migration).
-    // - update the `is_visible_organization` function in
-    //   `apps/labrinth/src/auth/checks.rs`, which duplicates this logic
-    //   in a SQL query for efficiency.
-    pub fn is_searchable(&self) -> bool {
-        matches!(self, ProjectStatus::Approved | ProjectStatus::Archived)
-    }
-
-    // Project is "Approved" by moderators
-    pub fn is_approved(&self) -> bool {
-        matches!(
-            self,
-            ProjectStatus::Approved
-                | ProjectStatus::Archived
-                | ProjectStatus::Unlisted
-                | ProjectStatus::Private
-        )
-    }
-
-    // Project status can be requested after moderator approval
-    pub fn can_be_requested(&self) -> bool {
-        match self {
-            ProjectStatus::Approved => true,
-            ProjectStatus::Archived => true,
-            ProjectStatus::Unlisted => true,
-            ProjectStatus::Private => true,
-            ProjectStatus::Draft => true,
-
-            ProjectStatus::Rejected => false,
-            ProjectStatus::Processing => false,
-            ProjectStatus::Unknown => false,
-            ProjectStatus::Withheld => false,
-            ProjectStatus::Scheduled => false,
-        }
+impl std::fmt::Display for LegacyProjectStatus {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fmt.write_str(self.as_str())
     }
 }
 
@@ -641,8 +1058,100 @@ impl SideTypesMigrationReviewStatus {
     }
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
+pub struct MissingAttributionFile {
+    pub id: FileId,
+    pub override_source: Option<OverrideSource>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OverrideSource {
+    Flame {
+        id: u32,
+        title: String,
+        url: String,
+        icon_url: String,
+    },
+    Unknown,
+}
+
+#[derive(
+    Debug, Serialize, Deserialize, Clone, PartialEq, Eq, utoipa::ToSchema,
+)]
+pub struct FlameProject {
+    pub id: u32,
+    pub title: String,
+    pub url: String,
+    pub icon_url: String,
+}
+
+#[derive(
+    Debug, Serialize, Deserialize, Clone, PartialEq, Eq, utoipa::ToSchema,
+)]
+#[serde(untagged)]
+pub enum AttributionLicense {
+    Spdx(String),
+    Custom { name: String },
+}
+
+#[derive(
+    Debug, Serialize, Deserialize, Clone, PartialEq, Eq, utoipa::ToSchema,
+)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AttributionResolutionKind {
+    License {
+        license: AttributionLicense,
+        link_to_work: Url,
+    },
+    GloballyAllowed {
+        link_to_work: Url,
+    },
+    MyProject {
+        license: AttributionLicense,
+    },
+    SpecialPermissions {
+        link_to_work: Url,
+    },
+    NoPermission {
+        link_to_work: Option<Url>,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AttributionModerationStatusKind {
+    NotAllowed,
+    Approved,
+    BadProof,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
+pub struct AttributionModerationStatus {
+    #[serde(flatten)]
+    pub kind: AttributionModerationStatusKind,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moderated_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moderated_by: Option<UserId>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
+pub struct AttributionResolution {
+    #[serde(flatten)]
+    pub kind: AttributionResolutionKind,
+    #[serde(default)]
+    pub moderation_status: Option<AttributionModerationStatus>,
+    #[serde(default)]
+    pub updated_by_moderator: bool,
+    pub notes: String,
+    pub image_urls: Vec<Url>,
+}
+
 /// A specific version of a project
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
 pub struct Version {
     /// The ID of the version, encoded as a base62 string.
     pub id: VersionId,
@@ -658,7 +1167,7 @@ pub struct Version {
     pub version_number: String,
     /// Project types for which this version is compatible with, extracted from Loader
     pub project_types: Vec<String>,
-    /// Games for which this version is compatible with, extracted from Loader/Project types
+    /// Minecraft games supported by this version's components and loaders
     pub games: Vec<String>,
     /// The changelog for this version of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -677,6 +1186,9 @@ pub struct Version {
 
     /// A list of files available for download for this version.
     pub files: Vec<VersionFile>,
+    /// Files in this version that contain override files not yet attributed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_missing_attribution: Vec<MissingAttributionFile>,
     /// A list of projects that this version depends on.
     pub dependencies: Vec<Dependency>,
 
@@ -685,8 +1197,9 @@ pub struct Version {
     /// Ordering override, lower is returned first
     pub ordering: Option<i32>,
 
-    // All other fields are loader-specific VersionFields
-    // These are flattened during serialization
+    #[serde(flatten)]
+    pub components: exp::VersionQuery,
+    // Legacy Minecraft compatibility fields are flattened during serialization.
     #[serde(deserialize_with = "skip_nulls")]
     #[serde(flatten)]
     pub fields: HashMap<String, serde_json::Value>,
@@ -705,7 +1218,24 @@ where
 
 impl From<VersionQueryResult> for Version {
     fn from(data: VersionQueryResult) -> Version {
+        let fields = data
+            .inner
+            .components
+            .minecraft_mod
+            .as_ref()
+            .map(|component| {
+                minecraft_version_fields(
+                    component,
+                    data.loaders.iter().any(|loader| loader == "mrpack"),
+                )
+            })
+            .unwrap_or_default();
         let v = data.inner;
+        let games = minecraft_games(
+            !data.loaders.is_empty()
+                || v.components.minecraft_java_server.is_some(),
+            false,
+        );
         Version {
             id: v.id.into(),
             project_id: v.project_id.into(),
@@ -714,7 +1244,7 @@ impl From<VersionQueryResult> for Version {
             name: v.name,
             version_number: v.version_number,
             project_types: data.project_types,
-            games: data.games,
+            games,
             changelog: Some(v.changelog),
             date_published: v.date_published,
             downloads: v.downloads as u32,
@@ -751,16 +1281,13 @@ impl From<VersionQueryResult> for Version {
                     dependency_type: DependencyType::from_string(
                         d.dependency_type.as_str(),
                     ),
+                    attribution: d.attribution,
                 })
                 .collect(),
             loaders: data.loaders.into_iter().map(Loader).collect(),
-            // Only add the internal component of the field for display
-            // "ie": "game_versions",["1.2.3"] instead of "game_versions",ArrayEnum(...)
-            fields: data
-                .version_fields
-                .into_iter()
-                .map(|vf| (vf.field_name, vf.value.serialize_internal()))
-                .collect(),
+            fields,
+            components: data.components,
+            files_missing_attribution: Vec::new(),
         }
     }
 }
@@ -771,7 +1298,9 @@ impl From<VersionQueryResult> for Version {
 /// Draft - Version is not displayed on project, and not accessible by URL
 /// Unlisted - Version is not displayed on project, and accessible by URL
 /// Scheduled - Version is scheduled to be released in the future
-#[derive(Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(
+    Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Debug, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum VersionStatus {
     Listed,
@@ -792,6 +1321,7 @@ impl VersionStatus {
     pub fn from_string(string: &str) -> VersionStatus {
         match string {
             "listed" => VersionStatus::Listed,
+            "archived" => VersionStatus::Archived,
             "draft" => VersionStatus::Draft,
             "unlisted" => VersionStatus::Unlisted,
             "scheduled" => VersionStatus::Scheduled,
@@ -855,7 +1385,7 @@ impl VersionStatus {
 }
 
 /// A single project file, with a url for the file and the file's hash
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
 pub struct VersionFile {
     /// The ID of the file. Every file has an ID once created, but it
     /// is not known until it indeed has been created.
@@ -863,6 +1393,7 @@ pub struct VersionFile {
     pub id: Option<FileId>,
     /// A map of hashes of the file.  The key is the hashing algorithm
     /// and the value is the string version of the hash.
+    #[schema(value_type = std::collections::HashMap<HashAlgorithm, FileHash>)]
     pub hashes: std::collections::HashMap<String, String>,
     /// A direct link to the file for downloading it.
     pub url: String,
@@ -878,7 +1409,9 @@ pub struct VersionFile {
 
 /// A dendency which describes what versions are required, break support, or are optional to the
 /// version's functionality
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    Serialize, Deserialize, Clone, Debug, PartialEq, Eq, utoipa::ToSchema,
+)]
 pub struct Dependency {
     /// The specific version id that the dependency uses
     pub version_id: Option<VersionId>,
@@ -888,9 +1421,23 @@ pub struct Dependency {
     pub file_name: Option<String>,
     /// The type of the dependency
     pub dependency_type: DependencyType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<DependencyAttribution>,
 }
 
-#[derive(Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(
+    Serialize, Deserialize, Clone, Debug, PartialEq, Eq, utoipa::ToSchema,
+)]
+pub struct DependencyAttribution {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flame_project: Option<FlameProject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<AttributionResolutionKind>,
+}
+
+#[derive(
+    Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Debug, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum VersionType {
     Release,
@@ -914,7 +1461,9 @@ impl VersionType {
     }
 }
 
-#[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum DependencyType {
     Required,
@@ -951,7 +1500,9 @@ impl DependencyType {
     }
 }
 
-#[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq, utoipa::ToSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum FileType {
     RequiredResourcePack,
@@ -998,23 +1549,8 @@ impl FileType {
 }
 
 /// A project loader
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    Serialize, Deserialize, Clone, Debug, PartialEq, Eq, utoipa::ToSchema,
+)]
 #[serde(transparent)]
 pub struct Loader(pub String);
-
-// These fields must always succeed parsing; deserialize errors aren't
-// processed correctly (don't return JSON errors)
-#[derive(Serialize, Deserialize, Debug)]
-pub struct SearchRequest {
-    pub query: Option<String>,
-    pub offset: Option<String>,
-    pub index: Option<String>,
-    pub limit: Option<String>,
-
-    pub new_filters: Option<String>,
-
-    // TODO: Deprecated values below. WILL BE REMOVED V3!
-    pub facets: Option<String>,
-    pub filters: Option<String>,
-    pub version: Option<String>,
-}

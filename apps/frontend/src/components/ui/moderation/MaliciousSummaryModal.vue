@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { Labrinth } from '@modrinth/api-client'
 import { ClipboardCopyIcon, DownloadIcon, LoaderCircleIcon, XIcon } from '@modrinth/assets'
-import { ButtonStyled, CopyCode, NewModal } from '@modrinth/ui'
-import { ref, useTemplateRef } from 'vue'
+import { Button, ButtonLink, CopyCode, injectModrinthClient, NewModal } from '@modrinth/ui'
+import { useQueries } from '@tanstack/vue-query'
+import { computed, ref, useTemplateRef } from 'vue'
+
+import { versionQueryOptions } from '~/composables/queries/version'
 
 export type UnsafeFile = {
 	file: Labrinth.TechReview.Internal.FileReport & { version_id: string }
@@ -16,63 +19,45 @@ const props = defineProps<{
 	unsafeFiles: UnsafeFile[]
 }>()
 
+const client = injectModrinthClient()
 const modalRef = useTemplateRef<InstanceType<typeof NewModal>>('modalRef')
-
-const versionDataCache = ref<
-	Map<
-		string,
-		{
-			files: Map<string, string>
-			loading: boolean
-			error?: string
-		}
-	>
->(new Map())
-
-async function fetchVersionHashes(versionIds: string[]) {
-	const uniqueIds = [...new Set(versionIds)]
-	for (const versionId of uniqueIds) {
-		if (versionDataCache.value.has(versionId)) continue
-		versionDataCache.value.set(versionId, { files: new Map(), loading: true })
-		try {
-			// TODO: switch to api-client once truman's vers stuff is merged
-			const version = (await useBaseFetch(`version/${versionId}`)) as {
-				files: Array<{
-					id?: string
-					filename: string
-					hashes: { sha512: string; sha1: string }
-				}>
-			}
-			const filesMap = new Map<string, string>()
-			for (const file of version.files) {
-				if (file.id) {
-					filesMap.set(file.id, file.hashes.sha512)
-				}
-			}
-			versionDataCache.value.set(versionId, { files: filesMap, loading: false })
-		} catch (error) {
-			console.error(`Failed to fetch version ${versionId}:`, error)
-			versionDataCache.value.set(versionId, {
-				files: new Map(),
-				loading: false,
-				error: 'Failed',
-			})
-		}
-	}
-}
+const opened = ref(false)
+const versionIds = computed(() => [
+	...new Set(props.unsafeFiles.map(({ file }) => file.version_id)),
+])
+const versions = useQueries({
+	queries: computed(() =>
+		versionIds.value.map((id) => ({
+			...versionQueryOptions.v3(id, client),
+			enabled: opened.value,
+		})),
+	),
+})
 
 function getFileHash(versionId: string, fileId: string): string | undefined {
-	return versionDataCache.value.get(versionId)?.files.get(fileId)
+	return versions.value
+		.find(({ data }) => data?.id === versionId)
+		?.data?.files.find(({ id }) => id === fileId)?.hashes.sha512
 }
 
 function isHashLoading(versionId: string): boolean {
-	return versionDataCache.value.get(versionId)?.loading ?? false
+	return versions.value[versionIds.value.indexOf(versionId)]?.isPending ?? false
 }
 
-function show() {
-	const versionIds = props.unsafeFiles.map((f) => f.file.version_id)
-	fetchVersionHashes(versionIds)
+let resolveClosed: (() => void) | undefined
+
+function show(): Promise<void> {
+	opened.value = true
 	modalRef.value?.show()
+	return new Promise((resolve) => {
+		resolveClosed = resolve
+	})
+}
+
+function onHide() {
+	opened.value = false
+	resolveClosed?.()
+	resolveClosed = undefined
 }
 
 function hide() {
@@ -90,6 +75,7 @@ defineExpose({ show, hide })
 	<NewModal
 		ref="modalRef"
 		header="Malicious file(s) summary"
+		:on-hide="onHide"
 		:close-on-click-outside="false"
 		:close-on-esc="false"
 		:closable="false"
@@ -125,16 +111,15 @@ defineExpose({ show, hide })
 								v-if="isHashLoading(item.file.version_id)"
 								class="size-4 animate-spin text-secondary"
 							/>
-							<ButtonStyled
+							<Button
 								v-else-if="getFileHash(item.file.version_id, item.file.file_id)"
-								size="small"
-								type="standard"
+								class="!h-6"
+								size="xs"
+								@click="copy(getFileHash(item.file.version_id, item.file.file_id)!)"
 							>
-								<button @click="copy(getFileHash(item.file.version_id, item.file.file_id)!)">
-									<ClipboardCopyIcon class="size-4" />
-									Copy
-								</button>
-							</ButtonStyled>
+								<ClipboardCopyIcon class="size-4" />
+								Copy
+							</Button>
 							<span v-else class="text-tertiary italic">N/A</span>
 						</td>
 						<td class="py-1 pr-2">
@@ -144,19 +129,21 @@ defineExpose({ show, hide })
 							<CopyCode :text="item.file.file_name" />
 						</td>
 						<td class="py-1 pr-2">
-							<ButtonStyled size="small" type="standard">
-								<button @click="copy(item.file.download_url)">
-									<ClipboardCopyIcon class="size-4" />
-									Copy
-								</button>
-							</ButtonStyled>
+							<Button class="!h-6" size="xs" @click="copy(item.file.download_url)">
+								<ClipboardCopyIcon class="size-4" />
+								Copy
+							</Button>
 						</td>
 						<td class="py-1">
-							<ButtonStyled circular size="small">
-								<a :href="item.file.download_url" :download="item.file.file_name" target="_blank">
-									<DownloadIcon />
-								</a>
-							</ButtonStyled>
+							<ButtonLink
+								size="xs"
+								:href="item.file.download_url"
+								:download="item.file.file_name"
+								target="_blank"
+								class="!size-6 !h-6 !rounded-full !px-0"
+							>
+								<DownloadIcon />
+							</ButtonLink>
 						</td>
 					</tr>
 				</tbody>
@@ -165,12 +152,10 @@ defineExpose({ show, hide })
 			<p v-else class="text-sm italic text-secondary">No files currently marked as malicious.</p>
 
 			<div class="flex justify-end">
-				<ButtonStyled>
-					<button @click="hide">
-						<XIcon class="size-4" />
-						Close
-					</button>
-				</ButtonStyled>
+				<Button @click="hide">
+					<XIcon class="size-4" />
+					Close
+				</Button>
 			</div>
 		</div>
 	</NewModal>

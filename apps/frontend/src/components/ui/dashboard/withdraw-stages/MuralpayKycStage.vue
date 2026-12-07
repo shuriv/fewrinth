@@ -1,5 +1,13 @@
 <template>
-	<div class="flex flex-col gap-3 sm:gap-4">
+	<div ref="rootRef" class="flex flex-col gap-3 sm:gap-4">
+		<Admonition
+			v-if="blockedRegionName"
+			type="critical"
+			:header="formatMessage(messages.blockedRegionHeader)"
+		>
+			{{ formatMessage(messages.blockedRegionBody, { region: blockedRegionName }) }}
+		</Admonition>
+
 		<div class="flex flex-col gap-2.5">
 			<label>
 				<span class="text-md font-semibold text-contrast">
@@ -32,12 +40,11 @@
 						<span class="text-red">*</span>
 					</span>
 				</label>
-				<input
+				<Input
 					v-model="formData.businessName"
-					type="text"
 					:placeholder="formatMessage(formFieldPlaceholders.businessNamePlaceholder)"
 					autocomplete="organization"
-					class="w-full rounded-[14px] bg-surface-4 px-4 py-2.5 text-contrast placeholder:text-secondary"
+					wrapper-class="w-full"
 				/>
 			</div>
 
@@ -48,12 +55,12 @@
 						<span class="text-red">*</span>
 					</span>
 				</label>
-				<input
+				<Input
 					v-model="formData.email"
 					type="email"
 					:placeholder="formatMessage(formFieldPlaceholders.emailPlaceholder)"
 					autocomplete="email"
-					class="w-full rounded-[14px] bg-surface-4 px-4 py-2.5 text-contrast placeholder:text-secondary"
+					wrapper-class="w-full"
 				/>
 			</div>
 
@@ -66,12 +73,11 @@
 								<span class="text-red">*</span>
 							</span>
 						</label>
-						<input
+						<Input
 							v-model="formData.firstName"
-							type="text"
 							:placeholder="formatMessage(formFieldPlaceholders.firstNamePlaceholder)"
 							autocomplete="given-name"
-							class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+							wrapper-class="w-full"
 						/>
 					</div>
 					<div class="flex flex-1 flex-col gap-2.5">
@@ -81,12 +87,11 @@
 								<span class="text-red">*</span>
 							</span>
 						</label>
-						<input
+						<Input
 							v-model="formData.lastName"
-							type="text"
 							:placeholder="formatMessage(formFieldPlaceholders.lastNamePlaceholder)"
 							autocomplete="family-name"
-							class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+							wrapper-class="w-full"
 						/>
 					</div>
 				</div>
@@ -98,12 +103,12 @@
 							<span class="text-red">*</span>
 						</span>
 					</label>
-					<input
+					<DatePicker
 						v-model="formData.dateOfBirth"
-						type="date"
-						:max="maxDate"
+						:max-date="maxDate"
 						autocomplete="bday"
-						class="w-full rounded-[14px] bg-surface-4 px-4 py-2.5 text-contrast placeholder:text-secondary"
+						:placeholder="formatMessage(messages.dateOfBirthPlaceholder)"
+						wrapper-class="w-full"
 					/>
 				</div>
 			</div>
@@ -115,12 +120,11 @@
 						<span class="text-red">*</span>
 					</span>
 				</label>
-				<input
+				<Input
 					v-model="formData.physicalAddress.address1"
-					type="text"
 					:placeholder="formatMessage(formFieldPlaceholders.addressPlaceholder)"
 					autocomplete="address-line1"
-					class="w-full rounded-[14px] bg-surface-4 px-4 py-2.5 text-contrast placeholder:text-secondary"
+					wrapper-class="w-full"
 				/>
 			</div>
 
@@ -130,12 +134,11 @@
 						{{ formatMessage(formFieldLabels.addressLine2) }}
 					</span>
 				</label>
-				<input
+				<Input
 					v-model="formData.physicalAddress.address2"
-					type="text"
 					:placeholder="formatMessage(formFieldPlaceholders.address2Placeholder)"
 					autocomplete="address-line2"
-					class="w-full rounded-[14px] bg-surface-4 px-4 py-2.5 text-contrast placeholder:text-secondary"
+					wrapper-class="w-full"
 				/>
 			</div>
 
@@ -147,12 +150,11 @@
 							<span class="text-red">*</span>
 						</span>
 					</label>
-					<input
+					<Input
 						v-model="formData.physicalAddress.city"
-						type="text"
 						:placeholder="formatMessage(formFieldPlaceholders.cityPlaceholder)"
 						autocomplete="address-level2"
-						class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+						wrapper-class="w-full"
 					/>
 				</div>
 				<div class="flex flex-1 flex-col gap-2.5">
@@ -168,15 +170,14 @@
 						:options="subdivisionOptions"
 						:placeholder="formatMessage(formFieldPlaceholders.statePlaceholder)"
 						searchable
-						search-placeholder="Search subdivisions..."
+						:search-placeholder="formatMessage(messages.searchSubdivisionsPlaceholder)"
 					/>
-					<input
+					<Input
 						v-else
 						v-model="formData.physicalAddress.state"
-						type="text"
 						:placeholder="formatMessage(formFieldPlaceholders.statePlaceholder)"
 						autocomplete="address-level1"
-						class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+						wrapper-class="w-full"
 					/>
 				</div>
 			</div>
@@ -189,12 +190,11 @@
 							<span class="text-red">*</span>
 						</span>
 					</label>
-					<input
+					<Input
 						v-model="formData.physicalAddress.zip"
-						type="text"
 						:placeholder="formatMessage(formFieldPlaceholders.postalCodePlaceholder)"
 						autocomplete="postal-code"
-						class="w-full rounded-[14px] bg-surface-4 px-4 py-3 text-contrast placeholder:text-secondary sm:py-2.5"
+						wrapper-class="w-full"
 					/>
 				</div>
 				<div class="flex flex-1 flex-col gap-2.5">
@@ -209,7 +209,7 @@
 						:options="countryOptions"
 						:placeholder="formatMessage(formFieldPlaceholders.countryPlaceholder)"
 						searchable
-						search-placeholder="Search countries..."
+						:search-placeholder="formatMessage(messages.searchCountriesPlaceholder)"
 					/>
 				</div>
 			</div>
@@ -219,11 +219,14 @@
 
 <script setup lang="ts">
 import {
+	Admonition,
 	Chips,
 	Combobox,
+	DatePicker,
 	defineMessages,
 	formFieldLabels,
 	formFieldPlaceholders,
+	Input,
 	useVIntl,
 } from '@modrinth/ui'
 // TODO: Switch to using Muralpay's improved endpoint when it's available.
@@ -231,6 +234,7 @@ import iso3166 from 'iso-3166-2'
 
 import { useFormattedCountries } from '@/composables/country.ts'
 import { useWithdrawContext } from '@/providers/creator-withdraw.ts'
+import { getBlockedSubdivision, MURALPAY_BLOCKED_COUNTRIES } from '@/utils/muralpay-rails'
 
 const { withdrawData } = useWithdrawContext()
 const { formatMessage } = useVIntl()
@@ -284,6 +288,26 @@ const maxDate = computed(() => {
 })
 
 const countryOptions = useFormattedCountries()
+
+const blockedRegionName = computed(() => {
+	const { country, state } = formData.value.physicalAddress
+	if (!country) return null
+
+	if (MURALPAY_BLOCKED_COUNTRIES.includes(country)) {
+		return countryOptions.value.find((option) => option.value === country)?.label ?? country
+	}
+
+	const subdivision = getBlockedSubdivision(country, state)
+	return subdivision ? formatMessage(subdivision) : null
+})
+
+const rootRef = ref<HTMLElement | null>(null)
+
+watch(blockedRegionName, async (name, previous) => {
+	if (!name || previous) return
+	await nextTick()
+	rootRef.value?.closest('[data-modal-content]')?.scrollTo({ top: 0, behavior: 'smooth' })
+})
 
 const subdivisionOptions = computed(() => {
 	const selectedCountry = formData.value.physicalAddress.country
@@ -352,7 +376,7 @@ watch(
 const messages = defineMessages({
 	entityQuestion: {
 		id: 'dashboard.creator-withdraw-modal.kyc.entity-question',
-		defaultMessage: 'Are you a withdrawing as an individual or business?',
+		defaultMessage: 'Are you withdrawing as an individual or a business?',
 	},
 	entityDescription: {
 		id: 'dashboard.creator-withdraw-modal.kyc.entity-description',
@@ -366,6 +390,26 @@ const messages = defineMessages({
 	businessEntity: {
 		id: 'dashboard.creator-withdraw-modal.kyc.business-entity',
 		defaultMessage: 'Business entity',
+	},
+	dateOfBirthPlaceholder: {
+		id: 'dashboard.creator-withdraw-modal.kyc.date-of-birth-placeholder',
+		defaultMessage: 'Select date of birth',
+	},
+	searchSubdivisionsPlaceholder: {
+		id: 'dashboard.creator-withdraw-modal.kyc.search-subdivisions-placeholder',
+		defaultMessage: 'Search subdivisions...',
+	},
+	searchCountriesPlaceholder: {
+		id: 'dashboard.creator-withdraw-modal.kyc.search-countries-placeholder',
+		defaultMessage: 'Search countries...',
+	},
+	blockedRegionHeader: {
+		id: 'dashboard.creator-withdraw-modal.kyc.blocked-region-header',
+		defaultMessage: 'Withdrawals are not supported for this region',
+	},
+	blockedRegionBody: {
+		id: 'dashboard.creator-withdraw-modal.kyc.blocked-region-body',
+		defaultMessage: 'Due to compliance restrictions, we can’t send money to {region}.',
 	},
 })
 </script>

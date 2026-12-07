@@ -1,15 +1,17 @@
 use super::{DBOrganization, DBProject, ids::*};
 use crate::{
-    database::redis::RedisPool,
+    database::PgTransaction,
     models::teams::{OrganizationPermissions, ProjectPermissions},
 };
+use anyhow::{Context, Result};
 use dashmap::DashMap;
 use futures::TryStreamExt;
 use itertools::Itertools;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use xredis::RedisPool;
 
-const TEAMS_NAMESPACE: &str = "teams";
+const TEAMS_NAMESPACE: &str = "teams:v4";
 
 pub struct TeamBuilder {
     pub members: Vec<TeamMemberBuilder>,
@@ -28,9 +30,11 @@ pub struct TeamMemberBuilder {
 impl TeamBuilder {
     pub async fn insert(
         self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<DBTeamId, super::DatabaseError> {
-        let team_id = generate_team_id(transaction).await?;
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<DBTeamId> {
+        let team_id = generate_team_id(transaction)
+            .await
+            .context("generating team id")?;
 
         let team = DBTeam { id: team_id };
 
@@ -41,12 +45,18 @@ impl TeamBuilder {
             ",
             team.id as DBTeamId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting team")?;
 
         let mut team_member_ids = Vec::new();
         for _ in &self.members {
-            team_member_ids.push(generate_team_member_id(transaction).await?.0);
+            team_member_ids.push(
+                generate_team_member_id(transaction)
+                    .await
+                    .context("generating team member id")?
+                    .0,
+            );
         }
         let TeamBuilder { members } = self;
         let (
@@ -101,8 +111,9 @@ impl TeamBuilder {
             &payouts_splits[..],
             &orderings[..],
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("inserting team members")?;
 
         Ok(team_id)
     }
@@ -124,9 +135,9 @@ impl DBTeam {
     pub async fn get_association<'a, 'b, E>(
         id: DBTeamId,
         executor: E,
-    ) -> Result<Option<TeamAssociationId>, super::DatabaseError>
+    ) -> Result<Option<TeamAssociationId>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let result = sqlx::query!(
             "
@@ -143,7 +154,8 @@ impl DBTeam {
             id as DBTeamId
         )
         .fetch_optional(executor)
-        .await?;
+        .await
+        .context("fetching team association")?;
 
         if let Some(t) = result {
             // Only one of project_id or organization_id will be set
@@ -193,20 +205,22 @@ impl DBTeamMember {
         id: DBTeamId,
         executor: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBTeamMember>, super::DatabaseError>
+    ) -> Result<Vec<DBTeamMember>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
-        Self::get_from_team_full_many(&[id], executor, redis).await
+        Self::get_from_team_full_many(&[id], executor, redis)
+            .await
+            .context("fetching full team members")
     }
 
     pub async fn get_from_team_full_many<'a, E>(
         team_ids: &[DBTeamId],
         exec: E,
         redis: &RedisPool,
-    ) -> Result<Vec<DBTeamMember>, super::DatabaseError>
+    ) -> Result<Vec<DBTeamMember>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
         if team_ids.is_empty() {
             return Ok(Vec::new());
@@ -216,7 +230,7 @@ impl DBTeamMember {
             TEAMS_NAMESPACE,
             &team_ids.iter().map(|x| x.0).collect::<Vec<_>>(),
             |team_ids| async move {
-                let teams = sqlx::query!(
+                sqlx::query!(
                     "
                     SELECT id, team_id, role AS member_role, is_owner, permissions, organization_permissions,
                     accepted, payouts_split,
@@ -249,23 +263,24 @@ impl DBTeamMember {
                             .or_default()
                             .push(member);
 
-                        async move { Ok(acc) }
+                        async move { Ok::<_, sqlx::Error>(acc) }
                     })
-                    .await?;
-
-                Ok(teams)
+                    .await
             },
-        ).await?;
+        )
+        .await
+        .context("fetching cached team members")?;
 
         Ok(val.into_iter().flatten().collect())
     }
 
-    pub async fn clear_cache(
-        id: DBTeamId,
-        redis: &RedisPool,
-    ) -> Result<(), super::DatabaseError> {
-        let mut redis = redis.connect().await?;
-        redis.delete(TEAMS_NAMESPACE, id.0).await?;
+    pub async fn clear_cache(id: DBTeamId, redis: &RedisPool) -> Result<()> {
+        let mut redis = redis
+            .connect()
+            .await
+            .context("connecting to redis to clear team cache")?;
+        let key = redis.key().entity(TEAMS_NAMESPACE, id.0);
+        redis.delete(&key).await.context("clearing team cache")?;
         Ok(())
     }
 
@@ -274,12 +289,13 @@ impl DBTeamMember {
         id: DBTeamId,
         user_id: DBUserId,
         executor: E,
-    ) -> Result<Option<Self>, super::DatabaseError>
+    ) -> Result<Option<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         Self::get_from_user_id_many(&[id], user_id, executor)
             .await
+            .context("fetching team member by user id")
             .map(|x| x.into_iter().next())
     }
 
@@ -288,9 +304,9 @@ impl DBTeamMember {
         team_ids: &[DBTeamId],
         user_id: DBUserId,
         executor: E,
-    ) -> Result<Vec<Self>, super::DatabaseError>
+    ) -> Result<Vec<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let team_ids_parsed: Vec<i64> = team_ids.iter().map(|x| x.0).collect();
 
@@ -323,7 +339,8 @@ impl DBTeamMember {
             ordering: m.ordering,
         })
         .try_collect::<Vec<DBTeamMember>>()
-        .await?;
+        .await
+        .context("fetching team members by user id")?;
 
         Ok(team_members)
     }
@@ -333,9 +350,9 @@ impl DBTeamMember {
         id: DBTeamId,
         user_id: DBUserId,
         executor: E,
-    ) -> Result<Option<Self>, super::DatabaseError>
+    ) -> Result<Option<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let result = sqlx::query!(
             "
@@ -351,7 +368,8 @@ impl DBTeamMember {
             user_id as DBUserId
         )
         .fetch_optional(executor)
-        .await?;
+        .await
+        .context("fetching pending team member by user id")?;
 
         if let Some(m) = result {
             Ok(Some(DBTeamMember {
@@ -379,8 +397,8 @@ impl DBTeamMember {
 
     pub async fn insert(
         &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), sqlx::error::Error> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> std::result::Result<(), sqlx::error::Error> {
         sqlx::query!(
             "
             INSERT INTO team_members (
@@ -400,7 +418,7 @@ impl DBTeamMember {
             self.accepted,
             self.payouts_split
         )
-        .execute(&mut **transaction)
+        .execute(&mut *transaction)
         .await?;
 
         Ok(())
@@ -409,8 +427,8 @@ impl DBTeamMember {
     pub async fn delete(
         id: DBTeamId,
         user_id: DBUserId,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), super::DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         sqlx::query!(
             "
             DELETE FROM team_members
@@ -419,8 +437,9 @@ impl DBTeamMember {
             id as DBTeamId,
             user_id as DBUserId,
         )
-        .execute(&mut **transaction)
-        .await?;
+        .execute(&mut *transaction)
+        .await
+        .context("deleting team member")?;
 
         Ok(())
     }
@@ -436,8 +455,8 @@ impl DBTeamMember {
         new_payouts_split: Option<Decimal>,
         new_ordering: Option<i64>,
         new_is_owner: Option<bool>,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<(), super::DatabaseError> {
+        transaction: &mut PgTransaction<'_>,
+    ) -> Result<()> {
         if let Some(permissions) = new_permissions {
             sqlx::query!(
                 "
@@ -449,8 +468,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member project permissions")?;
         }
 
         if let Some(organization_permissions) = new_organization_permissions {
@@ -464,8 +484,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member organization permissions")?;
         }
 
         if let Some(role) = new_role {
@@ -479,8 +500,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member role")?;
         }
 
         if let Some(accepted) = new_accepted
@@ -495,8 +517,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("accepting team member")?;
         }
 
         if let Some(payouts_split) = new_payouts_split {
@@ -510,8 +533,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member payout split")?;
         }
 
         if let Some(ordering) = new_ordering {
@@ -525,8 +549,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member ordering")?;
         }
 
         if let Some(is_owner) = new_is_owner {
@@ -540,8 +565,9 @@ impl DBTeamMember {
                 id as DBTeamId,
                 user_id as DBUserId,
             )
-            .execute(&mut **transaction)
-            .await?;
+            .execute(&mut *transaction)
+            .await
+            .context("updating team member ownership")?;
         }
 
         Ok(())
@@ -552,9 +578,9 @@ impl DBTeamMember {
         user_id: DBUserId,
         allow_pending: bool,
         executor: E,
-    ) -> Result<Option<Self>, super::DatabaseError>
+    ) -> Result<Option<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let accepted = if allow_pending {
             vec![true, false]
@@ -574,7 +600,8 @@ impl DBTeamMember {
             &accepted
         )
             .fetch_optional(executor)
-            .await?;
+            .await
+            .context("fetching project team member by user id")?;
 
         if let Some(m) = result {
             Ok(Some(DBTeamMember {
@@ -605,9 +632,9 @@ impl DBTeamMember {
         user_id: DBUserId,
         allow_pending: bool,
         executor: E,
-    ) -> Result<Option<Self>, super::DatabaseError>
+    ) -> Result<Option<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let accepted = if allow_pending {
             vec![true, false]
@@ -626,7 +653,8 @@ impl DBTeamMember {
             &accepted
         )
             .fetch_optional(executor)
-            .await?;
+            .await
+            .context("fetching organization team member by user id")?;
 
         if let Some(m) = result {
             Ok(Some(DBTeamMember {
@@ -656,9 +684,9 @@ impl DBTeamMember {
         id: DBVersionId,
         user_id: DBUserId,
         executor: E,
-    ) -> Result<Option<Self>, super::DatabaseError>
+    ) -> Result<Option<Self>>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres>,
     {
         let result = sqlx::query!(
             "
@@ -672,7 +700,8 @@ impl DBTeamMember {
             user_id as DBUserId
         )
             .fetch_optional(executor)
-            .await?;
+            .await
+            .context("fetching version team member by user id")?;
 
         if let Some(m) = result {
             Ok(Some(DBTeamMember {
@@ -705,23 +734,27 @@ impl DBTeamMember {
         project: &DBProject,
         user_id: DBUserId,
         executor: E,
-    ) -> Result<(Option<Self>, Option<Self>), super::DatabaseError>
+    ) -> Result<(Option<Self>, Option<Self>)>
     where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres> + Copy,
+        E: crate::database::Executor<'a, Database = sqlx::Postgres> + Copy,
     {
         let project_team_member =
-            Self::get_from_user_id(project.team_id, user_id, executor).await?;
+            Self::get_from_user_id(project.team_id, user_id, executor)
+                .await
+                .context("fetching project team member for permissions")?;
 
         let organization =
             DBOrganization::get_associated_organization_project_id(
                 project.id, executor,
             )
-            .await?;
+            .await
+            .context("fetching project organization for permissions")?;
 
         let organization_team_member = if let Some(organization) = &organization
         {
             Self::get_from_user_id(organization.team_id, user_id, executor)
-                .await?
+                .await
+                .context("fetching organization team member for permissions")?
         } else {
             None
         };

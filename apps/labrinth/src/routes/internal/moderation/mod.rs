@@ -1,37 +1,237 @@
 use super::ApiError;
 use crate::auth::get_user_from_headers;
 use crate::database;
-use crate::database::models::DBModerationLock;
-use crate::database::redis::RedisPool;
-use crate::models::ids::OrganizationId;
-use crate::models::projects::{Project, ProjectStatus};
+use crate::database::models::moderation_external_item;
+use crate::database::models::moderation_lock_item::ModerationLockWithUser;
+use crate::database::models::{
+    DBModerationLock, DBOrganization, DBOrganizationId, DBProject, DBProjectId,
+    DBUserId,
+};
+use crate::database::{PgPool, ReadOnlyPgPool};
+use crate::models::ids::{OrganizationId, ProjectId};
+use crate::models::projects::{
+    ProjectVisibility, ReviewOutcome, VersionStatus,
+};
 use crate::queue::moderation::{ApprovalType, IdentifiedFile, MissingMetadata};
 use crate::queue::session::AuthQueue;
+use crate::routes::v3::organizations::OrganizationIds;
+use crate::routes::v3::users::UserIds;
+use crate::util::error::ApiContext as _;
 use crate::util::error::Context;
-use crate::{auth::check_is_moderator_from_headers, models::pats::Scopes};
+use crate::{auth::get_user_from_bearer_token, models::pats::Scopes};
 use actix_web::{HttpRequest, delete, get, post, web};
+use anyhow::anyhow;
 use ariadne::ids::{UserId, random_base62};
 use chrono::{DateTime, Utc};
-use ownership::get_projects_ownership;
+use futures_util::future::try_join_all;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use std::collections::HashMap;
+use xredis::RedisPool;
 
+pub mod copyright_archives;
+pub mod external_license;
 mod ownership;
-mod tech_review;
+pub mod project_flag;
+mod queue;
+pub mod tech_review;
+pub mod user_restrictions;
 
-pub fn config(cfg: &mut utoipa_actix_web::service_config::ServiceConfig) {
-    cfg.service(get_projects)
+pub fn config(cfg: &mut actix_web::web::ServiceConfig) {
+    cfg.configure(user_restrictions::config)
+        .configure(copyright_archives::config)
+        .service(get_projects)
+        .configure(queue::config)
+        .service(get_project_auto_approve)
+        .service(cancel_project_auto_approve)
+        .service(get_auto_approve_queue)
+        .service(get_project_ids)
         .service(get_project_meta)
         .service(set_project_meta)
         .service(acquire_lock)
+        .service(override_lock)
         .service(get_lock_status)
+        .service(get_lock_statuses)
         .service(release_lock)
+        .service(release_lock_beacon)
         .service(delete_all_locks)
+        .service(get_user_project_by_status)
+        .service(get_users_project_by_status)
+        .service(get_organization_project_by_status)
+        .service(get_organizations_project_by_status)
         .service(
-            utoipa_actix_web::scope("/tech-review")
-                .configure(tech_review::config),
+            utoipa_actix_web::scope::scope("/project-flag")
+                .configure(project_flag::config),
+        )
+        .service(web::scope("/tech-review").configure(tech_review::config))
+        .service(
+            web::scope("/external-license").configure(external_license::config),
         );
+}
+
+/// Explain current automatic approval checks without scanning or changing project state.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("id" = ProjectId, Path)),
+    responses((status = OK, body = crate::routes::v3::projects::mutation::AutoApprovalDiagnostics), (status = NOT_FOUND))
+)]
+#[get("/project-auto-approve/{id}")]
+pub async fn get_project_auto_approve(
+    req: HttpRequest,
+    path: web::Path<String>,
+    ro_pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<
+    web::Json<crate::routes::v3::projects::mutation::AutoApprovalDiagnostics>,
+    ApiError,
+> {
+    get_user_from_headers(
+        &req,
+        &***ro_pool,
+        &redis,
+        &session_queue,
+        Scopes::SESSION_ACCESS | Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating moderator")?;
+    let project_id = serde_json::from_value::<ProjectId>(
+        serde_json::Value::String(path.into_inner()),
+    )
+    .ok()
+    .not_found_context("project not found")?;
+    let mut diagnostics =
+        crate::routes::v3::projects::mutation::auto_approval_diagnostics(
+            project_id.into(),
+            &ro_pool,
+            &redis,
+        )
+        .await?;
+    diagnostics.schedule = crate::workflow::project_flag::approve::status(
+        project_id.into(),
+        &ro_pool,
+    )
+    .await
+    .internal_context("reading approval schedule")?;
+    diagnostics.can_auto_approve &= !diagnostics
+        .schedule
+        .as_ref()
+        .is_some_and(|state| state.blocked);
+    Ok(web::Json(diagnostics))
+}
+
+/// Cancel scheduled review outcomes (automatic approval or withhold) for the
+/// rest of the current review.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("id" = ProjectId, Path)),
+    responses((status = OK, body = crate::workflow::project_flag::approve::OutcomeSchedule), (status = CONFLICT), (status = NOT_FOUND))
+)]
+#[post("/project-auto-approve/{id}/cancel")]
+pub async fn cancel_project_auto_approve(
+    req: HttpRequest,
+    path: web::Path<ProjectId>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<
+    web::Json<crate::workflow::project_flag::approve::OutcomeSchedule>,
+    ApiError,
+> {
+    cancel_auto_approval(req, path.into_inner(), &pool, &redis, &session_queue)
+        .await
+        .map(web::Json)
+}
+
+async fn cancel_auto_approval(
+    req: HttpRequest,
+    project_id: ProjectId,
+    pool: &PgPool,
+    redis: &RedisPool,
+    session_queue: &AuthQueue,
+) -> Result<crate::workflow::project_flag::approve::OutcomeSchedule, ApiError> {
+    let actor = get_user_from_headers(
+        &req,
+        pool,
+        redis,
+        session_queue,
+        Scopes::SESSION_ACCESS | Scopes::MODERATION_WRITE,
+    )
+    .await
+    .auth_context("authenticating moderator")?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting approval cancellation operation")?;
+    let id = DBProjectId::from(project_id);
+    let in_review = sqlx::query_scalar!(
+        r#"SELECT in_review FROM mods WHERE id = $1 FOR UPDATE"#,
+        id.0
+    )
+    .fetch_optional(&mut transaction)
+    .await
+    .internal_context("locking project approval")?
+    .not_found_context("project not found")?;
+    if !in_review {
+        return Err(ApiError::Conflict(anyhow!(
+            "project is no longer in review"
+        )));
+    }
+    let (newly_blocked, state) =
+        crate::workflow::project_flag::approve::block(id, &mut transaction)
+            .await
+            .internal_context("blocking project scheduled outcomes")?;
+    if newly_blocked {
+        DBProject::record_history(
+            id,
+            Some(actor.user.id.into()),
+            crate::models::v3::projects::ProjectDelta::AutoApprovalCancelled,
+            &mut transaction,
+        )
+        .await
+        .internal_context("recording approval cancellation")?;
+    }
+    transaction
+        .commit()
+        .await
+        .internal_context("committing approval cancellation history")?;
+    Ok(state)
+}
+
+/// List the scheduled review outcome of every project in review which has one.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = OK, body = Vec<crate::workflow::project_flag::approve::OutcomeSchedule>))
+)]
+#[get("/project-auto-approve")]
+pub async fn get_auto_approve_queue(
+    req: HttpRequest,
+    ro_pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<
+    web::Json<Vec<crate::workflow::project_flag::approve::OutcomeSchedule>>,
+    ApiError,
+> {
+    get_user_from_headers(
+        &req,
+        &***ro_pool,
+        &redis,
+        &session_queue,
+        Scopes::SESSION_ACCESS | Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating moderator")?;
+    Ok(web::Json(
+        crate::workflow::project_flag::approve::list(&ro_pool)
+            .await
+            .internal_context("listing approval schedules")?,
+    ))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -42,21 +242,86 @@ pub struct ProjectsRequestOptions {
     /// How many projects to skip.
     #[serde(default)]
     pub offset: u32,
+    /// Whether to filter by modpacks that have external dependencies.
+    #[serde(default)]
+    pub has_external_dependencies: Option<bool>,
+    /// Whether to exclude projects with pending technical review issues.
+    #[serde(default)]
+    pub exclude_technical_review: bool,
+    /// Text query to search against project and owner fields.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// Project type to filter by. Use `none` for projects without a type.
+    #[serde(default)]
+    pub project_type: Option<String>,
+    /// Sort order for the moderation queue.
+    #[serde(default)]
+    pub sort: Option<ModerationProjectsSort>,
 }
 
 fn default_count() -> u16 {
     100
 }
 
-/// Project with extra information fetched from the database, to avoid having
-/// clients make more round trips.
+const MAX_PROJECTS_PER_PAGE: u16 = 200;
+
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, utoipa::ToSchema, Default,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ModerationProjectsSort {
+    #[default]
+    Oldest,
+    Newest,
+    OldestInitial,
+    MostExternalDeps,
+    LeastExternalDeps,
+}
+
+impl ModerationProjectsSort {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Oldest => "oldest",
+            Self::Newest => "newest",
+            Self::OldestInitial => "oldest_initial",
+            Self::MostExternalDeps => "most_external_deps",
+            Self::LeastExternalDeps => "least_external_deps",
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
-pub struct FetchedProject {
-    /// Project info.
-    #[serde(flatten)]
-    pub project: Project,
+pub struct ModerationProjectsResponse {
+    pub total: i64,
+    pub projects: Vec<ModerationQueueProject>,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ModerationProjectIdsResponse {
+    pub ids: Vec<ProjectId>,
+}
+
+/// Lightweight project information for the moderation queue index.
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ModerationQueueProject {
+    pub id: ProjectId,
+    pub slug: Option<String>,
+    pub name: String,
+    pub summary: String,
+    pub icon_url: Option<String>,
+    pub visibility: ProjectVisibility,
+    pub in_review: bool,
+    pub review_outcome: ReviewOutcome,
+    pub effective_visibility: ProjectVisibility,
+    pub queued: Option<DateTime<Utc>>,
+    pub initial_queued: Option<DateTime<Utc>>,
+    pub published: DateTime<Utc>,
+    pub updated: DateTime<Utc>,
+    pub project_types: Vec<String>,
     /// Who owns the project.
     pub ownership: Ownership,
+    /// How many external file dependencies the project has.
+    pub external_dependencies_count: i64,
 }
 
 /// Fetched information on who owns a project.
@@ -88,13 +353,18 @@ pub enum Ownership {
 pub struct LockStatusResponse {
     /// Whether the project is currently locked
     pub locked: bool,
+    /// Whether the requesting user holds the lock
+    pub is_own_lock: bool,
     /// Information about who holds the lock (if locked)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked_by: Option<LockedByUser>,
     /// When the lock was acquired
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked_at: Option<DateTime<Utc>>,
-    /// Whether the lock has expired (>15 minutes old)
+    /// When the lock expires
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Whether the lock has expired
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expired: Option<bool>,
 }
@@ -115,11 +385,16 @@ pub struct LockedByUser {
 pub struct LockAcquireResponse {
     /// Whether lock was successfully acquired
     pub success: bool,
+    /// Whether the requesting user holds the lock (true when success is true)
+    pub is_own_lock: bool,
     /// If blocked, info about who holds the lock
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked_by: Option<LockedByUser>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked_at: Option<DateTime<Utc>>,
+    /// When the lock expires (present whether acquired or blocked)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expired: Option<bool>,
 }
@@ -136,18 +411,29 @@ pub struct DeleteAllLocksResponse {
     pub deleted_count: u64,
 }
 
-/// Fetch all projects which are in the moderation queue.
+/// List projects in the moderation queue.
 #[utoipa::path(
-    responses((status = OK, body = inline(Vec<FetchedProject>)))
+	context_path = "/moderation",
+	tag = "moderation",
+    params(
+		("count" = Option<u16>, Query),
+		("offset" = Option<u32>, Query),
+		("has_external_dependencies" = Option<bool>, Query),
+		("exclude_technical_review" = bool, Query),
+		("query" = Option<String>, Query),
+		("project_type" = Option<String>, Query),
+		("sort" = Option<ModerationProjectsSort>, Query)
+	),
+    responses((status = OK, body = ModerationProjectsResponse))
 )]
 #[get("/projects")]
-async fn get_projects(
+pub async fn get_projects(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     request_opts: web::Query<ProjectsRequestOptions>,
     session_queue: web::Data<AuthQueue>,
-) -> Result<web::Json<Vec<FetchedProject>>, ApiError> {
+) -> Result<web::Json<ModerationProjectsResponse>, ApiError> {
     get_projects_internal(req, pool, redis, request_opts, session_queue).await
 }
 
@@ -157,104 +443,886 @@ pub async fn get_projects_internal(
     redis: web::Data<RedisPool>,
     request_opts: web::Query<ProjectsRequestOptions>,
     session_queue: web::Data<AuthQueue>,
-) -> Result<web::Json<Vec<FetchedProject>>, ApiError> {
-    check_is_moderator_from_headers(
+) -> Result<web::Json<ModerationProjectsResponse>, ApiError> {
+    get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
-
-    use futures::stream::TryStreamExt;
-
-    let project_ids = sqlx::query!(
-        "
-        SELECT id
-        FROM (
-            SELECT DISTINCT ON (m.id)
-                m.id,
-                m.queued
-            FROM mods m
-
-            /* -- Temporarily, don't exclude projects in tech rev q
-
-                -- exclude projects in tech review queue
-                LEFT JOIN delphi_issue_details_with_statuses didws
-                    ON didws.project_id = m.id AND didws.status = 'pending'
-            */
-
-            WHERE
-                m.status = $1
-                /* AND didws.status IS NULL */ -- Temporarily don't exclude
-
-            GROUP BY m.id
-        ) t
-        ORDER BY queued ASC
-        OFFSET $3
-        LIMIT $2
-        ",
-        ProjectStatus::Processing.as_str(),
-        request_opts.count as i64,
-        request_opts.offset as i64
-    )
-    .fetch(&**pool)
-    .map_ok(|m| database::models::DBProjectId(m.id))
-    .try_collect::<Vec<database::models::DBProjectId>>()
     .await
-    .wrap_internal_err("failed to fetch projects awaiting review")?;
+    .auth_context("authenticating API request")?;
 
-    let projects =
-        database::DBProject::get_many_ids(&project_ids, &**pool, &redis)
-            .await
-            .wrap_internal_err("failed to fetch projects")?
-            .into_iter()
-            .map(crate::models::projects::Project::from)
-            .collect::<Vec<_>>();
+    let request_opts = request_opts.into_inner();
+    let query = normalize_optional_string(request_opts.query.as_deref());
+    let project_type =
+        normalize_optional_string(request_opts.project_type.as_deref());
+    let sort = request_opts.sort.unwrap_or_default().as_str();
+    let listed_version_statuses = listed_version_statuses();
+    let count = request_opts.count.min(MAX_PROJECTS_PER_PAGE) as i64;
+    let offset = request_opts.offset as i64;
+    let exclude_technical_review = request_opts.exclude_technical_review;
+    let needs_filtered_queue = query.is_some()
+        || project_type.is_some()
+        || request_opts.has_external_dependencies.is_some()
+        || matches!(sort, "most_external_deps" | "least_external_deps");
 
-    let ownerships = get_projects_ownership(&projects, &pool, &redis)
+    let (total, projects) = if needs_filtered_queue {
+        let project_rows = sqlx::query!(
+            r#"
+            WITH moderation_projects AS (
+                SELECT
+                    m.id,
+                    m.slug,
+                    m.name,
+                    m.summary,
+                    m.description,
+                    m.queued,
+                    m.initial_queued,
+                    m.published,
+                    m.organization_id,
+                    m.team_id,
+                    m.components
+                FROM mods m
+                WHERE
+                    m.in_review = $1
+                    AND (
+                        $9::boolean = false
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM delphi_tech_review_queue trq
+                            WHERE trq.project_id = m.id
+                        )
+                    )
+            ),
+            external_dependencies AS (
+                SELECT
+                    v.mod_id,
+                    COUNT(*) AS external_dependencies_count
+                FROM versions v
+                INNER JOIN moderation_projects mp ON mp.id = v.mod_id
+                INNER JOIN dependencies d ON d.dependent_id = v.id
+                WHERE d.dependency_file_name IS NOT NULL
+                GROUP BY v.mod_id
+            ),
+            version_project_types AS (
+                SELECT
+                    v.mod_id,
+                    ARRAY_AGG(DISTINCT pt.name::text) FILTER (WHERE pt.name IS NOT NULL) AS project_types
+                FROM versions v
+                INNER JOIN moderation_projects mp ON mp.id = v.mod_id
+                INNER JOIN loaders_versions lv ON v.id = lv.version_id
+                INNER JOIN loaders l ON lv.loader_id = l.id
+                INNER JOIN loaders_project_types lpt ON lpt.joining_loader_id = l.id
+                INNER JOIN project_types pt ON pt.id = lpt.joining_project_type_id
+                WHERE v.status = ANY($2)
+                GROUP BY v.mod_id
+            ),
+            queue_projects AS (
+                SELECT
+                    mp.id,
+                    mp.slug,
+                    mp.name,
+                    mp.summary,
+                    mp.description,
+                    mp.queued,
+                    mp.initial_queued,
+                    mp.published,
+                    search_organization.name AS organization_name,
+                    search_owner.username AS owner_name,
+                    CASE
+                        WHEN jsonb_typeof(mp.components -> 'minecraft_server') = 'object'
+                            THEN ARRAY_APPEND(
+                                ARRAY_REMOVE(
+                                    COALESCE(vpt.project_types::text[], ARRAY[]::text[]),
+                                    'modpack'
+                                ),
+                                'minecraft_java_server'
+                            )
+                        ELSE COALESCE(vpt.project_types::text[], ARRAY[]::text[])
+                    END AS project_types,
+                    COALESCE(ed.external_dependencies_count, 0) AS external_dependencies_count
+                FROM moderation_projects mp
+                LEFT JOIN organizations search_organization
+                    ON search_organization.id = mp.organization_id
+                    AND $3::text IS NOT NULL
+                LEFT JOIN LATERAL (
+                    SELECT
+                        u.username
+                    FROM team_members tm
+                    INNER JOIN users u ON u.id = tm.user_id
+                    WHERE tm.team_id = mp.team_id
+                        AND tm.is_owner
+                    ORDER BY tm.ordering ASC
+                    LIMIT 1
+                ) search_owner ON $3::text IS NOT NULL
+                    AND mp.organization_id IS NULL
+                LEFT JOIN external_dependencies ed ON ed.mod_id = mp.id
+                LEFT JOIN version_project_types vpt ON vpt.mod_id = mp.id
+            ),
+            filtered_projects AS (
+                SELECT
+                    id,
+                    queued,
+                    initial_queued,
+                    published,
+                    project_types,
+                    external_dependencies_count
+                FROM queue_projects
+                WHERE
+                    (
+                        $3::text IS NULL
+                        OR name ILIKE '%' || $3 || '%'
+                        OR slug ILIKE '%' || $3 || '%'
+                        OR summary ILIKE '%' || $3 || '%'
+                        OR description ILIKE '%' || $3 || '%'
+                        OR owner_name ILIKE '%' || $3 || '%'
+                        OR organization_name ILIKE '%' || $3 || '%'
+                        OR EXISTS (
+                            SELECT 1
+                            FROM UNNEST(project_types) AS searched_project_type(project_type)
+                            WHERE searched_project_type.project_type ILIKE '%' || $3 || '%'
+                        )
+                    )
+                    AND (
+                        $4::text IS NULL
+                        OR ($4 = 'none' AND CARDINALITY(project_types) = 0)
+                        OR ($4 = 'minecraft_java_server' AND project_types @> ARRAY['minecraft_java_server']::text[])
+                        OR ($4 <> 'none' AND $4 <> 'minecraft_java_server' AND
+                            project_types[1] = $4
+                        )
+                    )
+                    AND ($5::boolean IS NULL OR (external_dependencies_count > 0) = $5)
+            ),
+            total AS (
+                SELECT COUNT(*) AS total_count FROM filtered_projects
+            ),
+            page_ids AS (
+                SELECT
+                    id,
+                    queued,
+                    initial_queued,
+                    published,
+                    project_types,
+                    external_dependencies_count
+                FROM filtered_projects
+                ORDER BY
+                    CASE WHEN $8 = 'most_external_deps' THEN external_dependencies_count END DESC,
+                    CASE WHEN $8 = 'least_external_deps' THEN external_dependencies_count END ASC,
+                    CASE WHEN $8 = 'newest' THEN COALESCE(queued, published) END DESC NULLS LAST,
+                    CASE WHEN $8 = 'oldest_initial' THEN COALESCE(initial_queued, published) END ASC NULLS LAST,
+                    CASE WHEN $8 IN ('oldest', 'most_external_deps', 'least_external_deps') THEN COALESCE(queued, published) END ASC NULLS LAST,
+                    id ASC
+                OFFSET $7
+                LIMIT $6
+            ),
+            page_projects AS (
+                SELECT
+                    m.id,
+                    m.slug,
+                    m.name,
+                    m.summary,
+                    m.icon_url,
+                    m.visibility,
+                    m.in_review,
+                    m.review_outcome,
+                    m.queued,
+                    m.initial_queued,
+                    m.published,
+                    m.updated,
+                    m.organization_id,
+                    m.team_id,
+                    o.name AS organization_name,
+                    o.icon_url AS organization_icon_url,
+                    owner.user_id AS owner_id,
+                    owner.username AS owner_name,
+                    owner.avatar_url AS owner_icon_url,
+                    page_ids.project_types,
+                    page_ids.external_dependencies_count
+                FROM page_ids
+                INNER JOIN mods m ON m.id = page_ids.id
+                LEFT JOIN organizations o ON o.id = m.organization_id
+                LEFT JOIN LATERAL (
+                    SELECT
+                        tm.user_id,
+                        u.username,
+                        u.avatar_url
+                    FROM team_members tm
+                    INNER JOIN users u ON u.id = tm.user_id
+                    WHERE tm.team_id = m.team_id
+                        AND tm.is_owner
+                    ORDER BY tm.ordering ASC
+                    LIMIT 1
+                ) owner ON m.organization_id IS NULL
+            )
+            SELECT
+                total.total_count AS "total_count!",
+                page_projects.id AS "id?",
+                page_projects.slug AS "slug?",
+                page_projects.name AS "name?",
+                page_projects.summary AS "summary?",
+                page_projects.icon_url AS "icon_url?",
+                page_projects.visibility AS "visibility?",
+                page_projects.in_review AS "in_review?",
+                page_projects.review_outcome AS "review_outcome?",
+                page_projects.queued AS "queued?",
+                page_projects.initial_queued AS "initial_queued?",
+                page_projects.published AS "published?",
+                page_projects.updated AS "updated?",
+                page_projects.organization_id AS "organization_id?",
+                page_projects.organization_name AS "organization_name?",
+                page_projects.organization_icon_url AS "organization_icon_url?",
+                page_projects.owner_id AS "owner_id?",
+                page_projects.owner_name AS "owner_name?",
+                page_projects.owner_icon_url AS "owner_icon_url?",
+                page_projects.project_types AS "project_types?: Vec<String>",
+                page_projects.external_dependencies_count AS "external_dependencies_count?"
+            FROM total
+            LEFT JOIN page_projects ON true
+            ORDER BY
+                CASE WHEN $8 = 'most_external_deps' THEN page_projects.external_dependencies_count END DESC,
+                CASE WHEN $8 = 'least_external_deps' THEN page_projects.external_dependencies_count END ASC,
+                CASE WHEN $8 = 'newest' THEN COALESCE(page_projects.queued, page_projects.published) END DESC NULLS LAST,
+                CASE WHEN $8 = 'oldest_initial' THEN COALESCE(page_projects.initial_queued, page_projects.published) END ASC NULLS LAST,
+                CASE WHEN $8 IN ('oldest', 'most_external_deps', 'least_external_deps') THEN COALESCE(page_projects.queued, page_projects.published) END ASC NULLS LAST,
+                page_projects.id ASC
+            "#,
+            true,
+            &listed_version_statuses,
+            query,
+            project_type,
+            request_opts.has_external_dependencies,
+            count,
+            offset,
+            sort,
+            exclude_technical_review,
+        )
+        .fetch_all(&**pool)
         .await
-        .wrap_internal_err("failed to fetch project ownerships")?;
+        .internal_context("failed to fetch filtered projects awaiting review")?;
 
-    let map_project =
-        |(project, ownership): (Project, Ownership)| -> FetchedProject {
-            FetchedProject { ownership, project }
-        };
+        let total =
+            project_rows.first().map(|row| row.total_count).unwrap_or(0);
+        let mut projects = Vec::new();
+        for row in project_rows {
+            if let Some(project) = row_to_queue_project(
+                row.id,
+                row.slug,
+                row.name,
+                row.summary,
+                row.icon_url,
+                row.visibility,
+                row.in_review,
+                row.review_outcome,
+                row.queued,
+                row.initial_queued,
+                row.published,
+                row.updated,
+                row.organization_id,
+                row.organization_name,
+                row.organization_icon_url,
+                row.owner_id,
+                row.owner_name,
+                row.owner_icon_url,
+                row.project_types,
+                row.external_dependencies_count,
+            )
+            .api_context("executing `row_to_queue_project`")?
+            {
+                projects.push(project);
+            }
+        }
 
-    let projects = projects
-        .into_iter()
-        .zip(ownerships)
-        .map(map_project)
-        .collect::<Vec<_>>();
+        (total, projects)
+    } else {
+        let project_rows = sqlx::query!(
+            r#"
+            WITH filtered_projects AS (
+                SELECT
+                    m.id,
+                    m.queued,
+                    m.initial_queued,
+                    m.published
+                FROM mods m
+                WHERE
+                    m.in_review = $1
+                    AND (
+                        $6::boolean = false
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM delphi_tech_review_queue trq
+                            WHERE trq.project_id = m.id
+                        )
+                    )
+            ),
+            total AS (
+                SELECT COUNT(*) AS total_count FROM filtered_projects
+            ),
+            page_ids AS (
+                SELECT
+                    id,
+                    queued,
+                    initial_queued,
+                    published
+                FROM filtered_projects
+                ORDER BY
+                    CASE WHEN $5 = 'newest' THEN COALESCE(queued, published) END DESC NULLS LAST,
+                    CASE WHEN $5 = 'oldest_initial' THEN COALESCE(initial_queued, published) END ASC NULLS LAST,
+                    CASE WHEN $5 = 'oldest' THEN COALESCE(queued, published) END ASC NULLS LAST,
+                    id ASC
+                OFFSET $4
+                LIMIT $3
+            ),
+            page_project_types AS (
+                SELECT
+                    v.mod_id,
+                    ARRAY_AGG(DISTINCT pt.name::text) FILTER (WHERE pt.name IS NOT NULL) AS project_types
+                FROM versions v
+                INNER JOIN page_ids page ON page.id = v.mod_id
+                INNER JOIN loaders_versions lv ON v.id = lv.version_id
+                INNER JOIN loaders l ON lv.loader_id = l.id
+                INNER JOIN loaders_project_types lpt ON lpt.joining_loader_id = l.id
+                INNER JOIN project_types pt ON pt.id = lpt.joining_project_type_id
+                WHERE v.status = ANY($2)
+                GROUP BY v.mod_id
+            ),
+            page_external_dependencies AS (
+                SELECT
+                    v.mod_id,
+                    COUNT(*) AS external_dependencies_count
+                FROM versions v
+                INNER JOIN page_ids page ON page.id = v.mod_id
+                INNER JOIN dependencies d ON d.dependent_id = v.id
+                WHERE d.dependency_file_name IS NOT NULL
+                GROUP BY v.mod_id
+            ),
+            page_projects AS (
+                SELECT
+                    m.id,
+                    m.slug,
+                    m.name,
+                    m.summary,
+                    m.icon_url,
+                    m.visibility,
+                    m.in_review,
+                    m.review_outcome,
+                    m.queued,
+                    m.initial_queued,
+                    m.published,
+                    m.updated,
+                    m.organization_id,
+                    o.name AS organization_name,
+                    o.icon_url AS organization_icon_url,
+                    owner.user_id AS owner_id,
+                    owner.username AS owner_name,
+                    owner.avatar_url AS owner_icon_url,
+                    CASE
+                        WHEN jsonb_typeof(m.components -> 'minecraft_server') = 'object'
+                            THEN ARRAY_APPEND(
+                                ARRAY_REMOVE(
+                                    COALESCE(ppt.project_types::text[], ARRAY[]::text[]),
+                                    'modpack'
+                                ),
+                                'minecraft_java_server'
+                            )
+                        ELSE COALESCE(ppt.project_types::text[], ARRAY[]::text[])
+                    END AS project_types,
+                    COALESCE(ped.external_dependencies_count, 0) AS external_dependencies_count
+                FROM page_ids page
+                INNER JOIN mods m ON m.id = page.id
+                LEFT JOIN organizations o ON o.id = m.organization_id
+                LEFT JOIN LATERAL (
+                    SELECT
+                        tm.user_id,
+                        u.username,
+                        u.avatar_url
+                    FROM team_members tm
+                    INNER JOIN users u ON u.id = tm.user_id
+                    WHERE tm.team_id = m.team_id
+                        AND tm.is_owner
+                    ORDER BY tm.ordering ASC
+                    LIMIT 1
+                ) owner ON m.organization_id IS NULL
+                LEFT JOIN page_project_types ppt ON ppt.mod_id = m.id
+                LEFT JOIN page_external_dependencies ped ON ped.mod_id = m.id
+            )
+            SELECT
+                total.total_count AS "total_count!",
+                page_projects.id AS "id?",
+                page_projects.slug AS "slug?",
+                page_projects.name AS "name?",
+                page_projects.summary AS "summary?",
+                page_projects.icon_url AS "icon_url?",
+                page_projects.visibility AS "visibility?",
+                page_projects.in_review AS "in_review?",
+                page_projects.review_outcome AS "review_outcome?",
+                page_projects.queued AS "queued?",
+                page_projects.initial_queued AS "initial_queued?",
+                page_projects.published AS "published?",
+                page_projects.updated AS "updated?",
+                page_projects.organization_id AS "organization_id?",
+                page_projects.organization_name AS "organization_name?",
+                page_projects.organization_icon_url AS "organization_icon_url?",
+                page_projects.owner_id AS "owner_id?",
+                page_projects.owner_name AS "owner_name?",
+                page_projects.owner_icon_url AS "owner_icon_url?",
+                page_projects.project_types AS "project_types?: Vec<String>",
+                page_projects.external_dependencies_count AS "external_dependencies_count?"
+            FROM total
+            LEFT JOIN page_projects ON true
+            ORDER BY
+                CASE WHEN $5 = 'newest' THEN COALESCE(page_projects.queued, page_projects.published) END DESC NULLS LAST,
+                CASE WHEN $5 = 'oldest_initial' THEN COALESCE(page_projects.initial_queued, page_projects.published) END ASC NULLS LAST,
+                CASE WHEN $5 = 'oldest' THEN COALESCE(page_projects.queued, page_projects.published) END ASC NULLS LAST,
+                page_projects.id ASC
+            "#,
+            true,
+            &listed_version_statuses,
+            count,
+            offset,
+            sort,
+            exclude_technical_review,
+        )
+        .fetch_all(&**pool)
+        .await
+        .internal_context("failed to fetch projects awaiting review")?;
 
-    Ok(web::Json(projects))
+        let total =
+            project_rows.first().map(|row| row.total_count).unwrap_or(0);
+        let mut projects = Vec::new();
+        for row in project_rows {
+            if let Some(project) = row_to_queue_project(
+                row.id,
+                row.slug,
+                row.name,
+                row.summary,
+                row.icon_url,
+                row.visibility,
+                row.in_review,
+                row.review_outcome,
+                row.queued,
+                row.initial_queued,
+                row.published,
+                row.updated,
+                row.organization_id,
+                row.organization_name,
+                row.organization_icon_url,
+                row.owner_id,
+                row.owner_name,
+                row.owner_icon_url,
+                row.project_types,
+                row.external_dependencies_count,
+            )
+            .api_context("executing `row_to_queue_project`")?
+            {
+                projects.push(project);
+            }
+        }
+
+        (total, projects)
+    };
+
+    Ok(web::Json(ModerationProjectsResponse { total, projects }))
 }
 
-/// Fetch moderation metadata for a specific project.
 #[utoipa::path(
-    responses((status = OK, body = inline(Vec<Project>)))
+    context_path = "/moderation",
+    tag = "moderation",
+    params(
+		("has_external_dependencies" = Option<bool>, Query),
+		("exclude_technical_review" = bool, Query),
+		("query" = Option<String>, Query),
+		("project_type" = Option<String>, Query),
+		("sort" = Option<ModerationProjectsSort>, Query)
+	),
+    responses((status = OK, body = ModerationProjectIdsResponse))
+)]
+#[get("/projects/ids")]
+pub async fn get_project_ids(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    request_opts: web::Query<ProjectsRequestOptions>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<ModerationProjectIdsResponse>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let request_opts = request_opts.into_inner();
+    let query = normalize_optional_string(request_opts.query.as_deref());
+    let project_type =
+        normalize_optional_string(request_opts.project_type.as_deref());
+    let sort = request_opts.sort.unwrap_or_default().as_str();
+    let listed_version_statuses = listed_version_statuses();
+    let exclude_technical_review = request_opts.exclude_technical_review;
+    let needs_filtered_queue = query.is_some()
+        || project_type.is_some()
+        || request_opts.has_external_dependencies.is_some()
+        || matches!(sort, "most_external_deps" | "least_external_deps");
+
+    let ids = if needs_filtered_queue {
+        let project_rows = sqlx::query!(
+            r#"
+            WITH moderation_projects AS (
+                SELECT
+                    m.id,
+                    m.slug,
+                    m.name,
+                    m.summary,
+                    m.description,
+                    m.queued,
+                    m.initial_queued,
+                    m.published,
+                    m.organization_id,
+                    m.team_id,
+                    m.components
+                FROM mods m
+                WHERE
+                    m.in_review = $1
+                    AND (
+                        $7::boolean = false
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM delphi_tech_review_queue trq
+                            WHERE trq.project_id = m.id
+                        )
+                    )
+            ),
+            external_dependencies AS (
+                SELECT
+                    v.mod_id,
+                    COUNT(*) AS external_dependencies_count
+                FROM versions v
+                INNER JOIN moderation_projects mp ON mp.id = v.mod_id
+                INNER JOIN dependencies d ON d.dependent_id = v.id
+                WHERE d.dependency_file_name IS NOT NULL
+                GROUP BY v.mod_id
+            ),
+            version_project_types AS (
+                SELECT
+                    v.mod_id,
+                    ARRAY_AGG(DISTINCT pt.name::text) FILTER (WHERE pt.name IS NOT NULL) AS project_types
+                FROM versions v
+                INNER JOIN moderation_projects mp ON mp.id = v.mod_id
+                INNER JOIN loaders_versions lv ON v.id = lv.version_id
+                INNER JOIN loaders l ON lv.loader_id = l.id
+                INNER JOIN loaders_project_types lpt ON lpt.joining_loader_id = l.id
+                INNER JOIN project_types pt ON pt.id = lpt.joining_project_type_id
+                WHERE v.status = ANY($2)
+                GROUP BY v.mod_id
+            ),
+            queue_projects AS (
+                SELECT
+                    mp.id,
+                    mp.slug,
+                    mp.name,
+                    mp.summary,
+                    mp.description,
+                    mp.queued,
+                    mp.initial_queued,
+                    mp.published,
+                    search_organization.name AS organization_name,
+                    search_owner.username AS owner_name,
+                    CASE
+                        WHEN jsonb_typeof(mp.components -> 'minecraft_server') = 'object'
+                            THEN ARRAY_APPEND(
+                                ARRAY_REMOVE(
+                                    COALESCE(vpt.project_types::text[], ARRAY[]::text[]),
+                                    'modpack'
+                                ),
+                                'minecraft_java_server'
+                            )
+                        ELSE COALESCE(vpt.project_types::text[], ARRAY[]::text[])
+                    END AS project_types,
+                    COALESCE(ed.external_dependencies_count, 0) AS external_dependencies_count
+                FROM moderation_projects mp
+                LEFT JOIN organizations search_organization
+                    ON search_organization.id = mp.organization_id
+                    AND $3::text IS NOT NULL
+                LEFT JOIN LATERAL (
+                    SELECT
+                        u.username
+                    FROM team_members tm
+                    INNER JOIN users u ON u.id = tm.user_id
+                    WHERE tm.team_id = mp.team_id
+                        AND tm.is_owner
+                    ORDER BY tm.ordering ASC
+                    LIMIT 1
+                ) search_owner ON $3::text IS NOT NULL
+                    AND mp.organization_id IS NULL
+                LEFT JOIN external_dependencies ed ON ed.mod_id = mp.id
+                LEFT JOIN version_project_types vpt ON vpt.mod_id = mp.id
+            )
+            SELECT id
+            FROM queue_projects
+            WHERE
+                (
+                    $3::text IS NULL
+                    OR name ILIKE '%' || $3 || '%'
+                    OR slug ILIKE '%' || $3 || '%'
+                    OR summary ILIKE '%' || $3 || '%'
+                    OR description ILIKE '%' || $3 || '%'
+                    OR owner_name ILIKE '%' || $3 || '%'
+                    OR organization_name ILIKE '%' || $3 || '%'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM UNNEST(project_types) AS searched_project_type(project_type)
+                        WHERE searched_project_type.project_type ILIKE '%' || $3 || '%'
+                    )
+                )
+                AND (
+                    $4::text IS NULL
+                    OR ($4 = 'none' AND CARDINALITY(project_types) = 0)
+                    OR ($4 = 'minecraft_java_server' AND project_types @> ARRAY['minecraft_java_server']::text[])
+                    OR ($4 <> 'none' AND $4 <> 'minecraft_java_server' AND project_types[1] = $4)
+                )
+                AND ($5::boolean IS NULL OR (external_dependencies_count > 0) = $5)
+            ORDER BY
+                CASE WHEN $6 = 'most_external_deps' THEN external_dependencies_count END DESC,
+                CASE WHEN $6 = 'least_external_deps' THEN external_dependencies_count END ASC,
+                CASE WHEN $6 = 'newest' THEN COALESCE(queued, published) END DESC NULLS LAST,
+                CASE WHEN $6 = 'oldest_initial' THEN COALESCE(initial_queued, published) END ASC NULLS LAST,
+                CASE WHEN $6 IN ('oldest', 'most_external_deps', 'least_external_deps') THEN COALESCE(queued, published) END ASC NULLS LAST,
+                id ASC
+            "#,
+            true,
+            &listed_version_statuses,
+            query,
+            project_type,
+            request_opts.has_external_dependencies,
+            sort,
+            exclude_technical_review,
+        )
+        .fetch_all(&**pool)
+        .await
+        .internal_context("failed to fetch filtered project ids awaiting review")?;
+
+        project_rows
+            .into_iter()
+            .map(|row| ProjectId::from(database::models::DBProjectId(row.id)))
+            .collect()
+    } else {
+        let project_rows = sqlx::query!(
+            r#"
+            SELECT id
+            FROM mods
+            WHERE
+                in_review = $1
+                AND (
+                    $3::boolean = false
+                    OR NOT EXISTS (
+                        SELECT 1
+                        FROM delphi_tech_review_queue trq
+                        WHERE trq.project_id = mods.id
+                    )
+                )
+            ORDER BY
+                CASE WHEN $2 = 'newest' THEN COALESCE(queued, published) END DESC NULLS LAST,
+                CASE WHEN $2 = 'oldest_initial' THEN COALESCE(initial_queued, published) END ASC NULLS LAST,
+                CASE WHEN $2 = 'oldest' THEN COALESCE(queued, published) END ASC NULLS LAST,
+                id ASC
+            "#,
+            true,
+            sort,
+            exclude_technical_review,
+        )
+        .fetch_all(&**pool)
+        .await
+        .internal_context("failed to fetch project ids awaiting review")?;
+
+        project_rows
+            .into_iter()
+            .map(|row| ProjectId::from(database::models::DBProjectId(row.id)))
+            .collect()
+    };
+
+    Ok(web::Json(ModerationProjectIdsResponse { ids }))
+}
+
+fn row_to_queue_project(
+    id: Option<i64>,
+    slug: Option<String>,
+    name: Option<String>,
+    summary: Option<String>,
+    icon_url: Option<String>,
+    visibility: Option<String>,
+    in_review: Option<bool>,
+    review_outcome: Option<String>,
+    queued: Option<DateTime<Utc>>,
+    initial_queued: Option<DateTime<Utc>>,
+    published: Option<DateTime<Utc>>,
+    updated: Option<DateTime<Utc>>,
+    organization_id: Option<i64>,
+    organization_name: Option<String>,
+    organization_icon_url: Option<String>,
+    owner_id: Option<i64>,
+    owner_name: Option<String>,
+    owner_icon_url: Option<String>,
+    project_types: Option<Vec<String>>,
+    external_dependencies_count: Option<i64>,
+) -> Result<Option<ModerationQueueProject>, ApiError> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+
+    let project_id = ProjectId::from(database::models::DBProjectId(id));
+    let name = name.internal_context_with(|| {
+        anyhow!(
+            "project {project_id} is missing `name` in moderation queue row"
+        )
+    })?;
+    let summary = summary.internal_context_with(|| {
+        anyhow!(
+            "project {project_id} is missing `summary` in moderation queue row"
+        )
+    })?;
+    let visibility = visibility.internal_context_with(|| {
+        anyhow!("project {project_id} is missing `visibility` in moderation queue row")
+    })?;
+    let in_review = in_review.internal_context_with(|| {
+        anyhow!("project {project_id} is missing `in_review` in moderation queue row")
+    })?;
+    let review_outcome = review_outcome.internal_context_with(|| {
+        anyhow!("project {project_id} is missing `review_outcome` in moderation queue row")
+    })?;
+    let visibility = ProjectVisibility::from_string(&visibility);
+    let review_outcome = ReviewOutcome::from_string(&review_outcome);
+    let effective_visibility =
+        DBProject::calculate_effective_visibility(visibility, review_outcome);
+    let published = published.internal_context_with(|| {
+        anyhow!(
+            "project {project_id} is missing `published` in moderation queue row"
+        )
+    })?;
+    let updated = updated.internal_context_with(|| {
+        anyhow!(
+            "project {project_id} is missing `updated` in moderation queue row"
+        )
+    })?;
+    let ownership = row_to_ownership(
+        project_id,
+        organization_id,
+        organization_name,
+        organization_icon_url,
+        owner_id,
+        owner_name,
+        owner_icon_url,
+    )
+    .api_context("executing `row_to_ownership`")?;
+
+    Ok(Some(ModerationQueueProject {
+        id: project_id,
+        slug,
+        name,
+        summary,
+        icon_url,
+        visibility,
+        in_review,
+        review_outcome,
+        effective_visibility,
+        queued,
+        initial_queued,
+        published,
+        updated,
+        project_types: project_types.unwrap_or_default(),
+        ownership,
+        external_dependencies_count: external_dependencies_count.unwrap_or(0),
+    }))
+}
+
+fn normalize_optional_string(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn listed_version_statuses() -> Vec<String> {
+    VersionStatus::iterator()
+        .filter(|status| status.is_listed())
+        .map(|status| status.as_str().to_string())
+        .collect()
+}
+
+fn row_to_ownership(
+    project_id: ProjectId,
+    organization_id: Option<i64>,
+    organization_name: Option<String>,
+    organization_icon_url: Option<String>,
+    owner_id: Option<i64>,
+    owner_name: Option<String>,
+    owner_icon_url: Option<String>,
+) -> Result<Ownership, ApiError> {
+    if let Some(organization_id) = organization_id {
+        let organization_name =
+            organization_name.internal_context_with(|| {
+                anyhow!(
+                    "project {project_id} is owned by organization {} without a valid name",
+                    OrganizationId::from(database::models::DBOrganizationId(
+                        organization_id
+                    ))
+                )
+            })?;
+
+        return Ok(Ownership::Organization {
+            id: OrganizationId::from(database::models::DBOrganizationId(
+                organization_id,
+            )),
+            name: organization_name,
+            icon_url: organization_icon_url,
+        });
+    }
+
+    let owner_id = owner_id.internal_context_with(|| {
+        anyhow!("project {project_id} is owned by a team without a valid owner")
+    })?;
+    let owner_name = owner_name.internal_context_with(|| {
+        anyhow!(
+            "project {project_id} is owned by a team owner without a valid name"
+        )
+    })?;
+
+    Ok(Ownership::User {
+        id: UserId::from(database::models::DBUserId(owner_id)),
+        name: owner_name,
+        icon_url: owner_icon_url,
+    })
+}
+
+/// Get project moderation metadata.
+#[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
+	responses((status = OK, body = MissingMetadata))
 )]
 #[get("/project/{id}")]
-async fn get_project_meta(
+pub async fn get_project_meta(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     info: web::Path<(String,)>,
 ) -> Result<web::Json<MissingMetadata>, ApiError> {
-    check_is_moderator_from_headers(
+    get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?;
 
     let project_id = info.into_inner().0;
     let project =
-        database::models::DBProject::get(&project_id, &**pool, &redis).await?;
+        database::models::DBProject::get(&project_id, &**pool, &redis)
+            .await
+            .internal_context("fetching project from database")?;
 
     if let Some(project) = project {
         let rows = sqlx::query!(
@@ -268,7 +1336,8 @@ async fn get_project_meta(
             project.inner.id.0
         )
         .fetch_all(&**pool)
-        .await?;
+        .await
+        .internal_context("querying database for `get_project_meta`")?;
 
         let mut merged = MissingMetadata {
             identified: HashMap::new(),
@@ -308,7 +1377,7 @@ async fn get_project_meta(
                 .collect::<Vec<_>>()
         )
         .fetch_all(&**pool)
-        .await?;
+        .await.internal_context("querying database for `get_project_meta`")?;
 
         for row in rows {
             if let Some(sha1) = row.sha1 {
@@ -343,7 +1412,8 @@ async fn get_project_meta(
             &check_flames,
         )
         .fetch_all(&**pool)
-        .await?;
+        .await
+        .internal_context("querying database for `get_project_meta`")?;
 
         for row in rows {
             if let Some(sha1) = merged
@@ -366,7 +1436,7 @@ async fn get_project_meta(
 
         Ok(web::Json(merged))
     } else {
-        Err(ApiError::NotFound)
+        Err(ApiError::NotFound(anyhow!("resource not found")))
     }
 }
 
@@ -387,35 +1457,40 @@ pub enum Judgement {
     },
 }
 
-/// Update moderation judgements for projects in the review queue.
-#[utoipa::path]
+/// Update project moderation judgements.
+#[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
+	responses((status = NO_CONTENT))
+)]
 #[post("/project")]
-async fn set_project_meta(
+pub async fn set_project_meta(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     judgements: web::Json<HashMap<String, Judgement>>,
 ) -> Result<(), ApiError> {
-    check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .internal_context("starting database transaction")?;
 
-    let mut ids = Vec::new();
-    let mut titles = Vec::new();
-    let mut statuses = Vec::new();
-    let mut links = Vec::new();
-    let mut proofs = Vec::new();
-    let mut flame_ids = Vec::new();
-
+    let mut licenses = Vec::new();
     let mut file_hashes = Vec::new();
+    let mut file_filenames = Vec::new();
+    let mut file_license_ids = Vec::new();
 
     for (hash, judgement) in judgements.0 {
         let id = random_base62(8);
@@ -441,204 +1516,411 @@ async fn set_project_meta(
             } => (title, status, link, proof, None),
         };
 
-        ids.push(id as i64);
-        titles.push(title);
-        statuses.push(status.as_str());
-        links.push(link);
-        proofs.push(proof);
-        flame_ids.push(flame_id);
+        licenses.push(moderation_external_item::ExternalLicense {
+            id: id as i64,
+            title,
+            status: status.as_str().to_string(),
+            link,
+            proof,
+            flame_project_id: flame_id,
+        });
         file_hashes.push(hash);
+        file_filenames.push(None);
+        file_license_ids.push(id as i64);
     }
 
-    sqlx::query(
-    "
-        INSERT INTO moderation_external_licenses (id, title, status, link, proof, flame_project_id)
-        SELECT * FROM UNNEST ($1::bigint[], $2::varchar[], $3::varchar[], $4::varchar[], $5::varchar[], $6::integer[])
-        "
-    )
-        .bind(&ids[..])
-        .bind(&titles[..])
-        .bind(&statuses[..])
-        .bind(&links[..])
-        .bind(&proofs[..])
-        .bind(&flame_ids[..])
-        .execute(&mut *transaction)
-        .await?;
+    let user_id = database::models::ids::DBUserId::from(user.id);
 
-    sqlx::query(
-        "
-        INSERT INTO moderation_external_files (sha1, external_license_id)
-        SELECT * FROM UNNEST ($1::bytea[], $2::bigint[])
-        ON CONFLICT (sha1)
-        DO NOTHING
-        ",
+    moderation_external_item::ExternalLicense::insert_many(
+        &mut transaction,
+        &licenses,
+        user_id,
     )
-    .bind(&file_hashes[..])
-    .bind(&ids[..])
-    .execute(&mut *transaction)
-    .await?;
+    .await
+    .internal_context("inserting database records for `set_project_meta`")?;
 
-    transaction.commit().await?;
+    moderation_external_item::ExternalLicense::insert_files(
+        &mut transaction,
+        &file_hashes
+            .iter()
+            .map(|x| x.as_bytes().to_vec())
+            .collect::<Vec<_>>(),
+        &file_filenames,
+        &file_license_ids,
+        user_id,
+    )
+    .await
+    .internal_context("inserting database records for `set_project_meta`")?;
+
+    transaction
+        .commit()
+        .await
+        .internal_context("committing database transaction")?;
 
     Ok(())
 }
 
-/// Acquire or refresh a moderation lock on a project.
+/// Acquire a moderation lock.
 /// Returns success if acquired, or info about who holds the lock if blocked.
 #[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
     responses(
         (status = OK, body = LockAcquireResponse),
         (status = NOT_FOUND, description = "Project not found")
     )
 )]
 #[post("/lock/{project_id}")]
-async fn acquire_lock(
+pub async fn acquire_lock(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(String,)>,
 ) -> Result<web::Json<LockAcquireResponse>, ApiError> {
-    let user = check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_WRITE,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
     let project_id_str = path.into_inner().0;
     let project =
         database::models::DBProject::get(&project_id_str, &**pool, &redis)
-            .await?
-            .ok_or(ApiError::NotFound)?;
+            .await
+            .internal_context("fetching project from database")?
+            .not_found_context("resource not found")?;
 
     let db_project_id = project.inner.id;
     let db_user_id = database::models::DBUserId::from(user.id);
 
-    match DBModerationLock::acquire(db_project_id, db_user_id, &pool).await? {
+    match DBModerationLock::acquire(db_project_id, db_user_id, &pool)
+        .await
+        .internal_context("executing `DBModerationLock::acquire`")?
+    {
         Ok(()) => Ok(web::Json(LockAcquireResponse {
             success: true,
+            is_own_lock: true,
             locked_by: None,
             locked_at: None,
+            expires_at: None,
             expired: None,
         })),
         Err(lock) => Ok(web::Json(LockAcquireResponse {
             success: false,
+            is_own_lock: false,
             locked_by: Some(LockedByUser {
                 id: UserId::from(lock.moderator_id).to_string(),
                 username: lock.moderator_username,
                 avatar_url: lock.moderator_avatar_url,
             }),
             locked_at: Some(lock.locked_at),
+            expires_at: Some(lock.expires_at),
             expired: Some(lock.expired),
         })),
     }
 }
 
-/// Check the lock status for a project
+/// Override a moderation lock.
 #[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
+    responses(
+        (status = OK, body = LockAcquireResponse),
+        (status = NOT_FOUND, description = "Project not found")
+    )
+)]
+#[post("/lock/{project_id}/override")]
+pub async fn override_lock(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    path: web::Path<(String,)>,
+) -> Result<web::Json<LockAcquireResponse>, ApiError> {
+    let user = get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_WRITE,
+    )
+    .await
+    .auth_context("authenticating API request")?
+    .user;
+
+    let project_id_str = path.into_inner().0;
+    let project =
+        database::models::DBProject::get(&project_id_str, &**pool, &redis)
+            .await
+            .internal_context("fetching project from database")?
+            .not_found_context("resource not found")?;
+
+    let db_project_id = project.inner.id;
+    let db_user_id = database::models::DBUserId::from(user.id);
+
+    DBModerationLock::force_acquire(db_project_id, db_user_id, &pool)
+        .await
+        .internal_context("executing `DBModerationLock::force_acquire`")?;
+
+    Ok(web::Json(LockAcquireResponse {
+        success: true,
+        is_own_lock: true,
+        locked_by: None,
+        locked_at: None,
+        expires_at: None,
+        expired: None,
+    }))
+}
+
+/// List all existing moderation lock records keyed by canonical project ID.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    responses((status = OK, body = HashMap<String, LockStatusResponse>))
+)]
+#[get("/locks")]
+pub async fn get_lock_statuses(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    ro_pool: web::Data<ReadOnlyPgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<String, LockStatusResponse>>, ApiError> {
+    let user = get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?
+    .user;
+    let locks = DBModerationLock::get_all_with_user(&ro_pool)
+        .await
+        .internal_context("fetching moderation locks from database")?;
+    let user_id = DBUserId::from(user.id);
+    Ok(web::Json(
+        locks
+            .into_iter()
+            .map(|lock| {
+                (
+                    ProjectId::from(lock.project_id).to_string(),
+                    lock_status_response(Some(lock), user_id),
+                )
+            })
+            .collect(),
+    ))
+}
+
+fn lock_status_response(
+    lock: Option<ModerationLockWithUser>,
+    user_id: DBUserId,
+) -> LockStatusResponse {
+    match lock {
+        Some(lock) => LockStatusResponse {
+            locked: true,
+            is_own_lock: lock.moderator_id == user_id,
+            locked_by: Some(LockedByUser {
+                id: UserId::from(lock.moderator_id).to_string(),
+                username: lock.moderator_username,
+                avatar_url: lock.moderator_avatar_url,
+            }),
+            locked_at: Some(lock.locked_at),
+            expires_at: Some(lock.expires_at),
+            expired: Some(lock.expired),
+        },
+        None => LockStatusResponse {
+            locked: false,
+            is_own_lock: false,
+            locked_by: None,
+            locked_at: None,
+            expires_at: None,
+            expired: None,
+        },
+    }
+}
+
+/// Get moderation lock status.
+#[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
     responses(
         (status = OK, body = LockStatusResponse),
         (status = NOT_FOUND, description = "Project not found")
     )
 )]
 #[get("/lock/{project_id}")]
-async fn get_lock_status(
+pub async fn get_lock_status(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(String,)>,
 ) -> Result<web::Json<LockStatusResponse>, ApiError> {
-    check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_READ,
+        Scopes::MODERATION_READ,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
     let project_id_str = path.into_inner().0;
     let project =
         database::models::DBProject::get(&project_id_str, &**pool, &redis)
-            .await?
-            .ok_or(ApiError::NotFound)?;
+            .await
+            .internal_context("fetching project from database")?
+            .not_found_context("resource not found")?;
 
     let db_project_id = project.inner.id;
+    let db_user_id = database::models::DBUserId::from(user.id);
 
-    match DBModerationLock::get_with_user(db_project_id, &pool).await? {
-        Some(lock) => Ok(web::Json(LockStatusResponse {
-            locked: true,
-            locked_by: Some(LockedByUser {
-                id: UserId::from(lock.moderator_id).to_string(),
-                username: lock.moderator_username,
-                avatar_url: lock.moderator_avatar_url,
-            }),
-            locked_at: Some(lock.locked_at),
-            expired: Some(lock.expired),
-        })),
-        None => Ok(web::Json(LockStatusResponse {
-            locked: false,
-            locked_by: None,
-            locked_at: None,
-            expired: None,
-        })),
-    }
+    let lock = DBModerationLock::get_with_user(db_project_id, &pool)
+        .await
+        .internal_context("fetching moderation lock from database")?;
+    Ok(web::Json(lock_status_response(lock, db_user_id)))
 }
 
-/// Release a moderation lock on a project
+/// Release a moderation lock.
 #[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
     responses(
         (status = OK, body = LockReleaseResponse),
         (status = NOT_FOUND, description = "Project not found")
     )
 )]
 #[delete("/lock/{project_id}")]
-async fn release_lock(
+pub async fn release_lock(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
     session_queue: web::Data<AuthQueue>,
     path: web::Path<(String,)>,
 ) -> Result<web::Json<LockReleaseResponse>, ApiError> {
-    let user = check_is_moderator_from_headers(
+    let user = get_user_from_headers(
         &req,
         &**pool,
         &redis,
         &session_queue,
-        Scopes::PROJECT_WRITE,
+        Scopes::MODERATION_WRITE,
     )
-    .await?;
+    .await
+    .auth_context("authenticating API request")?
+    .user;
 
     let project_id_str = path.into_inner().0;
     let project =
         database::models::DBProject::get(&project_id_str, &**pool, &redis)
-            .await?
-            .ok_or(ApiError::NotFound)?;
+            .await
+            .internal_context("fetching project from database")?
+            .not_found_context("resource not found")?;
 
     let db_project_id = project.inner.id;
     let db_user_id = database::models::DBUserId::from(user.id);
 
-    let released =
-        DBModerationLock::release(db_project_id, db_user_id, &pool).await?;
+    let released = DBModerationLock::release(db_project_id, db_user_id, &pool)
+        .await
+        .internal_context("executing `DBModerationLock::release`")?;
 
     let _ = DBModerationLock::cleanup_expired(&pool).await;
 
     Ok(web::Json(LockReleaseResponse { success: released }))
 }
 
-/// Delete all moderation locks (admin only)
+/// Release a moderation lock by beacon.
+///
+/// For use with `navigator.sendBeacon`, which cannot set `Authorization` or send `DELETE`.
+/// The body must be `text/plain` containing the same token value as the `Authorization` header
+/// (optional `Bearer ` prefix). This avoids a CORS preflight compared to `application/json`.
 #[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
+    request_body(
+        content = String,
+        description = "Token value (same as Authorization header)",
+        content_type = "text/plain"
+    ),
+    responses(
+        (status = OK, body = LockReleaseResponse),
+        (status = NOT_FOUND, description = "Project not found")
+    )
+)]
+#[post("/lock/{project_id}/release")]
+pub async fn release_lock_beacon(
+    req: HttpRequest,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+    path: web::Path<(String,)>,
+    body: String,
+) -> Result<web::Json<LockReleaseResponse>, ApiError> {
+    let token = body.trim();
+    if token.is_empty() {
+        return Err(ApiError::Request(anyhow!(
+            "missing token in request body",
+        )));
+    }
+    let token = token.strip_prefix("Bearer ").unwrap_or(token).trim();
+
+    let user = get_user_from_bearer_token(
+        &req,
+        Some(token),
+        &**pool,
+        &redis,
+        &session_queue,
+        false,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    if !user.scopes.contains(Scopes::MODERATION_WRITE) {
+        return Err(ApiError::Auth(anyhow!(
+            "only moderators may release moderation locks",
+        )));
+    }
+    let user = user.user;
+
+    let project_id_str = path.into_inner().0;
+    let project =
+        database::models::DBProject::get(&project_id_str, &**pool, &redis)
+            .await
+            .internal_context("fetching project from database")?
+            .not_found_context("resource not found")?;
+
+    let db_project_id = project.inner.id;
+    let db_user_id = database::models::DBUserId::from(user.id);
+
+    let released = DBModerationLock::release(db_project_id, db_user_id, &pool)
+        .await
+        .internal_context("executing `DBModerationLock::release`")?;
+
+    let _ = DBModerationLock::cleanup_expired(&pool).await;
+
+    Ok(web::Json(LockReleaseResponse { success: released }))
+}
+
+/// Delete all moderation locks.
+#[utoipa::path(
+	context_path = "/moderation",
+	tag = "moderation",
     responses(
         (status = OK, body = DeleteAllLocksResponse),
         (status = UNAUTHORIZED, description = "Not an admin")
     )
 )]
 #[delete("/locks")]
-async fn delete_all_locks(
+pub async fn delete_all_locks(
     req: HttpRequest,
     pool: web::Data<PgPool>,
     redis: web::Data<RedisPool>,
@@ -651,16 +1933,298 @@ async fn delete_all_locks(
         &session_queue,
         Scopes::PROJECT_WRITE,
     )
-    .await?
-    .1;
+    .await
+    .auth_context("authenticating API request")?;
 
-    if !user.role.is_admin() {
-        return Err(ApiError::CustomAuthentication(
-            "You must be an admin to delete all locks".to_string(),
-        ));
+    if !user.scopes.contains(Scopes::ADMIN_WRITE) {
+        return Err(ApiError::Auth(anyhow!(
+            "You must be an admin to delete all locks",
+        )));
     }
 
-    let deleted_count = DBModerationLock::delete_all(&pool).await?;
+    let deleted_count = DBModerationLock::delete_all(&pool)
+        .await
+        .internal_context("deleting moderation locks from database")?;
 
     Ok(web::Json(DeleteAllLocksResponse { deleted_count }))
+}
+
+/// Get project id's for a given user with them grouped by their `ReviewOutcome`.
+///
+/// Only review outcomes with at least one project are present in the map.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = OK, body = HashMap<ReviewOutcome, Vec<ProjectId>>))
+)]
+#[get("/user/{user_id}/all-projects-by-status")]
+pub async fn get_user_project_by_status(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<ReviewOutcome, Vec<ProjectId>>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let target_user =
+        database::models::DBUser::get(&info.into_inner().0, &**pool, &redis)
+            .await
+            .internal_context("fetching user from database")?
+            .not_found_context("resource not found")?;
+
+    let counts =
+        user_projects_by_status(target_user.id, &**pool, &redis).await?;
+
+    Ok(web::Json(counts))
+}
+
+/// Get project id's for a list of user's with them grouped by their `ReviewOutcome`.
+///
+/// Users that don't exist are silently omitted from the response; users
+/// that exist but have no projects are included with an empty map.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("ids" = String, Query)),
+    responses((status = OK, body = HashMap<UserId, HashMap<ReviewOutcome, Vec<ProjectId>>>))
+)]
+#[get("/users/all-projects-by-status")]
+pub async fn get_users_project_by_status(
+    req: HttpRequest,
+    ids: web::Query<UserIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<
+    web::Json<HashMap<UserId, HashMap<ReviewOutcome, Vec<ProjectId>>>>,
+    ApiError,
+> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let user_ids = serde_json::from_str::<Vec<String>>(&ids.ids)
+        .request_context("deserializing JSON data")?;
+
+    if user_ids.is_empty() {
+        return Ok(web::Json(HashMap::new()));
+    }
+
+    let target_users =
+        database::models::DBUser::get_many(&user_ids, &**pool, &redis)
+            .await
+            .internal_context("fetching users from database")?;
+
+    let pool_ref = &**pool;
+    let redis_ref = &*redis;
+
+    let grouped_projects_by_user =
+        try_join_all(target_users.into_iter().map(|target_user| async move {
+            let counts =
+                user_projects_by_status(target_user.id, pool_ref, redis_ref)
+                    .await?;
+
+            Ok::<_, ApiError>((UserId::from(target_user.id), counts))
+        }))
+        .await?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
+
+    Ok(web::Json(grouped_projects_by_user))
+}
+
+/// Get project id's for a given organization with them grouped by their `ReviewOutcome`.
+///
+/// Only review outcomes with at least one project are present in the map.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    responses((status = OK, body = HashMap<ReviewOutcome, Vec<ProjectId>>))
+)]
+#[get("/organization/{organization_id}/all-projects-by-status")]
+pub async fn get_organization_project_by_status(
+    req: HttpRequest,
+    info: web::Path<(String,)>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<web::Json<HashMap<ReviewOutcome, Vec<ProjectId>>>, ApiError> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let target_org = database::models::DBOrganization::get(
+        &info.into_inner().0,
+        &**pool,
+        &redis,
+    )
+    .await
+    .internal_context("fetching organization from database")?
+    .not_found_context("resource not found")?;
+
+    let grouped_projects =
+        organization_projects_by_status(target_org.id, &**pool, &redis).await?;
+
+    Ok(web::Json(grouped_projects))
+}
+
+/// Get project id's for a list of organization's with them grouped by their `ReviewOutcome`.
+///
+/// Organizations that don't exist are silently omitted from the
+/// response; organizations that exist but have no projects are included
+/// with an empty map.
+#[utoipa::path(
+    context_path = "/moderation",
+    tag = "moderation",
+    security(("bearer_auth" = [])),
+    params(("ids" = String, Query)),
+    responses((status = OK, body = HashMap<OrganizationId, HashMap<ReviewOutcome, Vec<ProjectId>>>))
+)]
+#[get("/organizations/all-projects-by-status")]
+pub async fn get_organizations_project_by_status(
+    req: HttpRequest,
+    ids: web::Query<OrganizationIds>,
+    pool: web::Data<PgPool>,
+    redis: web::Data<RedisPool>,
+    session_queue: web::Data<AuthQueue>,
+) -> Result<
+    web::Json<HashMap<OrganizationId, HashMap<ReviewOutcome, Vec<ProjectId>>>>,
+    ApiError,
+> {
+    get_user_from_headers(
+        &req,
+        &**pool,
+        &redis,
+        &session_queue,
+        Scopes::MODERATION_READ,
+    )
+    .await
+    .auth_context("authenticating API request")?;
+
+    let organization_ids = serde_json::from_str::<Vec<String>>(&ids.ids)
+        .request_context("deserializing JSON data")?;
+
+    if organization_ids.is_empty() {
+        return Ok(web::Json(HashMap::new()));
+    }
+
+    let target_orgs = database::models::DBOrganization::get_many(
+        &organization_ids,
+        &**pool,
+        &redis,
+    )
+    .await
+    .internal_context("fetching organizations from database")?;
+
+    let pool_ref = &**pool;
+    let redis_ref = &*redis;
+
+    let grouped_projects_by_org =
+        try_join_all(target_orgs.into_iter().map(|target_org| async move {
+            let counts = organization_projects_by_status(
+                target_org.id,
+                pool_ref,
+                redis_ref,
+            )
+            .await?;
+
+            Ok::<_, ApiError>((OrganizationId::from(target_org.id), counts))
+        }))
+        .await?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
+
+    Ok(web::Json(grouped_projects_by_org))
+}
+
+/// Groups the given User projects by their `ReviewOutcome`.
+async fn user_projects_by_status<'a, E>(
+    user_id: database::models::DBUserId,
+    pool: E,
+    redis: &RedisPool,
+) -> Result<HashMap<ReviewOutcome, Vec<ProjectId>>, ApiError>
+where
+    E: database::Executor<'a, Database = sqlx::Postgres>
+        + database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    let project_ids =
+        database::models::DBUser::get_projects(user_id, pool, redis)
+            .await
+            .internal_context("fetching user's projects from database")?;
+
+    group_projects_by_status(&project_ids, pool, redis).await
+}
+
+/// Groups the given Organization projects by their `ReviewOutcome`.
+async fn organization_projects_by_status<'a, E>(
+    organization_id: DBOrganizationId,
+    pool: E,
+    redis: &RedisPool,
+) -> Result<HashMap<ReviewOutcome, Vec<ProjectId>>, ApiError>
+where
+    E: database::Executor<'a, Database = sqlx::Postgres>
+        + database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    let project_ids = DBOrganization::get_projects(organization_id, pool)
+        .await
+        .internal_context("fetching project IDs from database")?;
+
+    group_projects_by_status(&project_ids, pool, redis).await
+}
+
+/// Groups the given input Projects by their `ReviewOutcome`.
+async fn group_projects_by_status<'a, E>(
+    project_ids: &[DBProjectId],
+    pool: E,
+    redis: &RedisPool,
+) -> Result<HashMap<ReviewOutcome, Vec<ProjectId>>, ApiError>
+where
+    E: database::Executor<'a, Database = sqlx::Postgres>
+        + database::Acquire<'a, Database = sqlx::Postgres>
+        + Copy,
+{
+    if project_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let projects = DBProject::get_many_ids(project_ids, pool, redis)
+        .await
+        .internal_context("fetching projects from database")?;
+
+    let mut grouped_projects: HashMap<ReviewOutcome, Vec<ProjectId>> =
+        HashMap::new();
+    for project in &projects {
+        grouped_projects
+            .entry(project.inner.review_outcome)
+            .or_default()
+            .push(project.inner.id.into());
+    }
+
+    Ok(grouped_projects)
 }

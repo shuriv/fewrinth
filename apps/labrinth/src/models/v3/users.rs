@@ -1,3 +1,5 @@
+use super::moderation_notes::ModerationNote;
+use super::pats::Scopes;
 use crate::{auth::AuthProvider, bitflags_serde_impl};
 use ariadne::ids::UserId;
 pub use ariadne::users::UserStatus;
@@ -18,7 +20,6 @@ bitflags::bitflags! {
         const CONTRIBUTOR = 1 << 5;
         const TRANSLATOR = 1 << 6;
         const AFFILIATE = 1 << 7;
-        const TAX_FORM_2025_REQUIRED = 1 << 8;
     }
 }
 
@@ -52,10 +53,13 @@ pub struct User {
     pub id: UserId,
     pub username: String,
     pub avatar_url: Option<String>,
+    pub raw_avatar_url: Option<String>,
     pub bio: Option<String>,
     pub created: DateTime<Utc>,
+    /// Should never be used for auth purposes, use scopes for checking admin/moderator permissions
     pub role: Role,
     pub badges: Badges,
+    pub campaigns: UserCampaigns,
 
     pub auth_providers: Option<Vec<AuthProvider>>,
     pub email: Option<String>,
@@ -65,9 +69,83 @@ pub struct User {
     pub payout_data: Option<UserPayoutData>,
     pub stripe_customer_id: Option<String>,
     pub allow_friend_requests: Option<bool>,
+    pub eligibility_verified_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moderation_notes: Option<Option<ModerationNote>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<UserLock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restriction: Option<UserRestriction>,
 
-    // DEPRECATED. Always returns None
     pub github_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discord_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steam_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UserLock {
+    pub locked_by: UserId,
+    pub reason: String,
+    pub created: DateTime<Utc>,
+}
+
+impl From<DBUserLock> for UserLock {
+    fn from(lock: DBUserLock) -> Self {
+        Self {
+            locked_by: lock.locked_by.into(),
+            reason: lock.reason,
+            created: lock.created,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UserRestriction {
+    pub removed_perms: Scopes,
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restricted_by: Option<UserId>,
+    pub updated: DateTime<Utc>,
+}
+
+impl UserRestriction {
+    pub fn from_db(
+        restriction: DBUserRestriction,
+        include_private: bool,
+    ) -> Self {
+        let (private_reason, restricted_by) = if include_private {
+            (
+                restriction.private_reason,
+                Some(restriction.restricted_by.into()),
+            )
+        } else {
+            (None, None)
+        };
+
+        Self {
+            removed_perms: restriction.removed_perms,
+            reason: restriction.reason,
+            private_reason,
+            restricted_by,
+            updated: restriction.updated,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SearchUser {
+    pub id: UserId,
+    pub username: String,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UserCampaigns {
+    pub pride_26: Option<Pride26CampaignDonation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
@@ -79,7 +157,12 @@ pub struct UserPayoutData {
     pub balance: Decimal,
 }
 
-use crate::database::models::user_item::DBUser;
+use crate::database::models::user_item::{
+    DBSearchUser, DBUser, Pride26CampaignDonation,
+};
+use crate::database::models::user_lock_item::DBUserLock;
+use crate::database::models::user_restriction_item::DBUserRestriction;
+
 impl From<DBUser> for User {
     fn from(data: DBUser) -> Self {
         Self {
@@ -88,17 +171,37 @@ impl From<DBUser> for User {
             email: None,
             email_verified: None,
             avatar_url: data.avatar_url,
+            raw_avatar_url: data.raw_avatar_url,
             bio: data.bio,
             created: data.created,
             role: Role::from_string(&data.role),
             badges: data.badges,
+            campaigns: UserCampaigns {
+                pride_26: data.campaign_pride_26,
+            },
             payout_data: None,
             auth_providers: None,
             has_password: None,
             has_totp: None,
             github_id: None,
+            discord_id: None,
+            steam_id: None,
             stripe_customer_id: None,
             allow_friend_requests: None,
+            eligibility_verified_at: None,
+            moderation_notes: None,
+            lock: None,
+            restriction: None,
+        }
+    }
+}
+
+impl From<DBSearchUser> for SearchUser {
+    fn from(data: DBSearchUser) -> Self {
+        Self {
+            id: data.id.into(),
+            username: data.username,
+            avatar_url: data.avatar_url,
         }
     }
 }
@@ -135,14 +238,20 @@ impl User {
             email: db_user.email,
             email_verified: Some(db_user.email_verified),
             avatar_url: db_user.avatar_url,
+            raw_avatar_url: db_user.raw_avatar_url,
             bio: db_user.bio,
             created: db_user.created,
             role: Role::from_string(&db_user.role),
             badges: db_user.badges,
+            campaigns: UserCampaigns {
+                pride_26: db_user.campaign_pride_26,
+            },
             auth_providers: Some(auth_providers),
             has_password: Some(db_user.password.is_some()),
             has_totp: Some(db_user.totp_secret.is_some()),
             github_id: None,
+            discord_id: None,
+            steam_id: None,
             payout_data: Some(UserPayoutData {
                 paypal_address: db_user.paypal_email,
                 paypal_country: db_user.paypal_country,
@@ -151,6 +260,12 @@ impl User {
             }),
             stripe_customer_id: db_user.stripe_customer_id,
             allow_friend_requests: Some(db_user.allow_friend_requests),
+            eligibility_verified_at: db_user.eligibility_verified_at,
+            moderation_notes: None,
+            lock: None,
+            restriction: db_user.restriction.map(|restriction| {
+                UserRestriction::from_db(restriction, false)
+            }),
         }
     }
 }
@@ -187,23 +302,9 @@ impl Role {
             Role::Admin => "admin",
         }
     }
-
-    pub fn is_mod(&self) -> bool {
-        match self {
-            Role::Developer => false,
-            Role::Moderator | Role::Admin => true,
-        }
-    }
-
-    pub fn is_admin(&self) -> bool {
-        match self {
-            Role::Developer | Role::Moderator => false,
-            Role::Admin => true,
-        }
-    }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UserFriend {
     // The user who accepted the friend request
     pub id: UserId,

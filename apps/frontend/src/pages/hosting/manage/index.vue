@@ -1,24 +1,27 @@
 <script setup lang="ts">
+import type { Labrinth } from '@modrinth/api-client'
 import { ServersManagePageIndex } from '@modrinth/ui'
 
-import { useGeneratedState } from '~/composables/generated'
+import { products } from '~/generated/state.json'
 
 definePageMeta({
 	middleware: 'auth',
 })
 
 useHead({
-	title: 'Servers - Modrinth',
+	title: 'Hosting - Modrinth',
 })
 
 const config = useRuntimeConfig()
-const generatedState = useGeneratedState()
 </script>
 
 <template>
-	<ServersManagePageIndex
-		:stripe-publishable-key="config.public.stripePublishableKey"
-		:site-url="config.public.siteUrl"
-		:products="generatedState.products || []"
-	/>
+	<div class="contents">
+		<ServersManagePageIndex
+			:stripe-publishable-key="config.public.stripePublishableKey"
+			:site-url="config.public.siteUrl"
+			:products="(products ?? []) as Labrinth.Billing.Internal.Product[]"
+			class="max-w-[1280px] py-0"
+		/>
+	</div>
 </template>

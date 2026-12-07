@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{routes::v2_reroute, search::ResultSearchProject};
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, utoipa::ToSchema)]
 pub struct LegacySearchResults {
     pub hits: Vec<LegacyResultSearchProject>,
     pub offset: usize,
@@ -11,12 +11,20 @@ pub struct LegacySearchResults {
     pub total_hits: usize,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, utoipa::ToSchema)]
 pub struct LegacyResultSearchProject {
     pub project_id: String,
     pub project_type: String,
+    #[serde(default)]
+    pub all_project_types: Vec<String>,
     pub slug: Option<String>,
     pub author: String,
+    #[serde(default)]
+    pub author_id: Option<String>,
+    #[serde(default)]
+    pub organization: Option<String>,
+    #[serde(default)]
+    pub organization_id: Option<String>,
     pub title: String,
     pub description: String,
     pub categories: Vec<String>,
@@ -33,6 +41,8 @@ pub struct LegacyResultSearchProject {
     pub license: String,
     pub client_side: String,
     pub server_side: String,
+    pub environment: Vec<String>,
+    pub disclosure_types: Vec<String>,
     pub gallery: Vec<String>,
     pub featured_gallery: Option<String>,
     pub color: Option<u32>,
@@ -110,6 +120,14 @@ impl LegacyResultSearchProject {
 
         let environment =
             get_one_string_loader_field("environment").unwrap_or("unknown");
+        let environments = result_search_project
+            .loader_fields
+            .get("environment")
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|environment| environment.as_str().map(String::from))
+            .collect();
 
         let (client_side, server_side) =
             v2_reroute::convert_v3_environment_to_v2_side_types(
@@ -130,15 +148,23 @@ impl LegacyResultSearchProject {
 
         Self {
             project_type,
+            all_project_types: result_search_project.all_project_types,
             client_side,
             server_side,
+            environment: environments,
+            disclosure_types: result_search_project.disclosure_types,
             versions,
-            latest_version: result_search_project.version_id,
+            latest_version: result_search_project
+                .version_id
+                .unwrap_or_default(),
             categories,
 
             project_id: result_search_project.project_id,
             slug: result_search_project.slug,
             author: result_search_project.author,
+            author_id: result_search_project.author_id,
+            organization: result_search_project.organization,
+            organization_id: result_search_project.organization_id,
             title: result_search_project.name,
             description: result_search_project.summary,
             display_categories,
@@ -159,15 +185,20 @@ impl LegacySearchResults {
     pub fn from(search_results: crate::search::SearchResults) -> Self {
         let limit = search_results.hits_per_page;
         let offset = (search_results.page - 1) * limit;
+        let crate::search::SearchResults {
+            hits,
+            page: _,
+            hits_per_page: _,
+            total_hits,
+        } = search_results;
         Self {
-            hits: search_results
-                .hits
+            hits: hits
                 .into_iter()
                 .map(LegacyResultSearchProject::from)
                 .collect(),
             offset,
             limit,
-            total_hits: search_results.total_hits,
+            total_hits,
         }
     }
 }

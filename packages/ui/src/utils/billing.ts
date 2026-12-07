@@ -1,5 +1,6 @@
-import type { Loaders } from '@modrinth/utils'
 import type Stripe from 'stripe'
+
+import type { ServerLoader } from './loaders'
 
 export type ServerBillingInterval = 'monthly' | 'yearly' | 'quarterly'
 
@@ -30,13 +31,6 @@ export interface ServerPlan {
 			}
 		}
 	}[]
-}
-
-export interface ServerStockRequest {
-	cpu?: number
-	memory_mb?: number
-	swap_mb?: number
-	storage_mb?: number
 }
 
 export interface ServerRegion {
@@ -79,10 +73,9 @@ export type CreatePaymentIntentRequest = PaymentRequestType & {
 		type: 'pyro'
 		server_name?: string
 		server_region?: string
-		affiliate_code?: string
 		source:
 			| {
-					loader: Loaders
+					loader: ServerLoader
 					game_version?: string
 					loader_version?: string
 			  }
