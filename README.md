@@ -18,8 +18,6 @@
 </div>
 
 > [!NOTE]
-> Fewrinth is an independent fork of [Migurinth](https://github.com/MiguVT/migurinth), which is itself a fork of the
-> open-source [Modrinth App](https://github.com/modrinth/code) (currently synced with **Modrinth App v0.24.0**).
 > Fewrinth is **not affiliated with or endorsed by Modrinth or Rinth, Inc.** “Modrinth” is a trademark of Rinth, Inc.
 > and is used here only to describe the platform and API that Fewrinth integrates with.
 
