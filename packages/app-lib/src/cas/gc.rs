@@ -1,7 +1,7 @@
 //! CAS statistics and garbage collection.
 use super::{CAS_TMP_DIR_NAME, CAS_TMP_MAX_AGE, CasHash, CasStore};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 use tokio::fs;
@@ -16,6 +16,20 @@ pub struct CasStats {
     pub total_bytes: u64,
 }
 
+/// Detailed CAS storage and deduplication summary across installed instances.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CasUsageSummary {
+    pub objects: u64,
+    pub total_bytes: u64,
+    pub referenced_objects: u64,
+    pub referenced_bytes: u64,
+    pub unreferenced_objects: u64,
+    pub unreferenced_bytes: u64,
+    pub dedup_saved_bytes: u64,
+    pub total_links: u64,
+    pub manifest_instances: u64,
+}
 /// What a garbage collection pass removed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -250,6 +264,76 @@ pub async fn collect_referenced_hashes(
     Ok(referenced)
 }
 
+/// Computes CAS object counts, unreferenced bytes, and hard-link deduplication
+/// savings across all instances that have a `fewrinth.json` manifest.
+pub async fn usage_summary(
+    store: &CasStore,
+    profiles_dir: &Path,
+) -> crate::Result<CasUsageSummary> {
+    let mut ref_counts: HashMap<CasHash, u64> = HashMap::new();
+    let mut manifest_instances = 0u64;
+    let mut total_links = 0u64;
+
+    if let Ok(mut entries) = fs::read_dir(profiles_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let Ok(file_type) = entry.file_type().await else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+
+            if let Ok(Some(manifest)) =
+                crate::manifest::FewrinthManifest::load(&entry.path()).await
+            {
+                manifest_instances += 1;
+                for file in &manifest.files {
+                    if !file.uses_cas() {
+                        continue;
+                    }
+                    let Some(sha512) = file
+                        .sha512
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                    else {
+                        continue;
+                    };
+                    if let Ok(hash) = CasHash::from_hex(sha512) {
+                        *ref_counts.entry(hash).or_insert(0) += 1;
+                        total_links += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut summary = CasUsageSummary {
+        total_links,
+        manifest_instances,
+        ..CasUsageSummary::default()
+    };
+
+    for_each_object(store, |hash, size| {
+        summary.objects += 1;
+        summary.total_bytes += size;
+        let refs = ref_counts.get(hash).copied().unwrap_or(0);
+        if refs > 0 {
+            summary.referenced_objects += 1;
+            summary.referenced_bytes += size;
+            if refs > 1 {
+                summary.dedup_saved_bytes += (refs - 1).saturating_mul(size);
+            }
+        } else {
+            summary.unreferenced_objects += 1;
+            summary.unreferenced_bytes += size;
+        }
+    })
+    .await?;
+
+    Ok(summary)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,5 +434,28 @@ mod tests {
         let referenced =
             collect_referenced_hashes(profiles.path()).await.unwrap();
         assert!(referenced.contains(&hash));
+
+        let cas_dir = tempfile::tempdir().unwrap();
+        let store = CasStore::new(cas_dir.path());
+        store
+            .insert_bytes(payload, ExpectedDigests::default())
+            .await
+            .unwrap();
+        store
+            .insert_bytes(b"unused", ExpectedDigests::default())
+            .await
+            .unwrap();
+
+        let second = profiles.path().join("instance-2");
+        tokio::fs::create_dir_all(&second).await.unwrap();
+        manifest.save(&second).await.unwrap();
+
+        let summary = usage_summary(&store, profiles.path()).await.unwrap();
+        assert_eq!(summary.objects, 2);
+        assert_eq!(summary.referenced_objects, 1);
+        assert_eq!(summary.unreferenced_objects, 1);
+        assert_eq!(summary.total_links, 2);
+        assert_eq!(summary.manifest_instances, 2);
+        assert_eq!(summary.dedup_saved_bytes, payload.len() as u64);
     }
 }

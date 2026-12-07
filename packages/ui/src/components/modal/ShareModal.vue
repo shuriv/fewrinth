@@ -95,9 +95,16 @@ const show = async (passedContent) => {
 				})
 		})
 	}
-	if (navigator.canShare({ title: props.shareTitle.toString(), text: content.value })) {
+	if (
+		typeof navigator.canShare === 'function' &&
+		navigator.canShare({ title: props.shareTitle.toString(), text: content.value })
+	) {
 		canShare.value = true
 	}
+}
+
+const hide = () => {
+	shareModal.value?.hide()
 }
 
 const copyImage = async () => {
@@ -147,6 +154,7 @@ const postOnReddit = computed(
 
 defineExpose({
 	show,
+	hide,
 })
 </script>
 

@@ -22,6 +22,7 @@ pub mod users;
 pub mod utils;
 
 pub mod cache;
+pub mod fewrinth;
 pub mod files;
 pub mod friends;
 pub mod snapshots;

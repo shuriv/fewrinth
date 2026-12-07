@@ -138,6 +138,9 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             instance_share_refresh_locks,
             instance_export_mrpack,
             instance_get_pack_export_candidates,
+            instance_diff,
+            instance_transfer_items,
+            instance_check_all_updates,
         ])
         .build()
 }
@@ -1654,4 +1657,36 @@ pub async fn instance_share_leave_remote(
 ) -> Result<()> {
     theseus::instance::leave_remote_shared_instance(shared_instance_id).await?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn instance_diff(
+    left_id: &str,
+    right_id: &str,
+) -> Result<theseus::instance::InstanceDiff> {
+    Ok(theseus::instance::diff_instances(left_id, right_id).await?)
+}
+
+#[tauri::command]
+pub async fn instance_transfer_items(
+    source_id: &str,
+    target_id: &str,
+    content_paths: Vec<String>,
+    config_paths: Vec<String>,
+    overwrite: Option<bool>,
+) -> Result<theseus::instance::TransferReport> {
+    Ok(theseus::instance::transfer_instance_items(
+        source_id,
+        target_id,
+        content_paths,
+        config_paths,
+        overwrite.unwrap_or(true),
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn instance_check_all_updates()
+-> Result<Vec<theseus::instance::InstanceOutdatedSummary>> {
+    Ok(theseus::instance::check_all_instances_updates().await?)
 }

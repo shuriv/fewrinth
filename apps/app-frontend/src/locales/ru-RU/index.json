@@ -11,6 +11,12 @@
   "accounts.login.elyby-form.title": {
     "message": "Вход через Ely.by"
   },
+  "accounts.login.elyby.badge": {
+    "message": "Скины и вход"
+  },
+  "accounts.login.elyby.cta": {
+    "message": "Продолжить через Ely.by"
+  },
   "accounts.login.elyby.description": {
     "message": "Войдите с аккаунтом Ely.by для скинов, плащей и аутентификации"
   },
@@ -28,6 +34,12 @@
   },
   "accounts.login.elyby.feature.some-premium": {
     "message": "Некоторые премиум-серверы недоступны"
+  },
+  "accounts.login.elyby.open-site": {
+    "message": "Открыть Ely.by"
+  },
+  "accounts.login.elyby.panel-note": {
+    "message": "Fewrinth автоматически подключает authlib-injector при запуске, чтобы ваш скин и плащ Ely.by работали в игре."
   },
   "accounts.login.elyby.password-label": {
     "message": "Пароль"
@@ -56,6 +68,15 @@
   "accounts.login.header": {
     "message": "Вход"
   },
+  "accounts.login.loading-hint": {
+    "message": "Завершите вход в открывшемся окне браузера."
+  },
+  "accounts.login.microsoft.badge": {
+    "message": "Официальный"
+  },
+  "accounts.login.microsoft.cta": {
+    "message": "Продолжить с Microsoft"
+  },
   "accounts.login.microsoft.description": {
     "message": "Войдите с аккаунтом Microsoft, чтобы получить доступ к премиум-возможностям"
   },
@@ -77,6 +98,12 @@
   "accounts.login.offline-form.title": {
     "message": "Создать офлайн-профиль"
   },
+  "accounts.login.offline.badge": {
+    "message": "Локальный"
+  },
+  "accounts.login.offline.cta": {
+    "message": "Создать офлайн-профиль"
+  },
   "accounts.login.offline.description": {
     "message": "Играйте без аккаунта Microsoft с помощью офлайн-аутентификации"
   },
@@ -95,8 +122,23 @@
   "accounts.login.offline.feature.singleplayer": {
     "message": "Одиночные миры"
   },
+  "accounts.login.offline.preview-placeholder": {
+    "message": "Игрок"
+  },
+  "accounts.login.offline.rule-characters": {
+    "message": "Латиница, цифры и _"
+  },
+  "accounts.login.offline.rule-length": {
+    "message": "От 3 до 16 символов"
+  },
+  "accounts.login.offline.skin-note": {
+    "message": "Вы сможете выбрать локальный скин для этого профиля на странице «Скины»."
+  },
   "accounts.login.offline.title": {
     "message": "Офлайн-режим"
+  },
+  "accounts.login.offline.username-hint": {
+    "message": "Формат: 3–16 латинских букв, цифр или символов подчёркивания."
   },
   "accounts.login.opening-microsoft": {
     "message": "Открытие входа через Microsoft..."
@@ -422,6 +464,36 @@
   "app.browse.server.installing": {
     "message": "Установка"
   },
+  "app.bulk-update.available": {
+    "message": "Обновлений: {count}"
+  },
+  "app.bulk-update.checking": {
+    "message": "Проверка обновлений во всех установленных сборках..."
+  },
+  "app.bulk-update.header": {
+    "message": "Обновление модов во всех сборках"
+  },
+  "app.bulk-update.queued-badge": {
+    "message": "В очереди"
+  },
+  "app.bulk-update.queued.text": {
+    "message": "Запущены задачи обновления для сборок: {count}."
+  },
+  "app.bulk-update.queued.title": {
+    "message": "Массовое обновление запущено"
+  },
+  "app.bulk-update.rescan": {
+    "message": "Проверить снова"
+  },
+  "app.bulk-update.up-to-date.description": {
+    "message": "Для установленных модов, ресурспаков и шейдеров Modrinth обновлений не найдено."
+  },
+  "app.bulk-update.up-to-date.title": {
+    "message": "Всё актуально"
+  },
+  "app.bulk-update.update-selected": {
+    "message": "Обновить {mods} шт. в {instances} сборках"
+  },
   "app.content-install.no-compatible-versions": {
     "message": "Не найдено доступных версий, совместимых с {compatibilityLabel}. Выберите версию для установки вручную. Зависимости не будут установлены автоматически."
   },
@@ -439,6 +511,57 @@
   },
   "app.content.sync-resource-packs-disabled": {
     "message": "Сначала включите синхронизацию наборов ресурсов."
+  },
+  "app.crash-diagnostics.analyzing": {
+    "message": "Анализ последнего краш-лога и журналов..."
+  },
+  "app.crash-diagnostics.causes": {
+    "message": "Вероятные причины"
+  },
+  "app.crash-diagnostics.copied": {
+    "message": "Скопировано"
+  },
+  "app.crash-diagnostics.copy-report": {
+    "message": "Скопировать безопасный отчёт"
+  },
+  "app.crash-diagnostics.disable-mod": {
+    "message": "Отключить мод"
+  },
+  "app.crash-diagnostics.excerpt": {
+    "message": "Фрагмент краш-лога (без личных данных)"
+  },
+  "app.crash-diagnostics.exit-code": {
+    "message": "Код выхода {code}"
+  },
+  "app.crash-diagnostics.header": {
+    "message": "Диагностика сбоя — {name}"
+  },
+  "app.crash-diagnostics.increase-ram": {
+    "message": "Увеличить RAM до {mb} МБ"
+  },
+  "app.crash-diagnostics.mod-disabled": {
+    "message": "Отключён"
+  },
+  "app.crash-diagnostics.mod-disabled.title": {
+    "message": "Мод отключён"
+  },
+  "app.crash-diagnostics.open-java-hint": {
+    "message": "Проверьте версию Java в настройках сборки"
+  },
+  "app.crash-diagnostics.open-logs": {
+    "message": "Открыть полные логи"
+  },
+  "app.crash-diagnostics.ram-updated.text": {
+    "message": "Максимальный объём памяти сборки установлен на {mb} МБ."
+  },
+  "app.crash-diagnostics.ram-updated.title": {
+    "message": "Выделенная память обновлена"
+  },
+  "app.crash-diagnostics.report-copied": {
+    "message": "Очищенный отчёт о сбое скопирован в буфер обмена"
+  },
+  "app.crash-diagnostics.suspected-mods": {
+    "message": "Подозреваемые моды"
   },
   "app.debug-export.canceling": {
     "message": "Отмена экспорта..."
@@ -596,6 +719,12 @@
   "app.features-settings.show-jump-in.title": {
     "message": "Показывать недавние сборки и миры"
   },
+  "app.features-settings.show-modrinth-hosting.description": {
+    "message": "Показывать раздел серверов Modrinth Hosting в левой боковой панели."
+  },
+  "app.features-settings.show-modrinth-hosting.title": {
+    "message": "Показывать Modrinth Hosting в боковой панели"
+  },
   "app.features-settings.show-screenshots-tab.title": {
     "message": "Показывать вкладку скриншотов в сборках"
   },
@@ -619,6 +748,78 @@
   },
   "app.features-settings.sync-across-devices.title": {
     "message": "Синхронизировать настройки между устройствами"
+  },
+  "app.fewrinth-pack.cancel": {
+    "message": "Прервать ожидание"
+  },
+  "app.fewrinth-pack.cf-watch.description": {
+    "message": "Некоторые авторы модов запрещают автоматическое скачивание. Откройте ссылки ниже в браузере — Fewrinth следит за папкой «Загрузки» и подхватит каждый файл сразу после завершения скачивания."
+  },
+  "app.fewrinth-pack.cf-watch.matched": {
+    "message": "Подхвачен"
+  },
+  "app.fewrinth-pack.cf-watch.open-all": {
+    "message": "Открыть все оставшиеся ({count})"
+  },
+  "app.fewrinth-pack.cf-watch.open-page": {
+    "message": "Скачать"
+  },
+  "app.fewrinth-pack.cf-watch.title": {
+    "message": "Требуется ручная загрузка с CurseForge ({done}/{total})"
+  },
+  "app.fewrinth-pack.cf-watch.waiting": {
+    "message": "Ожидание..."
+  },
+  "app.fewrinth-pack.close": {
+    "message": "Готово"
+  },
+  "app.fewrinth-pack.import.choose-file": {
+    "message": "Выбрать файл (.json, .zip, .mrpack)"
+  },
+  "app.fewrinth-pack.import.description": {
+    "message": "Импортируйте лёгкий манифест fewrinth.json, архив Modrinth .mrpack или сборку CurseForge .zip. Общие файлы подключаются жёсткими ссылками через CAS, а ограниченные моды CurseForge автоматически подхватываются из папки «Загрузки»."
+  },
+  "app.fewrinth-pack.import.done-title": {
+    "message": "Сборка импортирована"
+  },
+  "app.fewrinth-pack.import.header": {
+    "message": "Импорт сборки или fewrinth.json"
+  },
+  "app.fewrinth-pack.import.instance-name": {
+    "message": "Название сборки (необязательно)"
+  },
+  "app.fewrinth-pack.import.instance-name-placeholder": {
+    "message": "Оставьте пустым, чтобы взять имя из файла"
+  },
+  "app.fewrinth-pack.import.no-file": {
+    "message": "Файл не выбран"
+  },
+  "app.fewrinth-pack.import.start": {
+    "message": "Импортировать сборку"
+  },
+  "app.fewrinth-pack.open-instance": {
+    "message": "Открыть сборку"
+  },
+  "app.fewrinth-pack.running.resolving": {
+    "message": "Загрузка и размещение файлов в CAS..."
+  },
+  "app.fewrinth-pack.stat.failed": {
+    "message": "Ошибки"
+  },
+  "app.fewrinth-pack.stat.fetched": {
+    "message": "Скачано"
+  },
+  "app.fewrinth-pack.stat.linked": {
+    "message": "Связано (CAS)"
+  },
+  "app.fewrinth-pack.stat.skipped": {
+    "message": "Актуально"
+  },
+  "app.fewrinth-pack.sync.done-title": {
+    "message": "Манифест синхронизирован"
+  },
+  "app.fewrinth-pack.sync.header": {
+    "message": "Синхронизация {name}"
   },
   "app.file-download.canceling": {
     "message": "Отмена скачивания..."
@@ -721,6 +922,54 @@
   },
   "app.install.phase.running_loader_processors": {
     "message": "Запуск процессоров загрузчика"
+  },
+  "app.instance-compare.copy-a-to-b": {
+    "message": "Копировать выбранное A → B ({count})"
+  },
+  "app.instance-compare.copy-b-to-a": {
+    "message": "Копировать выбранное B → A ({count})"
+  },
+  "app.instance-compare.different-versions": {
+    "message": "Разные версии ({count})"
+  },
+  "app.instance-compare.header": {
+    "message": "Сравнение и перенос между сборками"
+  },
+  "app.instance-compare.identical": {
+    "message": "Совпадающих элементов: {count}"
+  },
+  "app.instance-compare.left": {
+    "message": "Сборка A"
+  },
+  "app.instance-compare.modified-configs": {
+    "message": "Отличаются в обеих ({count})"
+  },
+  "app.instance-compare.need-two": {
+    "message": "Выберите две разные сборки, чтобы сравнить моды и файлы конфигурации."
+  },
+  "app.instance-compare.no-differences": {
+    "message": "Отличий в этой категории не найдено."
+  },
+  "app.instance-compare.only-in": {
+    "message": "Только в «{name}» ({count})"
+  },
+  "app.instance-compare.right": {
+    "message": "Сборка B"
+  },
+  "app.instance-compare.select": {
+    "message": "Выберите сборку..."
+  },
+  "app.instance-compare.tab.configs": {
+    "message": "Конфиги"
+  },
+  "app.instance-compare.tab.content": {
+    "message": "Моды и паки"
+  },
+  "app.instance-compare.transfer.text": {
+    "message": "Скопировано файлов ({count}) в «{target}»."
+  },
+  "app.instance-compare.transfer.title": {
+    "message": "Файлы перенесены"
   },
   "app.instance.action.add-content": {
     "message": "Добавить контент"
@@ -866,6 +1115,9 @@
   "app.instance.content.managed-content.shared-header": {
     "message": "Совместный контент"
   },
+  "app.instance.logs.analyze-crash": {
+    "message": "Диагностика последнего сбоя"
+  },
   "app.instance.modpack-already-installed.body": {
     "message": "Выбранное содержимое уже установлено в сборке <bold>{instanceName}</bold>. Создать копию?"
   },
@@ -889,6 +1141,9 @@
   },
   "app.instance.mods.project-was-added": {
     "message": "«{name}» добавлен"
+  },
+  "app.instance.mods.projects-were-added": {
+    "message": "Добавлено проектов: {count}"
   },
   "app.instance.mods.share-text": {
     "message": "Что в моей сборке:"
@@ -934,6 +1189,9 @@
   },
   "app.instance.share.invite-modal.user-limit-reached": {
     "message": "Достигнут лимит в {limit} пользователей."
+  },
+  "app.instance.share.limit-reached.description": {
+    "message": "Вы уже поделились максимальным количеством сборок ({limit})."
   },
   "app.instance.share.limit-reached.heading": {
     "message": "Достигнут лимит совместных сборок"
@@ -1117,6 +1375,9 @@
   },
   "app.instance.worlds.remove-server-modal.warning-header": {
     "message": "Удаление {name}"
+  },
+  "app.instance.worlds.search-worlds-placeholder": {
+    "message": "Поиск среди {count} миров..."
   },
   "app.java-detection.cancel": {
     "message": "Отмена"
@@ -1490,6 +1751,9 @@
   "app.library.selection.removing-shared-instances": {
     "message": "Удаление выбранных совместных сборок"
   },
+  "app.library.selection.selected-count": {
+    "message": "Выбрано: {count}"
+  },
   "app.library.sort.date-created": {
     "message": "Дата создания"
   },
@@ -1516,6 +1780,15 @@
   },
   "app.library.title": {
     "message": "Библиотека"
+  },
+  "app.library.tools.compare": {
+    "message": "Сравнить"
+  },
+  "app.library.tools.import-pack": {
+    "message": "Импорт сборки"
+  },
+  "app.library.tools.update-all": {
+    "message": "Обновить всё"
   },
   "app.library.unpublish-and-leave-shared-instances.modal.admonition-body": {
     "message": "{unpublishCount, plural, one {# совместная сборка будет удалена с серверов Modrinth, а её пользователи} other {# совместной сборки будут удалены с серверов Modrinth, а их пользователи}} перестанут получать изменения. {leaveCount, plural, one {Вы потеряете доступ к другой совместной сборке и вам потребуется новое приглашение для повторного присоединения.} other {Вы потеряете доступ к другим # совместным сборкам и потребуется будет новое приглашение для повторного присоединения.}} Все они удалятся из вашей библиотеки."
@@ -1604,6 +1877,9 @@
   "app.modal.install-to-play.reviewed-files": {
     "message": "Файлы, не опубликованные на Modrinth, не проходят проверку."
   },
+  "app.modal.install-to-play.sandbox-and-install": {
+    "message": "В песочницу и установить"
+  },
   "app.modal.install-to-play.shared-instance": {
     "message": "Сборка"
   },
@@ -1663,6 +1939,9 @@
   },
   "app.modal.update-to-play.update-required": {
     "message": "Требуется обновление"
+  },
+  "app.modal.update-to-play.update-required-description": {
+    "message": "Для игры в <name>{name}</name> требуется обновление. Обновите сборку до последней версии, чтобы запустить игру."
   },
   "app.nav.add-account": {
     "message": "Добавить аккаунт"
@@ -1916,6 +2195,9 @@
   "app.screenshots.selection.remove-from-group": {
     "message": "Удалить из группы"
   },
+  "app.screenshots.selection.selected-count": {
+    "message": "Выбрано: {count}"
+  },
   "app.screenshots.selection.zip-archive": {
     "message": "Архив ZIP"
   },
@@ -1951,6 +2233,54 @@
   },
   "app.settings.app-version": {
     "message": "Fewrinth {version}"
+  },
+  "app.settings.cas.description": {
+    "message": "Храните общие моды, ресурспаки и шейдеры в одном экземпляре и подключайте их жёсткими ссылками через манифесты fewrinth.json."
+  },
+  "app.settings.cas.gc": {
+    "message": "Очистить CAS (GC)"
+  },
+  "app.settings.cas.gc-running": {
+    "message": "Очистка..."
+  },
+  "app.settings.cas.gc-success.freed": {
+    "message": "Удалено неиспользуемых объектов: {count}, освобождено {size}."
+  },
+  "app.settings.cas.gc-success.nothing": {
+    "message": "Неиспользуемых объектов CAS не найдено."
+  },
+  "app.settings.cas.gc-success.title": {
+    "message": "Очистка CAS завершена"
+  },
+  "app.settings.cas.index-success.text": {
+    "message": "Проиндексировано сборок: {instances}, связано файлов: {linked}."
+  },
+  "app.settings.cas.index-success.title": {
+    "message": "Сборки проиндексированы в CAS"
+  },
+  "app.settings.cas.links-across": {
+    "message": "Ссылок: {links, number} · Сборок: {instances, number}"
+  },
+  "app.settings.cas.objects-count": {
+    "message": "Объектов: {count, number}"
+  },
+  "app.settings.cas.optimize": {
+    "message": "Дедуплицировать сборки"
+  },
+  "app.settings.cas.optimizing": {
+    "message": "Индексация..."
+  },
+  "app.settings.cas.saved-space": {
+    "message": "Сэкономлено дедупликацией"
+  },
+  "app.settings.cas.stored-objects": {
+    "message": "Объектов в CAS"
+  },
+  "app.settings.cas.title": {
+    "message": "Дедупликация Fewrinth CAS"
+  },
+  "app.settings.cas.unreferenced": {
+    "message": "Неиспользуемые в CAS"
   },
   "app.settings.default-instance-options.environment-variables.description": {
     "message": "Переменные среды при запуске игры."
@@ -3257,6 +3587,93 @@
   "app.settings.resource-management.store.unused.label": {
     "message": "Лишний"
   },
+  "app.settings.sandbox.description": {
+    "message": "Запускайте сборки в песочнице, чтобы ограничить доступ модов к системе."
+  },
+  "app.settings.sandbox.disable.confirm": {
+    "message": "Отключить песочницу"
+  },
+  "app.settings.sandbox.disable.description": {
+    "message": "Если кто-то в сети или какой-то мод просит отключить песочницу, возможно, он пытается получить доступ к вашим личным данным. Перед отключением подтвердите, что понимаете указанные ниже риски."
+  },
+  "app.settings.sandbox.disable.header": {
+    "message": "Отключить песочницу?"
+  },
+  "app.settings.sandbox.disable.help": {
+    "message": "Если у вас есть вопросы, <support>свяжитесь с поддержкой</support> или прочитайте нашу <article>справочную статью</article> перед продолжением."
+  },
+  "app.settings.sandbox.disable.risk.account.description": {
+    "message": "Злоумышленник может получить доступ к вашему аккаунту, выдавать себя за вас или заблокировать вам вход."
+  },
+  "app.settings.sandbox.disable.risk.account.title": {
+    "message": "Захватить ваш аккаунт Minecraft"
+  },
+  "app.settings.sandbox.disable.risk.files.description": {
+    "message": "Ваши документы, фотографии и другие файлы могут быть украдены или удалены."
+  },
+  "app.settings.sandbox.disable.risk.files.title": {
+    "message": "Читать, изменять или удалять ваши файлы"
+  },
+  "app.settings.sandbox.disable.risk.passwords.description": {
+    "message": "Ваши пароли из браузера, данные Discord и банковские учётные данные могут быть украдены."
+  },
+  "app.settings.sandbox.disable.risk.passwords.title": {
+    "message": "Украсть ваши пароли и логины"
+  },
+  "app.settings.sandbox.disable.risks-title": {
+    "message": "Вредоносный мод может:"
+  },
+  "app.settings.sandbox.documents": {
+    "message": "Доступ только на чтение к папке «Документы»"
+  },
+  "app.settings.sandbox.documents.description": {
+    "message": "Разрешает модам читать файлы в вашей папке «Документы»."
+  },
+  "app.settings.sandbox.downloads": {
+    "message": "Доступ только на чтение к папке «Загрузки»"
+  },
+  "app.settings.sandbox.downloads.description": {
+    "message": "Разрешает модам читать файлы в вашей папке «Загрузки»."
+  },
+  "app.settings.sandbox.folders": {
+    "message": "Доступ к другим папкам"
+  },
+  "app.settings.sandbox.folders.add": {
+    "message": "Добавить"
+  },
+  "app.settings.sandbox.folders.browse": {
+    "message": "Выбрать папку"
+  },
+  "app.settings.sandbox.folders.description": {
+    "message": "Разрешает модам читать и изменять выбранные вами файлы. Добавляйте только те папки, которым вы готовы предоставить доступ."
+  },
+  "app.settings.sandbox.folders.placeholder": {
+    "message": "Путь к папке..."
+  },
+  "app.settings.sandbox.info": {
+    "message": "Песочница изолирует Minecraft, ограничивая моды системными файлами, папкой .minecraft и разрешениями, указанными ниже. Некоторые моды могут не работать, если песочница блокирует нужный им доступ. <link>Подробнее</link>"
+  },
+  "app.settings.sandbox.instance.description": {
+    "message": "Запускать эту сборку в песочнице, чтобы ограничить доступ модов к системе."
+  },
+  "app.settings.sandbox.instance.title": {
+    "message": "Запускать сборку в песочнице"
+  },
+  "app.settings.sandbox.network": {
+    "message": "Доступ к сети"
+  },
+  "app.settings.sandbox.network.description": {
+    "message": "Разрешает подключения к интернету, многопользовательским серверам и онлайн-сервисам."
+  },
+  "app.settings.sandbox.settings-title": {
+    "message": "Настройки песочницы"
+  },
+  "app.settings.sandbox.title": {
+    "message": "Песочница для сборок"
+  },
+  "app.settings.sandbox.unavailable": {
+    "message": "Песочница недоступна в этой системе, поэтому сборки, которым она требуется, не запустятся: {reason}"
+  },
   "app.settings.sidebar.label.instance-defaults": {
     "message": "Предустановки игры"
   },
@@ -3505,6 +3922,9 @@
   },
   "app.settings.tabs.resources": {
     "message": "Ресурсы"
+  },
+  "app.settings.tabs.sandbox": {
+    "message": "Песочница"
   },
   "app.settings.tabs.syncing": {
     "message": "Синхронизация"
@@ -4172,6 +4592,9 @@
   "instance.edit-world.title": {
     "message": "Настройка мира"
   },
+  "instance.files.adding-files": {
+    "message": "Добавление файлов ({completed}/{total})"
+  },
   "instance.files.managed-content-read-only": {
     "message": "Управляйте установленным контентом через вкладку Контент"
   },
@@ -4207,6 +4630,21 @@
   },
   "instance.settings.sidebar.label.instance": {
     "message": "Сборка"
+  },
+  "instance.settings.source.app-settings": {
+    "message": "Настройки приложения"
+  },
+  "instance.settings.source.customize": {
+    "message": "Настроить"
+  },
+  "instance.settings.source.reset-to-defaults": {
+    "message": "Сбросить к настройкам приложения"
+  },
+  "instance.settings.source.using-app-defaults": {
+    "message": "Используются значения по умолчанию из настроек приложения."
+  },
+  "instance.settings.source.using-custom": {
+    "message": "Используются индивидуальные настройки для этой сборки"
   },
   "instance.settings.synced-options.data-override": {
     "message": "Отключить это переопределение для редактирования синхронизированных данных."
@@ -4349,6 +4787,9 @@
   "instance.settings.tabs.hooks.pre-launch.enter": {
     "message": "Введите команду перед запуском..."
   },
+  "instance.settings.tabs.hooks.settings-heading": {
+    "message": "Настройки хуков запуска"
+  },
   "instance.settings.tabs.hooks.variables.description": {
     "message": "Команды выполняются в рабочем каталоге сборки. Переменные:"
   },
@@ -4418,8 +4859,50 @@
   "instance.settings.tabs.java.recommended-java-version": {
     "message": "Для версии Minecraft этой сборки рекомендуется Java {version}."
   },
+  "instance.settings.tabs.java.settings-heading": {
+    "message": "Настройки Java и памяти"
+  },
   "instance.settings.tabs.maintenance": {
     "message": "Резервные копии и состояние"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.before-launch": {
+    "message": "Создавать снимок перед каждым запуском"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.description": {
+    "message": "Автоматическое резервное копирование перед запуском или по расписанию. Автоматически удаляются только авто-снимки — ручные всегда сохраняются."
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.enable": {
+    "message": "Включить авто-снимки"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.interval-days": {
+    "message": "Или раз в N дней (0 = выкл.)"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.max-keep": {
+    "message": "Хранить последних авто-снимков"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.reset-global": {
+    "message": "По умолчанию"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.save-global": {
+    "message": "Сохранить для всех сборок"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.save-instance": {
+    "message": "Сохранить для этой сборки"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.saved": {
+    "message": "Политика авто-снимков сохранена"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.title": {
+    "message": "Авто-снимки и политика хранения"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.using-global": {
+    "message": "Глобальные настройки"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.using-override": {
+    "message": "Индивидуально для сборки"
+  },
+  "instance.settings.tabs.maintenance.diagnostics.analyze-crash": {
+    "message": "Диагностика сбоя"
   },
   "instance.settings.tabs.maintenance.diagnostics.export": {
     "message": "Экспорт диагностики"
@@ -4465,6 +4948,36 @@
   },
   "instance.settings.tabs.maintenance.health.title": {
     "message": "Состояние экземпляра"
+  },
+  "instance.settings.tabs.maintenance.manifest.description": {
+    "message": "Экспортируйте лёгкий fewrinth.json без упаковки гигабайтов модов или синхронизируйте файлы через CAS."
+  },
+  "instance.settings.tabs.maintenance.manifest.export-json": {
+    "message": "Экспорт fewrinth.json"
+  },
+  "instance.settings.tabs.maintenance.manifest.exported": {
+    "message": "fewrinth.json экспортирован"
+  },
+  "instance.settings.tabs.maintenance.manifest.index-cas": {
+    "message": "Индексировать в CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.indexed": {
+    "message": "Сборка проиндексирована в CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.none": {
+    "message": "Для этой сборки ещё не создан fewrinth.json."
+  },
+  "instance.settings.tabs.maintenance.manifest.sync-cas": {
+    "message": "Синхронизировать"
+  },
+  "instance.settings.tabs.maintenance.manifest.title": {
+    "message": "Портативный манифест (fewrinth.json) и CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.tracked": {
+    "message": "Файлов в манифесте: {count}"
+  },
+  "instance.settings.tabs.maintenance.snapshots.auto-badge": {
+    "message": "Авто"
   },
   "instance.settings.tabs.maintenance.snapshots.create": {
     "message": "Создать снимок"
@@ -4580,8 +5093,17 @@
   "instance.settings.tabs.maintenance.snapshots.title": {
     "message": "Снимки"
   },
+  "instance.settings.tabs.sandbox": {
+    "message": "Песочница"
+  },
+  "instance.settings.tabs.sandbox.settings-heading": {
+    "message": "Настройки песочницы"
+  },
   "instance.settings.tabs.sharing": {
     "message": "Доступ"
+  },
+  "instance.settings.tabs.synced-options.app-settings": {
+    "message": "Настройки приложения"
   },
   "instance.settings.tabs.synced-options.command-history": {
     "message": "Рассинхронизация истории команд"
@@ -4609,6 +5131,9 @@
   },
   "instance.settings.tabs.synced-options.game-settings.disabled-in-app": {
     "message": "Синхронизация настроек игры отключена в настройках приложения."
+  },
+  "instance.settings.tabs.synced-options.heading": {
+    "message": "Синхронизируемые настройки"
   },
   "instance.settings.tabs.synced-options.hotbars-conflict.backup-description": {
     "message": "Заменённые инструменты будут сохранены в резервной копии."
@@ -4657,6 +5182,9 @@
   },
   "instance.settings.tabs.window.label": {
     "message": "Окно"
+  },
+  "instance.settings.tabs.window.settings-heading": {
+    "message": "Настройки окна"
   },
   "instance.settings.tabs.window.width": {
     "message": "Ширина"
@@ -4938,10 +5466,13 @@
     "message": "Отображение"
   },
   "skins.elyby.description": {
-    "message": "Ваш скин и плащ Ely.by применяются в игре автоматически. Ely.by управляет скинами на своём сайте, поэтому меняйте их там."
+    "message": "Ваш скин и плащ загружаются напрямую с Ely.by и автоматически применяются в игре. Измените их на сайте ely.by и нажмите «Обновить»."
   },
   "skins.elyby.manage": {
     "message": "Управлять на Ely.by"
+  },
+  "skins.elyby.refresh": {
+    "message": "Обновить с Ely.by"
   },
   "skins.elyby.title": {
     "message": "Скины и плащи Ely.by"
@@ -4950,9 +5481,21 @@
     "message": "Добавить аккаунт"
   },
   "skins.offline.description": {
-    "message": "Скины загружаются с Mojang, поэтому нужен аккаунт Microsoft или Ely.by. Офлайн-аккаунт подходит для игры."
+    "message": "Ваш скин сохраняется локально для предпросмотра и аватара в Fewrinth. Вы также можете экспортировать его как ресурспак для любой одиночной сборки."
+  },
+  "skins.offline.export-pack": {
+    "message": "Экспорт в ресурспак"
+  },
+  "skins.offline.export-select": {
+    "message": "Выберите сборку..."
+  },
+  "skins.offline.export-success.text": {
+    "message": "Включите «fewrinth-offline-skin.zip» в наборах ресурсов Minecraft ({path})."
+  },
+  "skins.offline.export-success.title": {
+    "message": "Ресурспак со скином создан"
   },
   "skins.offline.title": {
-    "message": "Офлайн-аккаунт"
+    "message": "Локальные скины (офлайн)"
   }
 }

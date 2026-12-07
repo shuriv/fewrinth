@@ -446,6 +446,9 @@
   "content.confirm-deletion.admonition-header": {
     "defaultMessage": "Предупреждение об удалении"
   },
+  "content.confirm-deletion.delete-button": {
+    "defaultMessage": "Удалить ({count, number}) {itemType}"
+  },
   "content.confirm-deletion.header": {
     "defaultMessage": "Удалить {itemType}"
   },
@@ -521,6 +524,9 @@
   "content.dependency-warning.affected-dependents-label": {
     "defaultMessage": "{count, plural, =1 {Зависимый проект} other {Зависимые проекты}}"
   },
+  "content.dependency-warning.bulk-admonition-body": {
+    "defaultMessage": "Некоторые выбранные проекты установлены как зависимости. Их удаление может нарушить работу {context} или остановить загрузку зависимого контента."
+  },
   "content.dependency-warning.context.instance": {
     "defaultMessage": "сборка"
   },
@@ -542,11 +548,20 @@
   "content.dependency-warning.effect-dependent-content": {
     "defaultMessage": "Зависимый контент может не загрузиться или отключиться"
   },
+  "content.dependency-warning.effect-instance": {
+    "defaultMessage": "{context} может вылетать, не запускаться или работать некорректно"
+  },
   "content.dependency-warning.header": {
     "defaultMessage": "Предупреждение о зависимостях"
   },
+  "content.dependency-warning.single-admonition-body": {
+    "defaultMessage": "{project} установлен как зависимость. Его удаление может нарушить работу {context} или остановить загрузку зависимого контента."
+  },
   "content.dependency-warning.what-happens-label": {
     "defaultMessage": "Что произойдёт?"
+  },
+  "content.diff-modal.added-count": {
+    "defaultMessage": "Добавлено: {count}"
   },
   "content.diff-modal.config-file-count": {
     "defaultMessage": "{count, plural, one {# файл настройки} few {# файла настроек} other {# файлов настроек}}"
@@ -605,8 +620,17 @@
   "content.diff-modal.no-content-changes": {
     "defaultMessage": "Нет изменений контента"
   },
+  "content.diff-modal.removed-count": {
+    "defaultMessage": "Удалено: {count}"
+  },
+  "content.diff-modal.removed-disabled-count": {
+    "defaultMessage": "Удалено (отключённых): {count}"
+  },
   "content.diff-modal.reviewed-files": {
     "defaultMessage": "Файлы не c Modrinth не проверяются."
+  },
+  "content.diff-modal.sandbox-and-install": {
+    "defaultMessage": "В песочницу и установить"
   },
   "content.diff-modal.unknown-content-body": {
     "defaultMessage": "Часть файлов на сервере не удалось распознать, изменения могут повлиять на их работу."
@@ -619,6 +643,9 @@
   },
   "content.diff-modal.unknown-project": {
     "defaultMessage": "Неизвестно"
+  },
+  "content.diff-modal.updated-count": {
+    "defaultMessage": "Обновлено: {count}"
   },
   "content.enabled-for.description": {
     "defaultMessage": "Выберите, где контент включён. Переключайте его через «Действия»."
@@ -691,6 +718,9 @@
   },
   "content.inline-backup.shift-click-hint": {
     "defaultMessage": "Удерживайте Shift при нажатии, чтобы пропустить подтверждение."
+  },
+  "content.inline-backup.warning-body": {
+    "defaultMessage": "Рекомендуем создать резервную копию перед продолжением, чтобы при необходимости восстановить {type}."
   },
   "content.inline-backup.world-label": {
     "defaultMessage": "мир"
@@ -821,6 +851,9 @@
   "content.page-layout.please-wait": {
     "defaultMessage": "Подождите"
   },
+  "content.page-layout.search-placeholder": {
+    "defaultMessage": "Поиск среди {count, number} {contentType}..."
+  },
   "content.page-layout.share.file-names": {
     "defaultMessage": "Названия файлов"
   },
@@ -863,17 +896,44 @@
   "content.selection-bar.all-already-enabled": {
     "defaultMessage": "Все выбранные проекты уже включены"
   },
+  "content.selection-bar.bulk.deleting": {
+    "defaultMessage": "Удаление {progress}/{total} {contentType}..."
+  },
+  "content.selection-bar.bulk.deleting-count": {
+    "defaultMessage": "Удалить {count, number} {contentType}"
+  },
   "content.selection-bar.bulk.deleting-waiting": {
     "defaultMessage": "Удаление проектов..."
+  },
+  "content.selection-bar.bulk.disabling": {
+    "defaultMessage": "Отключение {progress}/{total} {contentType}..."
+  },
+  "content.selection-bar.bulk.disabling-count": {
+    "defaultMessage": "Отключить {count, number} {contentType}"
   },
   "content.selection-bar.bulk.disabling-waiting": {
     "defaultMessage": "Отключение проектов..."
   },
+  "content.selection-bar.bulk.enabling": {
+    "defaultMessage": "Включение {progress}/{total} {contentType}..."
+  },
+  "content.selection-bar.bulk.enabling-count": {
+    "defaultMessage": "Включить {count, number} {contentType}"
+  },
   "content.selection-bar.bulk.enabling-waiting": {
     "defaultMessage": "Включение проектов..."
   },
+  "content.selection-bar.bulk.updating": {
+    "defaultMessage": "Обновление {progress}/{total} {contentType}..."
+  },
+  "content.selection-bar.bulk.updating-count": {
+    "defaultMessage": "Обновить {count, number} {contentType}"
+  },
   "content.selection-bar.bulk.updating-waiting": {
     "defaultMessage": "Обновление проектов..."
+  },
+  "content.selection-bar.selected-count": {
+    "defaultMessage": "Выбрано: {count, number} ({contentType})"
   },
   "content.selection-bar.selected-count-simple": {
     "defaultMessage": "Выбрано: {count, number}"
@@ -1550,8 +1610,20 @@
   "files.conflict-modal.overwrite-many-warning": {
     "defaultMessage": "При продолжении более 100 файлов будут перезаписаны; вот некоторые из них."
   },
+  "files.conflict-modal.overwrite-warning": {
+    "defaultMessage": "Следующие файлы ({count}) уже существуют на сервере и будут перезаписаны при распаковке."
+  },
+  "files.conflict-modal.overwritten-count": {
+    "defaultMessage": "Перезаписано: {count}"
+  },
   "files.conflict-modal.warning-header": {
     "defaultMessage": "Файлы будут перезаписаны"
+  },
+  "files.create-modal.create-button": {
+    "defaultMessage": "Создать ({type})"
+  },
+  "files.create-modal.header": {
+    "defaultMessage": "Создать {type}"
   },
   "files.create-modal.placeholder-directory": {
     "defaultMessage": "Например: my-folder"
@@ -1612,6 +1684,9 @@
   },
   "files.editor.find-in-file": {
     "defaultMessage": "Найти"
+  },
+  "files.editor.find-match-count": {
+    "defaultMessage": "{current} из {total}"
   },
   "files.editor.find-next-match": {
     "defaultMessage": "Следующее совпадение"
@@ -1711,6 +1786,9 @@
   },
   "files.layout.extraction-started-title": {
     "defaultMessage": "Извлечение началось"
+  },
+  "files.layout.selected-count": {
+    "defaultMessage": "Выбрано: {count}"
   },
   "files.layout.unsaved-changes": {
     "defaultMessage": "Изменения не сохранены."
@@ -2206,6 +2284,9 @@
   },
   "hosting.specs.gb-storage": {
     "defaultMessage": "{storage} ГБ диска"
+  },
+  "hosting.specs.shared-cpus": {
+    "defaultMessage": "{cpus} общих vCPU"
   },
   "icon-select.edit": {
     "defaultMessage": "Изменить иконку"
@@ -3383,6 +3464,9 @@
   "markdown-editor.max-length.unlimited": {
     "defaultMessage": "без ограничений"
   },
+  "markdown-editor.max-length.value": {
+    "defaultMessage": "{currentLength}/{maxLength}"
+  },
   "markdown-editor.placeholder": {
     "defaultMessage": "Напишите что‑нибудь..."
   },
@@ -4277,6 +4361,9 @@
   "project.disclosure.derivative-work.show-fewer": {
     "defaultMessage": "Показать меньше"
   },
+  "project.disclosure.derivative-work.show-more": {
+    "defaultMessage": "Показать ещё {count}"
+  },
   "project.disclosure.derivative-work.title": {
     "defaultMessage": "Производная работа от:"
   },
@@ -4369,6 +4456,9 @@
   },
   "project.game-awards.category.best-user-creation": {
     "defaultMessage": "Лучшее творение сообщества"
+  },
+  "project.game-awards.days-left": {
+    "defaultMessage": "{days, plural, one {Остался # день} few {Осталось # дня} many {Осталось # дней} other {Осталось # дня}}"
   },
   "project.game-awards.event-name": {
     "defaultMessage": "The Game Awards {year}"
@@ -6836,6 +6926,9 @@
   "servers.play.players.revoke-access-for": {
     "defaultMessage": "Отозвать доступ у {username}"
   },
+  "servers.play.players.search-users": {
+    "defaultMessage": "Поиск среди {count} пользователей..."
+  },
   "servers.play.players.title": {
     "defaultMessage": "Приглашенные игроки"
   },
@@ -7637,6 +7730,9 @@
   "sharing.invite-players-modal.expiry-label": {
     "defaultMessage": "Срок действия"
   },
+  "sharing.invite-players-modal.friends-heading": {
+    "defaultMessage": "Ваши друзья — {count}"
+  },
   "sharing.invite-players-modal.heading": {
     "defaultMessage": "Пригласите игроков"
   },
@@ -8246,6 +8342,15 @@
   "ui.stacked-admonitions.dismiss-all": {
     "defaultMessage": "Закрыть всё"
   },
+  "unknown-file-sandbox-notice.description": {
+    "defaultMessage": "Песочница изолирует Minecraft, ограничивая моды системными файлами, папкой .minecraft и разрешениями, указанными ниже. Некоторые моды могут не работать, если песочница блокирует нужный им доступ."
+  },
+  "unknown-file-sandbox-notice.learn-more": {
+    "defaultMessage": "Подробнее"
+  },
+  "unknown-file-sandbox-notice.title": {
+    "defaultMessage": "Ограничьте доступ модов с помощью песочницы"
+  },
   "unknown-file-warning-modal.dont-install": {
     "defaultMessage": "Не устанавливать"
   },
@@ -8275,6 +8380,9 @@
   },
   "unknown-file-warning-modal.reviewed-files": {
     "defaultMessage": "Файлы не c Modrinth не проверяются."
+  },
+  "unknown-file-warning-modal.sandbox-and-install": {
+    "defaultMessage": "В песочницу и установить"
   },
   "unknown-file-warning-modal.unrecognized-files": {
     "defaultMessage": "Нераспознанные файлы"

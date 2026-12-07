@@ -11,6 +11,12 @@
   "accounts.login.elyby-form.title": {
     "message": "Sign in with Ely.by"
   },
+  "accounts.login.elyby.badge": {
+    "message": "Skins & Auth"
+  },
+  "accounts.login.elyby.cta": {
+    "message": "Continue with Ely.by"
+  },
   "accounts.login.elyby.description": {
     "message": "Sign in with an Ely.by account for skins, capes, and authentication"
   },
@@ -28,6 +34,12 @@
   },
   "accounts.login.elyby.feature.some-premium": {
     "message": "Some premium servers are unavailable"
+  },
+  "accounts.login.elyby.open-site": {
+    "message": "Open Ely.by"
+  },
+  "accounts.login.elyby.panel-note": {
+    "message": "Fewrinth automatically configures authlib-injector on launch so your Ely.by skin and cape work in-game."
   },
   "accounts.login.elyby.password-label": {
     "message": "Password"
@@ -56,6 +68,15 @@
   "accounts.login.header": {
     "message": "Sign in"
   },
+  "accounts.login.loading-hint": {
+    "message": "Please complete authentication if a browser window opened."
+  },
+  "accounts.login.microsoft.badge": {
+    "message": "Official"
+  },
+  "accounts.login.microsoft.cta": {
+    "message": "Continue with Microsoft"
+  },
   "accounts.login.microsoft.description": {
     "message": "Sign in with your Microsoft account to access premium features"
   },
@@ -77,6 +98,12 @@
   "accounts.login.offline-form.title": {
     "message": "Create Offline Profile"
   },
+  "accounts.login.offline.badge": {
+    "message": "Local"
+  },
+  "accounts.login.offline.cta": {
+    "message": "Set up offline profile"
+  },
   "accounts.login.offline.description": {
     "message": "Play without a Microsoft account using offline authentication"
   },
@@ -95,8 +122,23 @@
   "accounts.login.offline.feature.singleplayer": {
     "message": "Single-player worlds"
   },
+  "accounts.login.offline.preview-placeholder": {
+    "message": "Player"
+  },
+  "accounts.login.offline.rule-characters": {
+    "message": "Letters, numbers, underscores"
+  },
+  "accounts.login.offline.rule-length": {
+    "message": "3 to 16 characters"
+  },
+  "accounts.login.offline.skin-note": {
+    "message": "You can customize a local skin for this profile later in the Skins page."
+  },
   "accounts.login.offline.title": {
     "message": "Offline Mode"
+  },
+  "accounts.login.offline.username-hint": {
+    "message": "Format: 3–16 Latin letters, digits, or underscores."
   },
   "accounts.login.opening-microsoft": {
     "message": "Opening Microsoft login..."
@@ -422,6 +464,36 @@
   "app.browse.server.installing": {
     "message": "Installing"
   },
+  "app.bulk-update.available": {
+    "message": "{count} update(s)"
+  },
+  "app.bulk-update.checking": {
+    "message": "Checking all installed instances for updates..."
+  },
+  "app.bulk-update.header": {
+    "message": "Update mods across all instances"
+  },
+  "app.bulk-update.queued-badge": {
+    "message": "Queued"
+  },
+  "app.bulk-update.queued.text": {
+    "message": "Started update jobs for {count} instance(s)."
+  },
+  "app.bulk-update.queued.title": {
+    "message": "Bulk updates started"
+  },
+  "app.bulk-update.rescan": {
+    "message": "Re-check"
+  },
+  "app.bulk-update.up-to-date.description": {
+    "message": "No Modrinth mod, resource pack, or shader updates were found across your instances."
+  },
+  "app.bulk-update.up-to-date.title": {
+    "message": "Everything is up to date"
+  },
+  "app.bulk-update.update-selected": {
+    "message": "Update {mods} item(s) in {instances} instance(s)"
+  },
   "app.content-install.no-compatible-versions": {
     "message": "No available versions match {compatibilityLabel}. Select a version to install anyway. Dependencies will not be installed automatically."
   },
@@ -439,6 +511,57 @@
   },
   "app.content.sync-resource-packs-disabled": {
     "message": "Turn on resource pack syncing in app settings first."
+  },
+  "app.crash-diagnostics.analyzing": {
+    "message": "Analyzing latest crash report and logs..."
+  },
+  "app.crash-diagnostics.causes": {
+    "message": "Likely causes"
+  },
+  "app.crash-diagnostics.copied": {
+    "message": "Copied"
+  },
+  "app.crash-diagnostics.copy-report": {
+    "message": "Copy redacted report"
+  },
+  "app.crash-diagnostics.disable-mod": {
+    "message": "Disable mod"
+  },
+  "app.crash-diagnostics.excerpt": {
+    "message": "Redacted crash excerpt"
+  },
+  "app.crash-diagnostics.exit-code": {
+    "message": "Exit code {code}"
+  },
+  "app.crash-diagnostics.header": {
+    "message": "Crash diagnostics — {name}"
+  },
+  "app.crash-diagnostics.increase-ram": {
+    "message": "Set RAM to {mb} MB"
+  },
+  "app.crash-diagnostics.mod-disabled": {
+    "message": "Disabled"
+  },
+  "app.crash-diagnostics.mod-disabled.title": {
+    "message": "Mod disabled"
+  },
+  "app.crash-diagnostics.open-java-hint": {
+    "message": "Check Java version in instance settings"
+  },
+  "app.crash-diagnostics.open-logs": {
+    "message": "Open full logs"
+  },
+  "app.crash-diagnostics.ram-updated.text": {
+    "message": "Instance max memory set to {mb} MB."
+  },
+  "app.crash-diagnostics.ram-updated.title": {
+    "message": "Allocated memory updated"
+  },
+  "app.crash-diagnostics.report-copied": {
+    "message": "Redacted crash report copied to clipboard"
+  },
+  "app.crash-diagnostics.suspected-mods": {
+    "message": "Suspected mods"
   },
   "app.debug-export.canceling": {
     "message": "Canceling export…"
@@ -596,6 +719,12 @@
   "app.features-settings.show-jump-in.title": {
     "message": "Show Jump in section"
   },
+  "app.features-settings.show-modrinth-hosting.description": {
+    "message": "Show the Modrinth Hosting servers section in the left sidebar."
+  },
+  "app.features-settings.show-modrinth-hosting.title": {
+    "message": "Show Modrinth Hosting in sidebar"
+  },
   "app.features-settings.show-screenshots-tab.title": {
     "message": "Show Screenshots tab in instances"
   },
@@ -619,6 +748,78 @@
   },
   "app.features-settings.sync-across-devices.title": {
     "message": "Sync features across devices"
+  },
+  "app.fewrinth-pack.cancel": {
+    "message": "Stop waiting"
+  },
+  "app.fewrinth-pack.cf-watch.description": {
+    "message": "Some mod authors block automatic downloads. Open the links below in your browser — Fewrinth is watching your Downloads folder and will import each file automatically as soon as it finishes downloading."
+  },
+  "app.fewrinth-pack.cf-watch.matched": {
+    "message": "Detected"
+  },
+  "app.fewrinth-pack.cf-watch.open-all": {
+    "message": "Open all remaining ({count})"
+  },
+  "app.fewrinth-pack.cf-watch.open-page": {
+    "message": "Download"
+  },
+  "app.fewrinth-pack.cf-watch.title": {
+    "message": "Manual CurseForge downloads required ({done}/{total})"
+  },
+  "app.fewrinth-pack.cf-watch.waiting": {
+    "message": "Waiting..."
+  },
+  "app.fewrinth-pack.close": {
+    "message": "Done"
+  },
+  "app.fewrinth-pack.import.choose-file": {
+    "message": "Choose file (.json, .zip, .mrpack)"
+  },
+  "app.fewrinth-pack.import.description": {
+    "message": "Import a lightweight fewrinth.json manifest, a Modrinth .mrpack, or a CurseForge .zip modpack. Shared files are hard-linked via CAS and author-restricted CurseForge mods are picked up automatically from your Downloads folder."
+  },
+  "app.fewrinth-pack.import.done-title": {
+    "message": "Pack imported"
+  },
+  "app.fewrinth-pack.import.header": {
+    "message": "Import pack or fewrinth.json"
+  },
+  "app.fewrinth-pack.import.instance-name": {
+    "message": "Instance name (optional)"
+  },
+  "app.fewrinth-pack.import.instance-name-placeholder": {
+    "message": "Leave blank to use pack name"
+  },
+  "app.fewrinth-pack.import.no-file": {
+    "message": "No file selected yet"
+  },
+  "app.fewrinth-pack.import.start": {
+    "message": "Import pack"
+  },
+  "app.fewrinth-pack.open-instance": {
+    "message": "Open instance"
+  },
+  "app.fewrinth-pack.running.resolving": {
+    "message": "Resolving and materializing files into CAS..."
+  },
+  "app.fewrinth-pack.stat.failed": {
+    "message": "Failed"
+  },
+  "app.fewrinth-pack.stat.fetched": {
+    "message": "Downloaded"
+  },
+  "app.fewrinth-pack.stat.linked": {
+    "message": "Linked (CAS)"
+  },
+  "app.fewrinth-pack.stat.skipped": {
+    "message": "Up to date"
+  },
+  "app.fewrinth-pack.sync.done-title": {
+    "message": "Manifest synced"
+  },
+  "app.fewrinth-pack.sync.header": {
+    "message": "Syncing {name}"
   },
   "app.file-download.canceling": {
     "message": "Canceling download…"
@@ -721,6 +922,54 @@
   },
   "app.install.phase.running_loader_processors": {
     "message": "Running loader processors"
+  },
+  "app.instance-compare.copy-a-to-b": {
+    "message": "Copy selected A → B ({count})"
+  },
+  "app.instance-compare.copy-b-to-a": {
+    "message": "Copy selected B → A ({count})"
+  },
+  "app.instance-compare.different-versions": {
+    "message": "Different versions ({count})"
+  },
+  "app.instance-compare.header": {
+    "message": "Compare & transfer between instances"
+  },
+  "app.instance-compare.identical": {
+    "message": "{count} identical item(s)"
+  },
+  "app.instance-compare.left": {
+    "message": "Instance A"
+  },
+  "app.instance-compare.modified-configs": {
+    "message": "Modified in both ({count})"
+  },
+  "app.instance-compare.need-two": {
+    "message": "Select two different instances to compare their mods and config files."
+  },
+  "app.instance-compare.no-differences": {
+    "message": "No differences found in this category."
+  },
+  "app.instance-compare.only-in": {
+    "message": "Only in {name} ({count})"
+  },
+  "app.instance-compare.right": {
+    "message": "Instance B"
+  },
+  "app.instance-compare.select": {
+    "message": "Select an instance..."
+  },
+  "app.instance-compare.tab.configs": {
+    "message": "Configs"
+  },
+  "app.instance-compare.tab.content": {
+    "message": "Mods & packs"
+  },
+  "app.instance-compare.transfer.text": {
+    "message": "Copied {count} item(s) to {target}."
+  },
+  "app.instance-compare.transfer.title": {
+    "message": "Files transferred"
   },
   "app.instance.action.add-content": {
     "message": "Add content"
@@ -865,6 +1114,9 @@
   },
   "app.instance.content.managed-content.shared-header": {
     "message": "Shared content"
+  },
+  "app.instance.logs.analyze-crash": {
+    "message": "Analyze latest crash"
   },
   "app.instance.modpack-already-installed.body": {
     "message": "This modpack is already installed in the <bold>{instanceName}</bold> instance. Are you sure you want to duplicate it?"
@@ -1529,6 +1781,15 @@
   "app.library.title": {
     "message": "Library"
   },
+  "app.library.tools.compare": {
+    "message": "Compare"
+  },
+  "app.library.tools.import-pack": {
+    "message": "Import pack"
+  },
+  "app.library.tools.update-all": {
+    "message": "Update all"
+  },
   "app.library.unpublish-and-leave-shared-instances.modal.admonition-body": {
     "message": "{unpublishCount, plural, one {The # shared instance you own will be deleted from Modrinth's servers, and people using it} other {The # shared instances you own will be deleted from Modrinth's servers, and people using them}} will stop receiving updates. {leaveCount, plural, one {You'll lose access to the other shared instance and need a new invite to rejoin it.} other {You'll lose access to the other # shared instances and need a new invite to rejoin them.}} All of them will be removed from your library."
   },
@@ -1972,6 +2233,54 @@
   },
   "app.settings.app-version": {
     "message": "Fewrinth {version}"
+  },
+  "app.settings.cas.description": {
+    "message": "Store shared mods, resource packs, and shaders once and hard-link them across instances using fewrinth.json manifests."
+  },
+  "app.settings.cas.gc": {
+    "message": "Run CAS GC"
+  },
+  "app.settings.cas.gc-running": {
+    "message": "Cleaning..."
+  },
+  "app.settings.cas.gc-success.freed": {
+    "message": "Removed {count} unused object(s) and freed {size}."
+  },
+  "app.settings.cas.gc-success.nothing": {
+    "message": "No unused CAS objects to remove."
+  },
+  "app.settings.cas.gc-success.title": {
+    "message": "CAS garbage collection finished"
+  },
+  "app.settings.cas.index-success.text": {
+    "message": "Indexed {instances} instance(s) and hard-linked {linked} asset(s)."
+  },
+  "app.settings.cas.index-success.title": {
+    "message": "Instances indexed into CAS"
+  },
+  "app.settings.cas.links-across": {
+    "message": "{links, number} links · {instances, number} instances"
+  },
+  "app.settings.cas.objects-count": {
+    "message": "{count, number} objects"
+  },
+  "app.settings.cas.optimize": {
+    "message": "Deduplicate instances"
+  },
+  "app.settings.cas.optimizing": {
+    "message": "Indexing..."
+  },
+  "app.settings.cas.saved-space": {
+    "message": "Saved by deduplication"
+  },
+  "app.settings.cas.stored-objects": {
+    "message": "Stored objects"
+  },
+  "app.settings.cas.title": {
+    "message": "Fewrinth CAS deduplication"
+  },
+  "app.settings.cas.unreferenced": {
+    "message": "Unused in CAS"
   },
   "app.settings.default-instance-options.environment-variables.description": {
     "message": "Environment variables set when launching an instance."
@@ -4556,6 +4865,45 @@
   "instance.settings.tabs.maintenance": {
     "message": "Backups & health"
   },
+  "instance.settings.tabs.maintenance.auto-snapshots.before-launch": {
+    "message": "Create snapshot before every launch"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.description": {
+    "message": "Automatically back up before launch or on a schedule. Only automatic snapshots are pruned — manual snapshots are always kept."
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.enable": {
+    "message": "Enable automatic snapshots"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.interval-days": {
+    "message": "Or every N days (0 = off)"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.max-keep": {
+    "message": "Keep latest auto-snapshots"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.reset-global": {
+    "message": "Use global defaults"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.save-global": {
+    "message": "Set as global default"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.save-instance": {
+    "message": "Save for this instance"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.saved": {
+    "message": "Auto-snapshot policy saved"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.title": {
+    "message": "Automatic snapshots & retention"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.using-global": {
+    "message": "Using global defaults"
+  },
+  "instance.settings.tabs.maintenance.auto-snapshots.using-override": {
+    "message": "Custom policy for this instance"
+  },
+  "instance.settings.tabs.maintenance.diagnostics.analyze-crash": {
+    "message": "Analyze crash"
+  },
   "instance.settings.tabs.maintenance.diagnostics.export": {
     "message": "Export diagnostics"
   },
@@ -4600,6 +4948,36 @@
   },
   "instance.settings.tabs.maintenance.health.title": {
     "message": "Instance health"
+  },
+  "instance.settings.tabs.maintenance.manifest.description": {
+    "message": "Export a lightweight fewrinth.json without bundling gigabytes of mods, or verify and hard-link assets via CAS."
+  },
+  "instance.settings.tabs.maintenance.manifest.export-json": {
+    "message": "Export fewrinth.json"
+  },
+  "instance.settings.tabs.maintenance.manifest.exported": {
+    "message": "fewrinth.json exported"
+  },
+  "instance.settings.tabs.maintenance.manifest.index-cas": {
+    "message": "Index into CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.indexed": {
+    "message": "Instance indexed into CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.none": {
+    "message": "No fewrinth.json generated yet for this instance."
+  },
+  "instance.settings.tabs.maintenance.manifest.sync-cas": {
+    "message": "Sync from manifest"
+  },
+  "instance.settings.tabs.maintenance.manifest.title": {
+    "message": "Portable manifest (fewrinth.json) & CAS"
+  },
+  "instance.settings.tabs.maintenance.manifest.tracked": {
+    "message": "Manifest tracks {count} file(s)"
+  },
+  "instance.settings.tabs.maintenance.snapshots.auto-badge": {
+    "message": "Auto"
   },
   "instance.settings.tabs.maintenance.snapshots.create": {
     "message": "Create snapshot"
@@ -5088,10 +5466,13 @@
     "message": "Display"
   },
   "skins.elyby.description": {
-    "message": "Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its own website, so change them there."
+    "message": "Your Ely.by skin and cape are loaded directly from Ely.by and applied in-game automatically. Change them on ely.by, then click Refresh."
   },
   "skins.elyby.manage": {
     "message": "Manage on Ely.by"
+  },
+  "skins.elyby.refresh": {
+    "message": "Refresh from Ely.by"
   },
   "skins.elyby.title": {
     "message": "Ely.by skins and capes"
@@ -5100,9 +5481,21 @@
     "message": "Add an account"
   },
   "skins.offline.description": {
-    "message": "Skins are loaded from Mojang, so they need a Microsoft or Ely.by account. Offline accounts can still play."
+    "message": "Your custom skin is saved locally for Fewrinth preview and avatar. You can also export it as a resource pack for any singleplayer instance."
+  },
+  "skins.offline.export-pack": {
+    "message": "Export as resource pack"
+  },
+  "skins.offline.export-select": {
+    "message": "Select instance..."
+  },
+  "skins.offline.export-success.text": {
+    "message": "Enable \"fewrinth-offline-skin.zip\" in Minecraft Resource Packs ({path})."
+  },
+  "skins.offline.export-success.title": {
+    "message": "Skin resource pack created"
   },
   "skins.offline.title": {
-    "message": "Offline account"
+    "message": "Local offline skins"
   }
 }

@@ -7,11 +7,14 @@ import {
 	InfoIcon,
 	IssuesIcon,
 	PlusIcon,
+	RefreshCwIcon,
 	RotateCounterClockwiseIcon,
+	SparklesIcon,
 	SpinnerIcon,
 	TrashIcon,
 	TriangleAlertIcon,
 	UploadIcon,
+	WrenchIcon,
 } from '@modrinth/assets'
 import {
 	Button,
@@ -21,6 +24,7 @@ import {
 	IconButton,
 	injectNotificationManager,
 	Input,
+	Toggle,
 	useFormatBytes,
 	useFormatDateTime,
 	useVIntl,
@@ -30,6 +34,8 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { computed, onMounted, ref } from 'vue'
 
 import { useAppEvent } from '@/composables/use-app-event'
+import CrashDiagnosticsModal from '@/features/crash-diagnostics/crash-diagnostics-modal.vue'
+import PackImportModal from '@/features/fewrinth-packs/pack-import-modal.vue'
 import { get_by_instance_id } from '@/helpers/process'
 import {
 	check_instance_health,
@@ -38,14 +44,24 @@ import {
 	delete_snapshot,
 	export_instance_diagnostics,
 	export_snapshot,
+	get_snapshot_policy,
 	import_snapshot,
 	list_snapshots,
 	prune_snapshots,
 	restore_snapshot,
+	set_global_snapshot_policy,
+	set_instance_snapshot_policy,
+	type SnapshotPolicy,
+	type SnapshotPolicyView,
 } from '@/helpers/snapshots'
 import type { HealthIssueLevel, InstanceHealth, InstanceSnapshot } from '@/helpers/types'
 import { highlightInFolder } from '@/helpers/utils'
 import { instanceKeys } from '@/pages/instance/query-options'
+import {
+	exportInstanceManifestJson,
+	generateInstanceManifest,
+	loadInstanceManifest,
+} from '@/platform/app-lib/fewrinth/commands'
 
 import { injectInstanceSettings } from './instance-settings-context'
 
@@ -63,6 +79,21 @@ const restoreModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
 const deleteModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
 const deleteAllModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
 const pruneModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
+const packSyncModal = ref<InstanceType<typeof PackImportModal> | null>(null)
+const crashModal = ref<InstanceType<typeof CrashDiagnosticsModal> | null>(null)
+
+const manifestFilesCount = ref<number | null>(null)
+const exportingManifest = ref(false)
+const indexingManifest = ref(false)
+
+const policyView = ref<SnapshotPolicyView | null>(null)
+const policyDraft = ref<SnapshotPolicy>({
+	enabled: false,
+	beforeLaunch: false,
+	intervalDays: 0,
+	maxKeep: 5,
+})
+const savingPolicy = ref(false)
 
 const health = ref<InstanceHealth | null>(null)
 const healthError = ref<string | null>(null)
@@ -313,6 +344,100 @@ const messages = defineMessages({
 	openSettings: {
 		id: 'instance.settings.tabs.maintenance.health.open-settings',
 		defaultMessage: 'Open settings',
+	},
+	analyzeCrash: {
+		id: 'instance.settings.tabs.maintenance.diagnostics.analyze-crash',
+		defaultMessage: 'Analyze crash',
+	},
+	manifestTitle: {
+		id: 'instance.settings.tabs.maintenance.manifest.title',
+		defaultMessage: 'Portable manifest (fewrinth.json) & CAS',
+	},
+	manifestDescription: {
+		id: 'instance.settings.tabs.maintenance.manifest.description',
+		defaultMessage:
+			'Export a lightweight fewrinth.json without bundling gigabytes of mods, or verify and hard-link assets via CAS.',
+	},
+	manifestStatusTracked: {
+		id: 'instance.settings.tabs.maintenance.manifest.tracked',
+		defaultMessage: 'Manifest tracks {count} file(s)',
+	},
+	manifestStatusNone: {
+		id: 'instance.settings.tabs.maintenance.manifest.none',
+		defaultMessage: 'No fewrinth.json generated yet for this instance.',
+	},
+	manifestExportJson: {
+		id: 'instance.settings.tabs.maintenance.manifest.export-json',
+		defaultMessage: 'Export fewrinth.json',
+	},
+	manifestIndexCas: {
+		id: 'instance.settings.tabs.maintenance.manifest.index-cas',
+		defaultMessage: 'Index into CAS',
+	},
+	manifestSyncCas: {
+		id: 'instance.settings.tabs.maintenance.manifest.sync-cas',
+		defaultMessage: 'Sync from manifest',
+	},
+	manifestExportedTitle: {
+		id: 'instance.settings.tabs.maintenance.manifest.exported',
+		defaultMessage: 'fewrinth.json exported',
+	},
+	manifestIndexedTitle: {
+		id: 'instance.settings.tabs.maintenance.manifest.indexed',
+		defaultMessage: 'Instance indexed into CAS',
+	},
+	autoSnapshotsTitle: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.title',
+		defaultMessage: 'Automatic snapshots & retention',
+	},
+	autoSnapshotsDescription: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.description',
+		defaultMessage:
+			'Automatically back up before launch or on a schedule. Only automatic snapshots are pruned — manual snapshots are always kept.',
+	},
+	autoSnapshotsEnable: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.enable',
+		defaultMessage: 'Enable automatic snapshots',
+	},
+	autoSnapshotsBeforeLaunch: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.before-launch',
+		defaultMessage: 'Create snapshot before every launch',
+	},
+	autoSnapshotsInterval: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.interval-days',
+		defaultMessage: 'Or every N days (0 = off)',
+	},
+	autoSnapshotsMaxKeep: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.max-keep',
+		defaultMessage: 'Keep latest auto-snapshots',
+	},
+	autoSnapshotsSaveInstance: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.save-instance',
+		defaultMessage: 'Save for this instance',
+	},
+	autoSnapshotsSaveGlobal: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.save-global',
+		defaultMessage: 'Set as global default',
+	},
+	autoSnapshotsResetGlobal: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.reset-global',
+		defaultMessage: 'Use global defaults',
+	},
+	autoSnapshotsUsingOverride: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.using-override',
+		defaultMessage: 'Custom policy for this instance',
+	},
+	autoSnapshotsUsingGlobal: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.using-global',
+		defaultMessage: 'Using global defaults',
+	},
+	autoSnapshotsSaved: {
+		id: 'instance.settings.tabs.maintenance.auto-snapshots.saved',
+		defaultMessage: 'Auto-snapshot policy saved',
+	},
+	autoBadge: {
+		id: 'instance.settings.tabs.maintenance.snapshots.auto-badge',
+		defaultMessage: 'Auto',
 	},
 })
 
@@ -649,8 +774,139 @@ useAppEvent('process', (event) => {
 	}
 })
 
+async function refreshManifestInfo() {
+	try {
+		const manifest = await loadInstanceManifest(instance.value.id)
+		manifestFilesCount.value = manifest ? manifest.files.length : null
+	} catch {
+		manifestFilesCount.value = null
+	}
+}
+
+async function exportManifestJson() {
+	if (exportingManifest.value) return
+	const destination = await save({
+		defaultPath: `${sanitizeExportFilename(instance.value.name)}.fewrinth.json`,
+		filters: [{ name: 'Fewrinth manifest', extensions: ['json'] }],
+	}).catch(handleError)
+
+	if (!destination) return
+	exportingManifest.value = true
+	try {
+		const manifest = await exportInstanceManifestJson(instance.value.id, destination)
+		manifestFilesCount.value = manifest.files.length
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.manifestExportedTitle),
+			text: destination,
+		})
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		exportingManifest.value = false
+	}
+}
+
+async function indexIntoCas() {
+	if (indexingManifest.value) return
+	indexingManifest.value = true
+	try {
+		const manifest = await generateInstanceManifest(instance.value.id, true)
+		manifestFilesCount.value = manifest.files.length
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.manifestIndexedTitle),
+			text: formatMessage(messages.manifestStatusTracked, { count: manifest.files.length }),
+		})
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		indexingManifest.value = false
+	}
+}
+
+function syncFromManifest() {
+	void packSyncModal.value?.runSync(instance.value.id, instance.value.name)
+}
+
+async function refreshPolicy() {
+	try {
+		const view = await get_snapshot_policy(instance.value.id)
+		policyView.value = view
+		policyDraft.value = { ...view.effective }
+	} catch {
+		// Ignore policy fetch errors
+	}
+}
+
+function normalizedPolicyDraft(): SnapshotPolicy {
+	return {
+		enabled: Boolean(policyDraft.value.enabled),
+		beforeLaunch: Boolean(policyDraft.value.beforeLaunch),
+		intervalDays: Math.max(
+			0,
+			Math.min(365, Math.round(Number(policyDraft.value.intervalDays) || 0)),
+		),
+		maxKeep: Math.max(1, Math.min(100, Math.round(Number(policyDraft.value.maxKeep) || 5))),
+	}
+}
+
+async function saveInstancePolicy() {
+	if (savingPolicy.value) return
+	savingPolicy.value = true
+	try {
+		const view = await set_instance_snapshot_policy(instance.value.id, normalizedPolicyDraft())
+		policyView.value = view
+		policyDraft.value = { ...view.effective }
+		addNotification({ type: 'success', title: formatMessage(messages.autoSnapshotsSaved) })
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		savingPolicy.value = false
+	}
+}
+
+async function saveGlobalPolicy() {
+	if (savingPolicy.value) return
+	savingPolicy.value = true
+	try {
+		await set_global_snapshot_policy(normalizedPolicyDraft())
+		await refreshPolicy()
+		addNotification({ type: 'success', title: formatMessage(messages.autoSnapshotsSaved) })
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		savingPolicy.value = false
+	}
+}
+
+async function resetInstancePolicy() {
+	if (savingPolicy.value) return
+	savingPolicy.value = true
+	try {
+		const view = await set_instance_snapshot_policy(instance.value.id, null)
+		policyView.value = view
+		policyDraft.value = { ...view.effective }
+		addNotification({ type: 'success', title: formatMessage(messages.autoSnapshotsSaved) })
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		savingPolicy.value = false
+	}
+}
+
+function openCrashDiagnostics() {
+	void crashModal.value?.openForInstance(instance.value.id, instance.value.name)
+}
+
 onMounted(() => {
-	void Promise.all([refreshSnapshots(), runHealthCheck(), refreshRunning()])
+	void Promise.all([
+		refreshSnapshots(),
+		runHealthCheck(),
+		refreshRunning(),
+		refreshManifestInfo(),
+		refreshPolicy(),
+	])
 })
 </script>
 
@@ -702,6 +958,8 @@ onMounted(() => {
 		:markdown="false"
 		@proceed="pruneSelected"
 	/>
+	<PackImportModal ref="packSyncModal" />
+	<CrashDiagnosticsModal ref="crashModal" />
 
 	<div class="flex flex-col gap-6">
 		<section class="flex flex-col gap-3">
@@ -713,6 +971,10 @@ onMounted(() => {
 					<p class="m-0 text-sm text-secondary">{{ healthSummary }}</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
+					<Button size="md" native-type="button" @click="openCrashDiagnostics">
+						<WrenchIcon aria-hidden="true" />
+						{{ formatMessage(messages.analyzeCrash) }}
+					</Button>
 					<Button
 						size="md"
 						native-type="button"
@@ -783,6 +1045,165 @@ onMounted(() => {
 							{{ issueActionLabel(issue.action) }}
 						</Button>
 					</div>
+				</div>
+			</div>
+		</section>
+
+		<section class="flex flex-col gap-3">
+			<div class="flex flex-col gap-0.5">
+				<h2 class="m-0 text-lg font-semibold text-contrast">
+					{{ formatMessage(messages.manifestTitle) }}
+				</h2>
+				<p class="m-0 text-sm text-secondary">
+					{{ formatMessage(messages.manifestDescription) }}
+				</p>
+			</div>
+			<div
+				class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
+			>
+				<span class="text-xs font-medium text-secondary tabular-nums">
+					{{
+						manifestFilesCount !== null
+							? formatMessage(messages.manifestStatusTracked, { count: manifestFilesCount })
+							: formatMessage(messages.manifestStatusNone)
+					}}
+				</span>
+				<div class="flex flex-wrap items-center gap-2">
+					<Button size="sm" native-type="button" :disabled="indexingManifest" @click="indexIntoCas">
+						<SpinnerIcon v-if="indexingManifest" class="animate-spin" aria-hidden="true" />
+						<SparklesIcon v-else aria-hidden="true" />
+						{{ formatMessage(messages.manifestIndexCas) }}
+					</Button>
+					<Button
+						size="sm"
+						native-type="button"
+						:disabled="manifestFilesCount === null"
+						@click="syncFromManifest"
+					>
+						<RefreshCwIcon aria-hidden="true" />
+						{{ formatMessage(messages.manifestSyncCas) }}
+					</Button>
+					<Button
+						size="sm"
+						type="colored"
+						color="brand"
+						native-type="button"
+						:disabled="exportingManifest"
+						@click="exportManifestJson"
+					>
+						<SpinnerIcon v-if="exportingManifest" class="animate-spin" aria-hidden="true" />
+						<DownloadIcon v-else aria-hidden="true" />
+						{{ formatMessage(messages.manifestExportJson) }}
+					</Button>
+				</div>
+			</div>
+		</section>
+
+		<section class="flex flex-col gap-3">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<div class="flex flex-col gap-0.5">
+					<h2 class="m-0 text-lg font-semibold text-contrast">
+						{{ formatMessage(messages.autoSnapshotsTitle) }}
+					</h2>
+					<p class="m-0 text-sm text-secondary">
+						{{ formatMessage(messages.autoSnapshotsDescription) }}
+					</p>
+				</div>
+				<span
+					v-if="policyView"
+					class="rounded-full bg-surface-4 px-2.5 py-0.5 text-xs font-medium text-secondary"
+				>
+					{{
+						formatMessage(
+							policyView.hasOverride
+								? messages.autoSnapshotsUsingOverride
+								: messages.autoSnapshotsUsingGlobal,
+						)
+					}}
+				</span>
+			</div>
+
+			<div
+				class="flex flex-col gap-4 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
+			>
+				<div class="flex items-center justify-between gap-4">
+					<label for="auto-snap-enabled" class="text-sm font-semibold text-contrast">
+						{{ formatMessage(messages.autoSnapshotsEnable) }}
+					</label>
+					<Toggle id="auto-snap-enabled" v-model="policyDraft.enabled" />
+				</div>
+
+				<div
+					class="flex flex-col gap-3.5 transition-opacity"
+					:class="{ 'opacity-60': !policyDraft.enabled }"
+					:inert="!policyDraft.enabled"
+				>
+					<div class="flex items-center justify-between gap-4">
+						<label for="auto-snap-launch" class="text-sm text-primary">
+							{{ formatMessage(messages.autoSnapshotsBeforeLaunch) }}
+						</label>
+						<Toggle id="auto-snap-launch" v-model="policyDraft.beforeLaunch" />
+					</div>
+
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label for="auto-snap-interval" class="text-xs font-semibold text-secondary">
+								{{ formatMessage(messages.autoSnapshotsInterval) }}
+							</label>
+							<Input
+								id="auto-snap-interval"
+								v-model="policyDraft.intervalDays"
+								type="number"
+								:min="0"
+								:max="365"
+								:disabled="policyDraft.beforeLaunch"
+							/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label for="auto-snap-keep" class="text-xs font-semibold text-secondary">
+								{{ formatMessage(messages.autoSnapshotsMaxKeep) }}
+							</label>
+							<Input
+								id="auto-snap-keep"
+								v-model="policyDraft.maxKeep"
+								type="number"
+								:min="1"
+								:max="100"
+							/>
+						</div>
+					</div>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-end gap-2">
+					<Button
+						v-if="policyView?.hasOverride"
+						size="sm"
+						type="quiet"
+						native-type="button"
+						:disabled="savingPolicy"
+						@click="resetInstancePolicy"
+					>
+						{{ formatMessage(messages.autoSnapshotsResetGlobal) }}
+					</Button>
+					<Button
+						size="sm"
+						type="outlined"
+						native-type="button"
+						:disabled="savingPolicy"
+						@click="saveGlobalPolicy"
+					>
+						{{ formatMessage(messages.autoSnapshotsSaveGlobal) }}
+					</Button>
+					<Button
+						size="sm"
+						type="colored"
+						color="brand"
+						native-type="button"
+						:disabled="savingPolicy"
+						@click="saveInstancePolicy"
+					>
+						{{ formatMessage(messages.autoSnapshotsSaveInstance) }}
+					</Button>
 				</div>
 			</div>
 		</section>
@@ -893,7 +1314,15 @@ onMounted(() => {
 					class="flex items-center justify-between gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-3.5 transition-colors hover:border-surface-5 hover:bg-surface-4"
 				>
 					<div class="flex min-w-0 flex-col gap-0.5">
-						<span class="truncate text-sm font-semibold text-contrast">{{ snapshot.name }}</span>
+						<div class="flex items-center gap-2">
+							<span class="truncate text-sm font-semibold text-contrast">{{ snapshot.name }}</span>
+							<span
+								v-if="snapshot.auto"
+								class="shrink-0 rounded-full bg-brand-highlight px-2 py-0.5 text-[10px] font-semibold text-brand"
+							>
+								{{ formatMessage(messages.autoBadge) }}
+							</span>
+						</div>
 						<span class="text-xs text-secondary tabular-nums">
 							{{ formatDateTime(new Date(snapshot.created)) }} · {{ formatBytes(snapshot.size) }}
 						</span>

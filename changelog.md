@@ -9,6 +9,29 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.24.1] - 2026-12-07
+
+### Added
+
+- **CAS deduplication & `fewrinth.json` UI**: storage savings dashboard, one-click deduplication across instances, and manual CAS garbage collection in **Settings → Resources**, plus portable `fewrinth.json` export, indexing, and sync in instance **Maintenance**.
+- **CurseForge `.zip` / `fewrinth.json` / `.mrpack` importer with live `cf_watch`**: step-by-step import modal with automatic detection of author-restricted CurseForge mods from the user's Downloads folder, "Open all remaining" browser links, and live per-file completion progress.
+- **Automatic snapshots & retention policy**: configurable global and per-instance pre-launch or scheduled auto-snapshots with retention pruning that only prunes automatic snapshots while preserving manual backups.
+- **Offline skin wardrobe & live Ely.by skin preview**: local PNG skin upload/management and optional singleplayer resource pack export (`fewrinth-offline-skin.zip`) for offline profiles, plus live 3D preview, cape, and sidebar avatar rendering for Ely.by accounts.
+- **Instance comparison, file transfer & global bulk updater**: diff mods and `config/` files between any two instances with bidirectional transfer (`A → B` / `B → A`), and one-click Modrinth mod updates across all installed instances from the Library toolbar.
+- **Automated crash diagnostics**: parses `crash-reports/` and `latest.log` for OOM, wrong Java version, missing dependencies, duplicate mods, Mixin / suspected mods, and GPU driver crashes, offering one-click RAM increase, mod disabling, and redacted report copying on crash and from Logs / Maintenance.
+- **Optional Modrinth Hosting toggle**: hidden from the sidebar and background prefetching by default, with a toggle in **Settings → Features → Sidebar** to re-enable it anytime.
+
+### Changed
+
+- Redesigned the Microsoft / Ely.by / Offline account login modal into a wider, modern 3-column `subgrid` chooser with two-column live-preview forms and deferred validation.
+- Completed 100% Russian (`ru-RU`) localization for Sandboxing and all new app and UI strings.
+
+### Fixed
+
+- Fixed modal close buttons failing with `release_ads_window_hold is not defined` by removing leftover ad-window hold callbacks from `provideModalBehavior` in `App.vue`.
+- Exposed `hide()` on `ShareModal` and guarded `navigator.canShare`.
+- Preserved non-zero Minecraft exit codes on crash reports so crash diagnostics trigger reliably.
+
 ## [0.24.0] - 2026-12-07
 
 ### Added

@@ -339,8 +339,119 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
             .collect());
     };
 
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
-        return Ok(vec![]);
+    if selected_credentials.is_ely_by() {
+        let fallback_default_skin = get_fallback_default_skin()?;
+        let online_profile = selected_credentials.online_profile_fresh().await;
+        let current_skin = online_profile
+            .as_ref()
+            .map(|profile| profile.current_skin())
+            .transpose()?;
+        let current_cape_id = online_profile
+            .as_ref()
+            .and_then(|profile| profile.current_cape())
+            .map(|cape| cape.id);
+
+        if let Some(current_skin) = current_skin {
+            return Ok(vec![Skin {
+                texture_key: current_skin.texture_key(),
+                name: current_skin
+                    .name
+                    .as_deref()
+                    .map(Arc::from)
+                    .or_else(|| Some(Arc::from("Ely.by skin"))),
+                section: None,
+                variant: current_skin.variant,
+                cape_id: current_cape_id,
+                texture: Arc::clone(&current_skin.url),
+                source: SkinSource::CustomExternal,
+                is_equipped: true,
+            }]);
+        }
+
+        return Ok(vec![Skin {
+            is_equipped: true,
+            cape_id: current_cape_id,
+            ..fallback_default_skin.clone()
+        }]);
+    }
+
+    if selected_credentials.is_offline() {
+        let profile_id = selected_credentials.offline_profile.id;
+        let fallback_default_skin = get_fallback_default_skin()?;
+        let equipped = load_offline_equipped_skin(
+            &state.directories.config_dir,
+            profile_id,
+        )
+        .await;
+        let target_key = equipped
+            .as_ref()
+            .map(|entry| entry.texture_key.as_str())
+            .unwrap_or(fallback_default_skin.texture_key.as_ref());
+        let target_variant = equipped
+            .as_ref()
+            .map(|entry| entry.variant)
+            .unwrap_or(fallback_default_skin.variant);
+
+        let mut found_equipped = false;
+        let mut available_skins = Vec::new();
+
+        for custom_skin in CustomMinecraftSkin::get_all(profile_id, &state.pool)
+            .await?
+            .collect::<Vec<_>>()
+            .await
+        {
+            if is_bundled_skin(&custom_skin.texture_key, custom_skin.variant) {
+                continue;
+            }
+            let is_equipped = !found_equipped
+                && custom_skin.texture_key == target_key
+                && custom_skin.variant == target_variant;
+            found_equipped |= is_equipped;
+            let texture_blob = custom_skin.texture_blob(&state.pool).await?;
+            available_skins.push(Skin {
+                name: None,
+                section: None,
+                variant: custom_skin.variant,
+                cape_id: None,
+                texture: png_util::blob_to_data_url(texture_blob)
+                    .or_else(|| {
+                        png_util::blob_to_data_url(include_bytes!(
+                            "minecraft_skins/assets/default/MissingNo.png"
+                        ))
+                    })
+                    .unwrap(),
+                source: SkinSource::Custom,
+                is_equipped,
+                texture_key: custom_skin.texture_key.into(),
+            });
+        }
+
+        for default_skin in assets::DEFAULT_SKINS.iter() {
+            let is_equipped = !found_equipped
+                && default_skin.texture_key.as_ref() == target_key
+                && default_skin.variant == target_variant;
+            found_equipped |= is_equipped;
+            available_skins.push(Skin {
+                texture_key: Arc::clone(&default_skin.texture_key),
+                name: default_skin.name.as_ref().cloned(),
+                section: default_skin.section.as_ref().cloned(),
+                variant: default_skin.variant,
+                cape_id: None,
+                texture: Arc::clone(&default_skin.texture),
+                source: SkinSource::Default,
+                is_equipped,
+            });
+        }
+
+        if !found_equipped
+            && let Some(first_default) = available_skins
+                .iter_mut()
+                .find(|skin| matches!(skin.source, SkinSource::Default))
+        {
+            first_default.is_equipped = true;
+        }
+
+        return Ok(available_skins);
     }
 
     let online_profile = selected_credentials.online_profile_fresh().await;
@@ -560,13 +671,16 @@ pub async fn add_and_equip_custom_skin(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
     }
-    let cape_id = cape.map(|cape| cape.id);
+    let cape_id = if selected_credentials.is_offline() {
+        None
+    } else {
+        cape.map(|cape| cape.id)
+    };
     let local_texture_key = local_skin_texture_key(&texture_blob);
 
     CustomMinecraftSkin::add(
@@ -580,14 +694,26 @@ pub async fn add_and_equip_custom_skin(
     )
     .await?;
 
-    set_pending_skin_change(PendingSkinChange::AddAndEquipCustom {
-        selected_credentials,
-        texture_blob: Bytes::clone(&texture_blob),
-        variant,
-        cape_id,
-        local_texture_key: Arc::clone(&local_texture_key),
-    })
-    .await;
+    if selected_credentials.is_offline() {
+        save_offline_equipped_skin(
+            &state.directories.config_dir,
+            selected_credentials.offline_profile.id,
+            Some(OfflineEquippedSkin {
+                texture_key: local_texture_key.to_string(),
+                variant,
+            }),
+        )
+        .await?;
+    } else {
+        set_pending_skin_change(PendingSkinChange::AddAndEquipCustom {
+            selected_credentials,
+            texture_blob: Bytes::clone(&texture_blob),
+            variant,
+            cape_id,
+            local_texture_key: Arc::clone(&local_texture_key),
+        })
+        .await;
+    }
 
     Ok(Skin {
         texture_key: local_texture_key,
@@ -722,11 +848,23 @@ pub async fn equip_skin(skin: Skin) -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
+    }
+
+    if selected_credentials.is_offline() {
+        save_offline_equipped_skin(
+            &state.directories.config_dir,
+            selected_credentials.offline_profile.id,
+            Some(OfflineEquippedSkin {
+                texture_key: skin.texture_key.to_string(),
+                variant: skin.variant,
+            }),
+        )
+        .await?;
+        return Ok(());
     }
 
     set_pending_skin_change(PendingSkinChange::Equip {
@@ -873,10 +1011,9 @@ pub async fn remove_custom_skin(skin: Skin) -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
     }
 
@@ -888,6 +1025,24 @@ pub async fn remove_custom_skin(skin: Skin) -> crate::Result<()> {
     }
     .remove(selected_credentials.offline_profile.id, &state.pool)
     .await?;
+
+    if selected_credentials.is_offline() {
+        if let Some(current) = load_offline_equipped_skin(
+            &state.directories.config_dir,
+            selected_credentials.offline_profile.id,
+        )
+        .await
+            && current.texture_key == skin.texture_key.as_ref()
+        {
+            save_offline_equipped_skin(
+                &state.directories.config_dir,
+                selected_credentials.offline_profile.id,
+                None,
+            )
+            .await?;
+        }
+        return Ok(());
+    }
 
     cancel_pending_skin_change_for_skin(
         selected_credentials.offline_profile.id,
@@ -908,10 +1063,9 @@ pub async fn set_custom_skin_order(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
     }
 
@@ -945,10 +1099,9 @@ pub async fn save_custom_skin(
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
     }
 
@@ -958,7 +1111,11 @@ pub async fn save_custom_skin(
     } else {
         Arc::clone(&skin.texture_key)
     };
-    let cape_id = cape.map(|cape| cape.id);
+    let cape_id = if selected_credentials.is_offline() {
+        None
+    } else {
+        cape.map(|cape| cape.id)
+    };
     let insert_position = if replace_texture && old_texture_key != texture_key {
         CustomMinecraftSkin::get_by_texture(
             selected_credentials.offline_profile.id,
@@ -1028,11 +1185,20 @@ pub async fn unequip_skin() -> crate::Result<()> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NotLoggedIn)?;
-    if selected_credentials.is_offline() || selected_credentials.is_ely_by() {
+    if selected_credentials.is_ely_by() {
         bail!(ErrorKind::InputError(
-            "Skins cannot be modified for offline or Ely.by accounts here"
-                .to_string(),
+            "Ely.by skins are managed on ely.by".to_string(),
         ));
+    }
+
+    if selected_credentials.is_offline() {
+        save_offline_equipped_skin(
+            &state.directories.config_dir,
+            selected_credentials.offline_profile.id,
+            None,
+        )
+        .await?;
+        return Ok(());
     }
 
     set_pending_skin_change(PendingSkinChange::Unequip {
@@ -1487,4 +1653,141 @@ async fn sync_cape(
     }
 
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct OfflineEquippedSkin {
+    texture_key: String,
+    variant: MinecraftSkinVariant,
+}
+
+fn offline_skins_file(config_dir: &std::path::Path) -> std::path::PathBuf {
+    config_dir.join("offline_skins.json")
+}
+
+async fn load_offline_equipped_skin(
+    config_dir: &std::path::Path,
+    profile_id: Uuid,
+) -> Option<OfflineEquippedSkin> {
+    let bytes = tokio::fs::read(offline_skins_file(config_dir)).await.ok()?;
+    let map: HashMap<Uuid, OfflineEquippedSkin> =
+        serde_json::from_slice(&bytes).ok()?;
+    map.get(&profile_id).cloned()
+}
+
+async fn save_offline_equipped_skin(
+    config_dir: &std::path::Path,
+    profile_id: Uuid,
+    selection: Option<OfflineEquippedSkin>,
+) -> crate::Result<()> {
+    let path = offline_skins_file(config_dir);
+    let mut map: HashMap<Uuid, OfflineEquippedSkin> =
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            Err(_) => HashMap::new(),
+        };
+
+    match selection {
+        Some(entry) => {
+            map.insert(profile_id, entry);
+        }
+        None => {
+            map.remove(&profile_id);
+        }
+    }
+
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let data = serde_json::to_vec_pretty(&map)?;
+    tokio::fs::write(&path, data).await?;
+    Ok(())
+}
+
+/// Exports the currently equipped offline skin as a local Minecraft resource
+/// pack (`resourcepacks/fewrinth-offline-skin.zip`) inside the target instance
+/// so the local skin texture can be enabled in singleplayer.
+pub async fn apply_offline_skin_resourcepack(
+    instance_id: &str,
+) -> crate::Result<std::path::PathBuf> {
+    let state = State::get().await?;
+    let selected_credentials = Credentials::get_default_credential(&state.pool)
+        .await?
+        .ok_or(ErrorKind::NotLoggedIn)?;
+    if !selected_credentials.is_offline() {
+        bail!(ErrorKind::InputError(
+            "Local skin resource pack export is only for offline accounts"
+                .to_string(),
+        ));
+    }
+
+    let skins = get_available_skins().await?;
+    let equipped =
+        skins
+            .into_iter()
+            .find(|skin| skin.is_equipped)
+            .ok_or_else(|| {
+                ErrorKind::InputError(
+                    "No skin is currently equipped".to_string(),
+                )
+            })?;
+
+    let texture_bytes: Vec<u8> =
+        png_util::url_to_data_stream(&equipped.texture)
+            .await?
+            .try_fold(Vec::new(), |mut buf, chunk| async move {
+                buf.extend_from_slice(&chunk);
+                Ok(buf)
+            })
+            .await?;
+
+    let normalized = png_util::normalize_skin_texture(&UrlOrBlob::Blob(
+        Bytes::from(texture_bytes),
+    ))
+    .await?;
+
+    let instance_dir = crate::api::instance::get_full_path(instance_id).await?;
+    let rp_dir = instance_dir.join("resourcepacks");
+    tokio::fs::create_dir_all(&rp_dir).await?;
+    let dest = rp_dir.join("fewrinth-offline-skin.zip");
+    let dest_clone = dest.clone();
+
+    tokio::task::spawn_blocking(move || -> crate::Result<()> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let file = std::fs::File::create(&dest_clone)?;
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+
+        let mcmeta = serde_json::json!({
+            "pack": {
+                "pack_format": 34,
+                "supported_formats": [1, 99],
+                "description": "Fewrinth local offline skin"
+            }
+        });
+        zip.start_file("pack.mcmeta", opts)?;
+        zip.write_all(mcmeta.to_string().as_bytes())?;
+
+        let texture_paths = [
+            "assets/minecraft/textures/entity/steve.png",
+            "assets/minecraft/textures/entity/alex.png",
+            "assets/minecraft/textures/entity/player/wide/steve.png",
+            "assets/minecraft/textures/entity/player/wide/alex.png",
+            "assets/minecraft/textures/entity/player/slim/steve.png",
+            "assets/minecraft/textures/entity/player/slim/alex.png",
+        ];
+        for path in texture_paths {
+            zip.start_file(path, opts)?;
+            zip.write_all(&normalized)?;
+        }
+
+        zip.finish()?;
+        Ok(())
+    })
+    .await??;
+
+    Ok(dest)
 }

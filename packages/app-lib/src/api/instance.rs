@@ -24,6 +24,7 @@ mod shared;
 mod synced_options;
 pub(crate) mod synced_packs;
 pub(crate) mod synced_servers;
+mod tools;
 
 pub use self::content::{
     get_content_items, get_dependencies_as_content_items,
@@ -169,4 +170,9 @@ pub use self::synced_packs::{
 pub(crate) use self::synced_packs::{
     PackSyncWorker, flush as reconcile_synced_packs,
     queue_reconciliation as queue_synced_pack_reconciliation,
+};
+pub use self::tools::{
+    DiffConfigEntry, DiffContentEntry, DiffContentMismatch, InstanceDiff,
+    InstanceOutdatedItem, InstanceOutdatedSummary, TransferReport,
+    check_all_instances_updates, diff_instances, transfer_instance_items,
 };

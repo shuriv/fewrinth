@@ -1176,10 +1176,15 @@ impl Process {
             }
             None => false,
         };
-        let exit_code = if was_killed || crashed_with_report {
+        let exit_code = if was_killed {
             None
         } else {
-            mc_exit_status.code()
+            match mc_exit_status.code() {
+                Some(0) if crashed_with_report => Some(-1),
+                Some(code) => Some(code),
+                None if crashed_with_report => Some(-1),
+                None => None,
+            }
         };
 
         state.process_manager.remove(uuid);

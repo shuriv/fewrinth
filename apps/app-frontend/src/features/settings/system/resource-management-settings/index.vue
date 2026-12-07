@@ -7,6 +7,7 @@ import { appSettingsKeys, get, set } from '@/helpers/settings.ts'
 
 import AppDirectorySettings from './app-directory/index.vue'
 import ContentStorageSettings from './content-storage.vue'
+import FewrinthCasStorageSettings from './fewrinth-cas-storage.vue'
 
 const { formatMessage } = useVIntl()
 const { handleError } = injectNotificationManager()
@@ -55,6 +56,7 @@ watch(
 <template>
 	<div class="flex flex-col gap-6">
 		<ContentStorageSettings />
+		<FewrinthCasStorageSettings />
 		<AppDirectorySettings />
 
 		<div class="flex flex-col gap-2.5">

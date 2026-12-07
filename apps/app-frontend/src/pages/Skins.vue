@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import {
 	CheckIcon,
+	DownloadIcon,
 	EditIcon,
 	ExternalIcon,
 	EyeIcon,
 	InfoIcon,
 	LogInIcon,
+	RefreshCwIcon,
 	RotateCounterClockwiseIcon,
 	ShirtIcon,
 	SpinnerIcon,
 } from '@modrinth/assets'
 import {
 	Button,
+	Combobox,
 	commonMessages,
 	ConfirmModal,
 	defineMessages,
@@ -39,6 +42,7 @@ import {
 	isOfflineAccount,
 	users,
 } from '@/helpers/auth'
+import { list as listInstances } from '@/helpers/instance'
 import { listenNativeDragDrop, type NativeDragDropEvent } from '@/helpers/native-drag-drop'
 import type { Cape, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
 import {
@@ -56,7 +60,8 @@ import {
 	save_custom_skin,
 	set_custom_skin_order,
 } from '@/helpers/skins.ts'
-import { getSkinEars } from '@/platform/app-lib/skins/commands'
+import type { GameInstance } from '@/helpers/types'
+import { applyOfflineSkinResourcepack, getSkinEars } from '@/platform/app-lib/skins/commands'
 import { useRootBreadcrumb } from '@/shared/breadcrumbs'
 import { appMessages } from '@/utils/app-messages'
 
@@ -217,12 +222,28 @@ const messages = defineMessages({
 	},
 	offlineTitle: {
 		id: 'skins.offline.title',
-		defaultMessage: 'Offline account',
+		defaultMessage: 'Local offline skins',
 	},
 	offlineDescription: {
 		id: 'skins.offline.description',
 		defaultMessage:
-			'Skins are loaded from Mojang, so they need a Microsoft or Ely.by account. Offline accounts can still play.',
+			'Your custom skin is saved locally for Fewrinth preview and avatar. You can also export it as a resource pack for any singleplayer instance.',
+	},
+	offlineExportSelect: {
+		id: 'skins.offline.export-select',
+		defaultMessage: 'Select instance...',
+	},
+	offlineExportButton: {
+		id: 'skins.offline.export-pack',
+		defaultMessage: 'Export as resource pack',
+	},
+	offlineExportSuccessTitle: {
+		id: 'skins.offline.export-success.title',
+		defaultMessage: 'Skin resource pack created',
+	},
+	offlineExportSuccessText: {
+		id: 'skins.offline.export-success.text',
+		defaultMessage: 'Enable "fewrinth-offline-skin.zip" in Minecraft Resource Packs ({path}).',
 	},
 	offlineButton: {
 		id: 'skins.offline.button',
@@ -235,7 +256,11 @@ const messages = defineMessages({
 	elybyDescription: {
 		id: 'skins.elyby.description',
 		defaultMessage:
-			'Your Ely.by skin and cape are applied in-game automatically. Ely.by manages skins on its own website, so change them there.',
+			'Your Ely.by skin and cape are loaded directly from Ely.by and applied in-game automatically. Change them on ely.by, then click Refresh.',
+	},
+	elybyRefresh: {
+		id: 'skins.elyby.refresh',
+		defaultMessage: 'Refresh from Ely.by',
 	},
 	elybyManage: {
 		id: 'skins.elyby.manage',
@@ -263,6 +288,18 @@ const currentUserId = ref<string | undefined>(undefined)
 const isOfflineUser = computed(() => isOfflineAccount(currentUser.value))
 const isElyByUser = computed(() => isElyByAccount(currentUser.value))
 const isOnlineUser = computed(() => !!currentUser.value && !isOfflineUser.value)
+
+const installedInstances = ref<GameInstance[]>([])
+const selectedExportInstanceId = ref('')
+const exportingOfflinePack = ref(false)
+const refreshingElyBy = ref(false)
+
+const exportInstanceOptions = computed(() =>
+	installedInstances.value.map((inst) => ({
+		value: inst.id,
+		label: `${inst.name} (${inst.game_version})`,
+	})),
+)
 
 const username = computed(() => currentUser.value?.profile?.name ?? undefined)
 const selectedSkin = ref<Skin | null>(null)
@@ -369,9 +406,8 @@ const skinVariant = computed(() => selectedSkin.value?.variant)
 const skinNametag = computed(() => (appSettings.hideNametagSkinsPage ? undefined : username.value))
 const isSkinManagementReadOnly = computed(
 	() =>
-		isOfflineUser.value ||
 		isElyByUser.value ||
-		(!!currentUser.value &&
+		(isOnlineUser.value &&
 			(offline.value || (authServerQuery.isError.value && !authServerQuery.isLoading.value))),
 )
 const hasPendingSkinChange = computed(
@@ -413,7 +449,7 @@ async function deleteSkin() {
 }
 
 async function loadCapes() {
-	if (!isOnlineUser.value || isElyByUser.value) {
+	if (!isOnlineUser.value) {
 		capes.value = []
 		return
 	}
@@ -427,7 +463,7 @@ async function loadCapes() {
 }
 
 async function loadSkins() {
-	if (!isOnlineUser.value || isElyByUser.value) {
+	if (!currentUser.value) {
 		skins.value = []
 		selectedSkin.value = null
 		originalSelectedSkin.value = null
@@ -805,7 +841,9 @@ async function applySelectedSkin() {
 	try {
 		await equip_skin(skinToApply)
 		setLocallyEquippedSkin(skinToApply)
-		schedulePendingSkinRefresh()
+		if (!isOfflineUser.value) {
+			schedulePendingSkinRefresh()
+		}
 	} catch (error) {
 		if (isMinecraftSkinRateLimitError(error)) {
 			notifications.addNotification({
@@ -831,8 +869,49 @@ async function onSkinSaved(options: { applied: boolean; skin?: Skin; previousSki
 		await loadSkins()
 	}
 
-	if (options.applied) {
+	if (options.applied && !isOfflineUser.value) {
 		schedulePendingSkinRefresh()
+	}
+}
+
+async function loadInstalledInstancesForExport() {
+	try {
+		const list = await listInstances()
+		installedInstances.value = [...list].sort((a, b) => a.name.localeCompare(b.name))
+		if (!selectedExportInstanceId.value && installedInstances.value.length > 0) {
+			selectedExportInstanceId.value = installedInstances.value[0].id
+		}
+	} catch {
+		installedInstances.value = []
+	}
+}
+
+async function exportOfflineSkinPack() {
+	if (!selectedExportInstanceId.value || exportingOfflinePack.value) return
+	exportingOfflinePack.value = true
+	try {
+		const path = await applyOfflineSkinResourcepack(selectedExportInstanceId.value)
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.offlineExportSuccessTitle),
+			text: formatMessage(messages.offlineExportSuccessText, { path }),
+		})
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		exportingOfflinePack.value = false
+	}
+}
+
+async function refreshElyByPreview() {
+	if (refreshingElyBy.value) return
+	refreshingElyBy.value = true
+	try {
+		await loadCapes()
+		await loadSkins()
+		await minecraftAccounts.value?.refreshValues()
+	} finally {
+		refreshingElyBy.value = false
 	}
 }
 
@@ -1090,8 +1169,7 @@ async function checkUserChanges() {
 }
 
 await loadCurrentUser()
-await loadCapes()
-await loadSkins()
+await Promise.all([loadCapes(), loadSkins(), loadInstalledInstancesForExport()])
 </script>
 
 <template>
@@ -1283,10 +1361,17 @@ await loadSkins()
 					<span class="font-semibold text-contrast">{{ formatMessage(messages.elybyTitle) }}</span>
 					<span class="text-secondary">{{ formatMessage(messages.elybyDescription) }}</span>
 				</div>
-				<Button @click="manageElyBySkins">
-					<ExternalIcon />
-					{{ formatMessage(messages.elybyManage) }}
-				</Button>
+				<div class="flex flex-wrap items-center gap-2">
+					<Button type="colored" color="brand" @click="manageElyBySkins">
+						<ExternalIcon />
+						{{ formatMessage(messages.elybyManage) }}
+					</Button>
+					<Button :disabled="refreshingElyBy" @click="refreshElyByPreview">
+						<SpinnerIcon v-if="refreshingElyBy" class="motion-safe:animate-spin" />
+						<RefreshCwIcon v-else />
+						{{ formatMessage(messages.elybyRefresh) }}
+					</Button>
+				</div>
 			</div>
 			<VirtualSkinSectionList
 				v-else
@@ -1313,7 +1398,7 @@ await loadSkins()
 
 	<div v-if="!currentUser || isOfflineUser" class="sticky w-full bottom-0 z-20 p-4 pt-0">
 		<div
-			class="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 rounded-[20px] border border-solid border-surface-5 bg-surface-3 p-4"
+			class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-[20px] border border-solid border-surface-5 bg-surface-3 p-4"
 		>
 			<div class="flex min-w-0 grow items-start gap-3">
 				<InfoIcon class="size-6 shrink-0 text-blue" />
@@ -1325,7 +1410,7 @@ await loadSkins()
 								: formatMessage(messages.demoTitle)
 						}}
 					</p>
-					<p class="m-0 text-base leading-6 text-primary">
+					<p class="m-0 text-sm leading-6 text-primary">
 						{{
 							isOfflineUser
 								? formatMessage(messages.offlineDescription)
@@ -1334,7 +1419,28 @@ await loadSkins()
 					</p>
 				</div>
 			</div>
+			<div v-if="isOfflineUser" class="flex flex-wrap items-center gap-2">
+				<Combobox
+					v-if="exportInstanceOptions.length > 0"
+					v-model="selectedExportInstanceId"
+					:options="exportInstanceOptions"
+					:placeholder="formatMessage(messages.offlineExportSelect)"
+					class="min-w-[200px]"
+				/>
+				<Button
+					v-if="exportInstanceOptions.length > 0"
+					type="colored"
+					color="brand"
+					:disabled="!selectedExportInstanceId || exportingOfflinePack"
+					@click="exportOfflineSkinPack"
+				>
+					<SpinnerIcon v-if="exportingOfflinePack" class="motion-safe:animate-spin" />
+					<DownloadIcon v-else />
+					{{ formatMessage(messages.offlineExportButton) }}
+				</Button>
+			</div>
 			<Button
+				v-else
 				v-show="minecraftAccounts"
 				type="colored"
 				color="brand"
@@ -1343,11 +1449,7 @@ await loadSkins()
 			>
 				<SpinnerIcon v-if="minecraftAccounts?.loginDisabled" class="animate-spin" />
 				<LogInIcon v-else />
-				{{
-					isOfflineUser
-						? formatMessage(messages.offlineButton)
-						: formatMessage(messages.signInButton)
-				}}
+				{{ formatMessage(messages.signInButton) }}
 			</Button>
 		</div>
 	</div>

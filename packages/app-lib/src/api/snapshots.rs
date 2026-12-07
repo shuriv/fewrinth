@@ -13,6 +13,7 @@ use chrono::{DateTime, Local, Utc};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt};
@@ -30,6 +31,43 @@ pub struct Snapshot {
     pub path: PathBuf,
     pub created: DateTime<Utc>,
     pub size: u64,
+    #[serde(default)]
+    pub auto: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SnapshotPolicy {
+    pub enabled: bool,
+    pub before_launch: bool,
+    pub interval_days: u32,
+    pub max_keep: usize,
+}
+
+impl Default for SnapshotPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            before_launch: false,
+            interval_days: 0,
+            max_keep: 5,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotPolicyView {
+    pub effective: SnapshotPolicy,
+    pub has_override: bool,
+    pub global: SnapshotPolicy,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct SnapshotPolicyStore {
+    global: SnapshotPolicy,
+    overrides: HashMap<String, SnapshotPolicy>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -231,6 +269,14 @@ pub async fn create(
     instance_id: &str,
     name: Option<String>,
 ) -> Result<Snapshot> {
+    create_with_kind(instance_id, name, false).await
+}
+
+pub async fn create_with_kind(
+    instance_id: &str,
+    name: Option<String>,
+    auto: bool,
+) -> Result<Snapshot> {
     let meta = resolve_instance(instance_id).await?;
     let state = State::get().await?;
     let instance_dir = instance::get_full_path(instance_id).await?;
@@ -259,10 +305,178 @@ pub async fn create(
         size: io::metadata(&archive_path).await?.len(),
         path: archive_path,
         created: Utc::now(),
+        auto,
     };
 
     write_metadata(&dir, &snapshot).await?;
     Ok(snapshot)
+}
+
+fn policy_file_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("snapshots").join("policy.json")
+}
+
+async fn load_policy_store(config_dir: &Path) -> SnapshotPolicyStore {
+    let path = policy_file_path(config_dir);
+    io::read(&path)
+        .await
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+async fn save_policy_store(
+    config_dir: &Path,
+    store: &SnapshotPolicyStore,
+) -> Result<()> {
+    let path = policy_file_path(config_dir);
+    if let Some(parent) = path.parent() {
+        io::create_dir_all(parent).await?;
+    }
+    let data = serde_json::to_vec_pretty(store)?;
+    io::write(path, data).await?;
+    Ok(())
+}
+
+fn sanitize_policy(mut policy: SnapshotPolicy) -> SnapshotPolicy {
+    policy.interval_days = policy.interval_days.min(365);
+    policy.max_keep = policy.max_keep.min(100);
+    policy
+}
+
+pub async fn get_policy(
+    instance_id: Option<&str>,
+) -> Result<SnapshotPolicyView> {
+    let state = State::get().await?;
+    let store = load_policy_store(&state.directories.config_dir).await;
+    let override_policy =
+        instance_id.and_then(|id| store.overrides.get(id).cloned());
+    let has_override = override_policy.is_some();
+    let effective = override_policy.unwrap_or_else(|| store.global.clone());
+    Ok(SnapshotPolicyView {
+        effective,
+        has_override,
+        global: store.global,
+    })
+}
+
+pub async fn set_global_policy(
+    policy: SnapshotPolicy,
+) -> Result<SnapshotPolicy> {
+    let state = State::get().await?;
+    let policy = sanitize_policy(policy);
+    let mut store = load_policy_store(&state.directories.config_dir).await;
+    store.global = policy.clone();
+    save_policy_store(&state.directories.config_dir, &store).await?;
+    Ok(policy)
+}
+
+pub async fn set_instance_policy(
+    instance_id: &str,
+    policy: Option<SnapshotPolicy>,
+) -> Result<SnapshotPolicyView> {
+    let _ = resolve_instance(instance_id).await?;
+    let state = State::get().await?;
+    let mut store = load_policy_store(&state.directories.config_dir).await;
+    match policy {
+        Some(policy) => {
+            store
+                .overrides
+                .insert(instance_id.to_string(), sanitize_policy(policy));
+        }
+        None => {
+            store.overrides.remove(instance_id);
+        }
+    }
+    save_policy_store(&state.directories.config_dir, &store).await?;
+    get_policy(Some(instance_id)).await
+}
+
+/// Deletes automatic snapshots beyond the newest `keep`, leaving manual
+/// user snapshots intact.
+pub async fn prune_auto(
+    instance_id: &str,
+    keep: usize,
+) -> Result<SnapshotPrune> {
+    let meta = resolve_instance(instance_id).await?;
+    let state = State::get().await?;
+    let dir = snapshots_dir(&state.directories.config_dir, &meta.instance.path);
+    let snapshots = list(instance_id).await?;
+
+    let mut deleted = 0usize;
+    let mut freed_bytes = 0u64;
+
+    for snapshot in snapshots.into_iter().filter(|s| s.auto).skip(keep) {
+        let archive_path = dir.join(format!("{}.zip", snapshot.id));
+        if archive_path.exists() {
+            io::remove_file(&archive_path).await?;
+            freed_bytes += snapshot.size;
+            deleted += 1;
+        }
+        let _ =
+            io::remove_file(dir.join(format!("{}.json", snapshot.id))).await;
+    }
+
+    Ok(SnapshotPrune {
+        deleted,
+        freed_bytes,
+    })
+}
+
+fn should_create_scheduled_snapshot(
+    policy: &SnapshotPolicy,
+    existing: &[Snapshot],
+    now: DateTime<Utc>,
+) -> bool {
+    if !policy.enabled {
+        return false;
+    }
+    if policy.before_launch {
+        return true;
+    }
+    if policy.interval_days == 0 {
+        return false;
+    }
+    let last_auto = existing
+        .iter()
+        .filter(|snapshot| snapshot.auto)
+        .map(|snapshot| snapshot.created)
+        .max();
+    match last_auto {
+        None => true,
+        Some(last) => {
+            now.signed_duration_since(last)
+                >= chrono::Duration::days(i64::from(policy.interval_days))
+        }
+    }
+}
+
+/// Evaluates the auto-snapshot policy for an instance before launch.
+/// Creates an automatic snapshot when due and enforces retention limits on
+/// automatic snapshots.
+pub async fn maybe_create_auto_snapshot(
+    instance_id: &str,
+) -> Result<Option<Snapshot>> {
+    let view = get_policy(Some(instance_id)).await?;
+    let policy = view.effective;
+    if !policy.enabled {
+        return Ok(None);
+    }
+
+    let existing = list(instance_id).await?;
+    if !should_create_scheduled_snapshot(&policy, &existing, Utc::now()) {
+        return Ok(None);
+    }
+
+    let label =
+        format!("Auto backup {}", Local::now().format("%b %d, %Y %H:%M"));
+    let snapshot = create_with_kind(instance_id, Some(label), true).await?;
+
+    if policy.max_keep > 0 {
+        let _ = prune_auto(instance_id, policy.max_keep).await;
+    }
+
+    Ok(Some(snapshot))
 }
 
 pub async fn list(instance_id: &str) -> Result<Vec<Snapshot>> {
@@ -314,6 +528,7 @@ pub async fn list(instance_id: &str) -> Result<Vec<Snapshot>> {
                 path: path.clone(),
                 created,
                 size: file_metadata.len(),
+                auto: false,
             }
         });
 
@@ -538,6 +753,7 @@ pub async fn import(instance_id: &str, source: &Path) -> Result<Snapshot> {
         size: io::metadata(&archive_path).await?.len(),
         path: archive_path,
         created: Utc::now(),
+        auto: false,
     };
 
     write_metadata(&dir, &snapshot).await?;
@@ -1127,5 +1343,52 @@ mod tests {
                 .exists()
         );
         assert!(!instance_dir.exists());
+    }
+
+    #[test]
+    fn scheduled_snapshot_policy_evaluation() {
+        let now = Utc::now();
+        let disabled = SnapshotPolicy::default();
+        assert!(!should_create_scheduled_snapshot(&disabled, &[], now));
+
+        let before_launch = SnapshotPolicy {
+            enabled: true,
+            before_launch: true,
+            interval_days: 0,
+            max_keep: 5,
+        };
+        assert!(should_create_scheduled_snapshot(&before_launch, &[], now));
+
+        let weekly = SnapshotPolicy {
+            enabled: true,
+            before_launch: false,
+            interval_days: 7,
+            max_keep: 3,
+        };
+        assert!(should_create_scheduled_snapshot(&weekly, &[], now));
+
+        let recent_auto = Snapshot {
+            id: "a".to_string(),
+            name: "Auto".to_string(),
+            path: PathBuf::from("a.zip"),
+            created: now - chrono::Duration::days(2),
+            size: 100,
+            auto: true,
+        };
+        assert!(!should_create_scheduled_snapshot(
+            &weekly,
+            std::slice::from_ref(&recent_auto),
+            now
+        ));
+
+        let stale_auto = Snapshot {
+            created: now - chrono::Duration::days(8),
+            ..recent_auto
+        };
+        assert!(should_create_scheduled_snapshot(
+            &weekly,
+            &[stale_auto],
+            now
+        ));
     }
 }

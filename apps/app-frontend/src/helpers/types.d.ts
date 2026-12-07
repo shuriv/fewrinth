@@ -280,6 +280,7 @@ export type InstanceSnapshot = {
 	path: string
 	created: string
 	size: number
+	auto?: boolean
 }
 
 export type HealthIssueLevel = 'error' | 'warning' | 'info'

@@ -17,3 +17,8 @@ export function renderSkinHead(skin: Skin): Promise<string> {
 export function getSkinEars(texture: string, slim: boolean): Promise<SkinEarsData | null> {
 	return invoke('plugin:minecraft-skins|get_skin_ears', { texture, slim })
 }
+
+/** Exports the equipped offline skin as a local resource pack into an instance. */
+export function applyOfflineSkinResourcepack(instanceId: string): Promise<string> {
+	return invoke('plugin:minecraft-skins|apply_offline_skin_resourcepack', { instanceId })
+}

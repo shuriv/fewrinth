@@ -163,7 +163,7 @@ async function refreshValues() {
 	accounts.value.sort((a, b) => (a.profile?.name ?? '').localeCompare(b.profile?.name ?? ''))
 
 	const activeAccount = accounts.value.find((account) => account.profile.id === defaultUser.value)
-	if (!activeAccount || isOfflineAccount(activeAccount)) {
+	if (!activeAccount) {
 		equippedSkin.value = null
 		void updateHeadUrl(null)
 		return
@@ -219,7 +219,7 @@ const selectedAccountLabel = computed(() => {
 })
 
 const avatarUrl = computed(() => {
-	if (!selectedAccount.value || isOfflineAccount(selectedAccount.value)) {
+	if (!selectedAccount.value) {
 		return defaultAvatar
 	}
 	if (equippedSkin.value?.texture_key) {
@@ -227,11 +227,11 @@ const avatarUrl = computed(() => {
 		if (cachedUrl) {
 			return cachedUrl
 		}
-		if (!isElyByAccount(selectedAccount.value)) {
+		if (!isOfflineAccount(selectedAccount.value) && !isElyByAccount(selectedAccount.value)) {
 			return `https://mc-heads.net/avatar/${equippedSkin.value.texture_key}/128`
 		}
 	}
-	if (isElyByAccount(selectedAccount.value)) {
+	if (isOfflineAccount(selectedAccount.value) || isElyByAccount(selectedAccount.value)) {
 		return defaultAvatar
 	}
 	if (selectedAccount.value?.profile?.id) {
@@ -241,9 +241,6 @@ const avatarUrl = computed(() => {
 })
 
 function getAccountAvatarUrl(account: MinecraftCredential) {
-	if (isOfflineAccount(account)) {
-		return defaultAvatar
-	}
 	if (
 		account.profile.id === selectedAccount.value?.profile?.id &&
 		equippedSkin.value?.texture_key
@@ -253,7 +250,7 @@ function getAccountAvatarUrl(account: MinecraftCredential) {
 			return cachedUrl
 		}
 	}
-	if (isElyByAccount(account)) {
+	if (isOfflineAccount(account) || isElyByAccount(account)) {
 		return defaultAvatar
 	}
 	return `https://mc-heads.net/avatar/${account.profile.id}/128`

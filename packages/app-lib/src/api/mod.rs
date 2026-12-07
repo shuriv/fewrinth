@@ -1,6 +1,7 @@
 //! API for interacting with Theseus
 pub mod analytics;
 pub mod cache;
+pub mod crash_diagnostics;
 pub mod debug_info;
 pub mod fewrinth;
 pub mod friends;

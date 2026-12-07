@@ -11,6 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import { useAppSettings } from '@/composables/use-app-settings.ts'
 import {
@@ -35,6 +36,8 @@ const { handleError } = injectNotificationManager()
 const { updatePreferences } = injectUserPreferences()
 const quickInstances = useQuickInstanceLimit()
 const queryClient = useQueryClient()
+const route = useRoute()
+const router = useRouter()
 
 const messages = defineMessages({
 	syncAcrossDevicesTitle: {
@@ -87,6 +90,14 @@ const messages = defineMessages({
 		id: 'app.features-settings.show-skin-selector.description',
 		defaultMessage: 'Show a button in the left sidebar to open the skin selector.',
 	},
+	showModrinthHostingTitle: {
+		id: 'app.features-settings.show-modrinth-hosting.title',
+		defaultMessage: 'Show Modrinth Hosting in sidebar',
+	},
+	showModrinthHostingDescription: {
+		id: 'app.features-settings.show-modrinth-hosting.description',
+		defaultMessage: 'Show the Modrinth Hosting servers section in the left sidebar.',
+	},
 	quickInstancesTitle: {
 		id: 'app.features-settings.quick-instances.title',
 		defaultMessage: 'Quick instances in sidebar',
@@ -120,6 +131,7 @@ type FeatureSettingKey =
 
 type FeaturesSettingsPatch = {
 	settings?: Partial<Pick<AppSettings, FeatureSettingKey>>
+	showModrinthHosting?: boolean
 	showAllScreenshots?: boolean
 	quickInstanceCount?: number
 }
@@ -130,6 +142,7 @@ await Promise.all([settingsQuery.suspense(), globalOptionsQuery.suspense()])
 
 const settings = computed(() => settingsQuery.data.value!)
 const showAllScreenshots = computed(() => globalOptionsQuery.data.value!.screenshots)
+const showModrinthHosting = computed(() => Boolean(settings.value.feature_flags?.servers_in_app))
 
 const pendingQuickInstanceCount = ref<number | null>(null)
 const quickInstanceCount = computed(
@@ -143,13 +156,22 @@ function applyFeatureSettings(value: AppSettings): void {
 	appSettings.showScreenshotsTabInInstances = value.show_screenshots_tab_in_instances
 	appSettings.showSkinSelectorInSidebar = value.show_skin_selector_in_sidebar
 	appSettings.showJumpIn = value.show_jump_in
+	appSettings.featureFlags.servers_in_app = Boolean(value.feature_flags?.servers_in_app)
 }
 
 const settingsMutation = useMutation({
 	mutationKey: appSettingsKeys.update,
 	scope: { id: 'app-settings' },
 	mutationFn: async (patch: FeaturesSettingsPatch) => {
-		const nextSettings: AppSettings = { ...(await get()), ...patch.settings }
+		const currentSettings = await get()
+		const nextSettings: AppSettings = {
+			...currentSettings,
+			...patch.settings,
+			feature_flags:
+				patch.showModrinthHosting !== undefined
+					? { ...currentSettings.feature_flags, servers_in_app: patch.showModrinthHosting }
+					: currentSettings.feature_flags,
+		}
 
 		if (nextSettings.sync_features_across_devices && auth.user.value) {
 			await updatePreferences({
@@ -167,7 +189,7 @@ const settingsMutation = useMutation({
 		}
 
 		await Promise.all([
-			patch.settings ? set(nextSettings) : undefined,
+			patch.settings || patch.showModrinthHosting !== undefined ? set(nextSettings) : undefined,
 			patch.showAllScreenshots !== undefined
 				? set_global_synced_option('screenshots', patch.showAllScreenshots)
 				: undefined,
@@ -191,8 +213,15 @@ const settingsMutation = useMutation({
 			syncedOptionsKeys.global,
 		)
 
-		if (previousSettings && patch.settings) {
-			const nextSettings = { ...previousSettings, ...patch.settings }
+		if (previousSettings && (patch.settings || patch.showModrinthHosting !== undefined)) {
+			const nextSettings: AppSettings = {
+				...previousSettings,
+				...patch.settings,
+				feature_flags:
+					patch.showModrinthHosting !== undefined
+						? { ...previousSettings.feature_flags, servers_in_app: patch.showModrinthHosting }
+						: previousSettings.feature_flags,
+			}
 			queryClient.setQueryData(appSettingsKeys.all, nextSettings)
 			applyFeatureSettings(nextSettings)
 		}
@@ -206,7 +235,7 @@ const settingsMutation = useMutation({
 		return { previousSettings, previousGlobalOptions, previousQuickInstanceLimit }
 	},
 	onError: (error, patch, context) => {
-		if (context?.previousSettings && patch.settings) {
+		if (context?.previousSettings && (patch.settings || patch.showModrinthHosting !== undefined)) {
 			queryClient.setQueryData(appSettingsKeys.all, context.previousSettings)
 			applyFeatureSettings(context.previousSettings)
 		}
@@ -234,6 +263,13 @@ function updateSetting<K extends FeatureSettingKey>(key: K, value: AppSettings[K
 
 function updateShowAllScreenshots(enabled: boolean): void {
 	settingsMutation.mutate({ showAllScreenshots: enabled })
+}
+
+function updateShowModrinthHosting(enabled: boolean): void {
+	settingsMutation.mutate({ showModrinthHosting: enabled })
+	if (!enabled && route.path.startsWith('/hosting')) {
+		void router.push('/')
+	}
 }
 
 function flushQuickInstanceCount(): void {
@@ -364,6 +400,21 @@ onBeforeUnmount(flushQuickInstanceCount)
 					:model-value="settings.show_skin_selector_in_sidebar"
 					:aria-label="formatMessage(messages.showSkinSelectorTitle)"
 					@update:model-value="updateSetting('show_skin_selector_in_sidebar', $event)"
+				/>
+			</div>
+
+			<div class="flex items-center justify-between gap-4">
+				<div>
+					<h3 class="m-0 text-lg font-semibold text-contrast">
+						{{ formatMessage(messages.showModrinthHostingTitle) }}
+					</h3>
+					<p class="m-0 mt-1">{{ formatMessage(messages.showModrinthHostingDescription) }}</p>
+				</div>
+				<Toggle
+					id="show-modrinth-hosting-in-sidebar"
+					:model-value="showModrinthHosting"
+					:aria-label="formatMessage(messages.showModrinthHostingTitle)"
+					@update:model-value="updateShowModrinthHosting"
 				/>
 			</div>
 

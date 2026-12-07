@@ -1,25 +1,53 @@
 <template>
-	<div class="flex flex-col gap-4 h-full">
+	<div class="flex flex-col gap-3 h-full">
+		<div class="flex items-center justify-end">
+			<Button size="sm" @click="openCrashDiagnostics">
+				<WrenchIcon aria-hidden="true" />
+				{{ formatMessage(messages.analyzeCrash) }}
+			</Button>
+		</div>
 		<ConsolePageLayout />
+		<CrashDiagnosticsModal ref="crashModal" />
 	</div>
 </template>
 
 <script setup>
+import { WrenchIcon } from '@modrinth/assets'
 import {
+	Button,
 	ConsolePageLayout,
+	defineMessages,
 	injectModrinthClient,
 	injectNotificationManager,
 	provideConsoleManager,
+	useVIntl,
 } from '@modrinth/ui'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
 
 import { useAppEvent } from '@/composables/use-app-event'
 import { useInstanceConsole } from '@/composables/useInstanceConsole'
+import CrashDiagnosticsModal from '@/features/crash-diagnostics/crash-diagnostics-modal.vue'
 import { delete_logs_by_filename, get_output_by_filename } from '@/helpers/logs.js'
 
 import { injectInstancePage } from '../instance-context'
 import { instanceKeys } from '../query-options'
+
+const { formatMessage } = useVIntl()
+const crashModal = ref(null)
+const messages = defineMessages({
+	analyzeCrash: {
+		id: 'app.instance.logs.analyze-crash',
+		defaultMessage: 'Analyze latest crash',
+	},
+})
+
+function openCrashDiagnostics() {
+	void crashModal.value?.openForInstance(
+		instanceId.value,
+		instancePage.instance.value?.name ?? instanceId.value,
+	)
+}
 
 const client = injectModrinthClient()
 const { handleError } = injectNotificationManager()

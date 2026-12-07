@@ -118,6 +118,7 @@
 				<span class="text-secondary"> {{ formatMessage(messages.noInstancesRunning) }} </span>
 			</template>
 		</div>
+		<CrashDiagnosticsModal ref="crashDiagnosticsModal" />
 	</div>
 </template>
 
@@ -148,6 +149,7 @@ import { useRouter } from 'vue-router'
 import AppUpdateButton from '@/components/ui/app-update-button/index.vue'
 import DownloadManager from '@/components/ui/download-manager/index.vue'
 import { useAppEvent } from '@/composables/use-app-event'
+import CrashDiagnosticsModal from '@/features/crash-diagnostics/crash-diagnostics-modal.vue'
 import { get_many as getInstances } from '@/helpers/instance'
 import { get_all as getRunningProcesses, kill as killProcess } from '@/helpers/process'
 import type { LoadingBar } from '@/helpers/state'
@@ -161,6 +163,7 @@ const { formatMessage } = useVIntl()
 const router = useRouter()
 
 const showInstances = ref(false)
+const crashDiagnosticsModal = ref<InstanceType<typeof CrashDiagnosticsModal> | null>(null)
 
 interface RunningProcess {
 	uuid: string
@@ -312,6 +315,11 @@ useAppEvent('process', async (event) => {
 			title: formatMessage(messages.processCrashedTitle, { name: instanceName }),
 			text: formatMessage(messages.processCrashedBody, { code: event.exit_code }),
 		})
+		void crashDiagnosticsModal.value?.openForInstance(
+			event.instance_id,
+			instanceName,
+			event.exit_code,
+		)
 	}
 })
 

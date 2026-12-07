@@ -1,8 +1,12 @@
 use crate::api::Result;
 use std::path::Path;
 use tauri::Runtime;
+use theseus::crash_diagnostics::{self, CrashAnalysis};
 use theseus::health::{self, InstanceHealth};
-use theseus::snapshots::{self, Snapshot, SnapshotPrune, SnapshotRestore};
+use theseus::snapshots::{
+    self, Snapshot, SnapshotPolicy, SnapshotPolicyView, SnapshotPrune,
+    SnapshotRestore,
+};
 
 pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("snapshots")
@@ -17,6 +21,10 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             snapshot_import,
             snapshot_health,
             export_instance_diagnostics,
+            snapshot_get_policy,
+            snapshot_set_global_policy,
+            snapshot_set_instance_policy,
+            analyze_latest_crash,
         ])
         .build()
 }
@@ -90,4 +98,34 @@ pub async fn snapshot_health(instance_id: &str) -> Result<InstanceHealth> {
 pub async fn export_instance_diagnostics(instance_id: &str) -> Result<String> {
     let path = health::export_diagnostics(instance_id).await?;
     Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn snapshot_get_policy(
+    instance_id: Option<String>,
+) -> Result<SnapshotPolicyView> {
+    Ok(snapshots::get_policy(instance_id.as_deref()).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_set_global_policy(
+    policy: SnapshotPolicy,
+) -> Result<SnapshotPolicy> {
+    Ok(snapshots::set_global_policy(policy).await?)
+}
+
+#[tauri::command]
+pub async fn snapshot_set_instance_policy(
+    instance_id: &str,
+    policy: Option<SnapshotPolicy>,
+) -> Result<SnapshotPolicyView> {
+    Ok(snapshots::set_instance_policy(instance_id, policy).await?)
+}
+
+#[tauri::command]
+pub async fn analyze_latest_crash(
+    instance_id: &str,
+    exit_code: Option<i32>,
+) -> Result<CrashAnalysis> {
+    Ok(crash_diagnostics::analyze_latest_crash(instance_id, exit_code).await?)
 }

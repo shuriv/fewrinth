@@ -131,6 +131,26 @@ impl DownloadsWatcher {
         timeout: Duration,
         cancel: Option<&CancellationToken>,
     ) -> crate::Result<Vec<MatchedDownload>> {
+        self.wait_for_all_with_progress(
+            store,
+            requests,
+            timeout,
+            cancel,
+            |_| {},
+        )
+        .await
+    }
+
+    /// Same as [`wait_for_all`], invoking `on_match` immediately whenever a
+    /// downloaded file matches a pending request.
+    pub async fn wait_for_all_with_progress(
+        &self,
+        store: &CasStore,
+        requests: &[WatchRequest],
+        timeout: Duration,
+        cancel: Option<&CancellationToken>,
+        mut on_match: impl FnMut(&MatchedDownload),
+    ) -> crate::Result<Vec<MatchedDownload>> {
         let mut remaining: Vec<usize> = requests
             .iter()
             .enumerate()
@@ -187,6 +207,7 @@ impl DownloadsWatcher {
                 &mut remaining,
                 &mut matched,
                 &mut rejected_cache,
+                &mut on_match,
             )
             .await;
         }
@@ -232,6 +253,7 @@ impl DownloadsWatcher {
                         &mut remaining,
                         &mut matched,
                         &mut rejected_cache,
+                        &mut on_match,
                     )
                     .await;
                 }
@@ -245,6 +267,7 @@ impl DownloadsWatcher {
                             &mut remaining,
                             &mut matched,
                             &mut rejected_cache,
+                            &mut on_match,
                         )
                         .await;
                     }
@@ -263,6 +286,7 @@ impl DownloadsWatcher {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn scan_dir(
         &self,
         store: &CasStore,
@@ -271,6 +295,7 @@ impl DownloadsWatcher {
         remaining: &mut Vec<usize>,
         matched: &mut Vec<MatchedDownload>,
         rejected_cache: &mut HashMap<PathBuf, (u64, Option<SystemTime>)>,
+        on_match: &mut impl FnMut(&MatchedDownload),
     ) {
         let Ok(mut entries) = fs::read_dir(dir).await else {
             return;
@@ -287,11 +312,13 @@ impl DownloadsWatcher {
                 remaining,
                 matched,
                 rejected_cache,
+                on_match,
             )
             .await;
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn try_path(
         &self,
         store: &CasStore,
@@ -300,6 +327,7 @@ impl DownloadsWatcher {
         remaining: &mut Vec<usize>,
         matched: &mut Vec<MatchedDownload>,
         rejected_cache: &mut HashMap<PathBuf, (u64, Option<SystemTime>)>,
+        on_match: &mut impl FnMut(&MatchedDownload),
     ) {
         if remaining.is_empty() {
             return;
@@ -321,10 +349,12 @@ impl DownloadsWatcher {
         .await
         {
             let request_index = remaining.remove(position);
-            matched.push(MatchedDownload {
+            let item = MatchedDownload {
                 request_index,
                 found,
-            });
+            };
+            on_match(&item);
+            matched.push(item);
         }
     }
 }

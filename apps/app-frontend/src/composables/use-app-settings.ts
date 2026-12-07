@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 export const DEFAULT_FEATURE_FLAGS = {
 	project_background: false,
 	page_path: false,
+	servers_in_app: false,
 	server_project_qa: false,
 	show_version_environment_column: false,
 	server_ram_as_bytes_always_on: false,

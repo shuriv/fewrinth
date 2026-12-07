@@ -1,6 +1,6 @@
 [package]
 name = "theseus_gui"
-version = "0.24.0"
+version = "0.24.1"
 edition.workspace = true
 description = "Fewrinth is a desktop application for managing your Minecraft mods"
 license = "GPL-3.0-only"

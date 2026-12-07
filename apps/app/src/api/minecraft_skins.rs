@@ -26,6 +26,7 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             render_skin_preview,
             render_skin_head,
             get_skin_ears,
+            apply_offline_skin_resourcepack,
         ])
         .build()
 }
@@ -184,4 +185,13 @@ pub async fn get_skin_ears(
     slim: bool,
 ) -> Result<Option<SkinEars>> {
     Ok(minecraft_skins::get_skin_ears(&texture, slim).await?)
+}
+
+#[tauri::command]
+pub async fn apply_offline_skin_resourcepack(
+    instance_id: &str,
+) -> Result<String> {
+    let path =
+        minecraft_skins::apply_offline_skin_resourcepack(instance_id).await?;
+    Ok(path.to_string_lossy().to_string())
 }

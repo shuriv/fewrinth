@@ -229,6 +229,23 @@ async fn run_credentials(
     };
 
     crate::minecraft_skins::flush_pending_skin_change().await?;
+    if context.instance.install_stage
+        == crate::state::InstanceInstallStage::Installed
+        && !state
+            .process_manager
+            .get_all()
+            .iter()
+            .any(|process| process.instance_id == context.instance.id)
+        && let Err(error) = crate::api::snapshots::maybe_create_auto_snapshot(
+            &context.instance.id,
+        )
+        .await
+    {
+        tracing::warn!(
+            "Failed to create pre-launch auto snapshot for {}: {error}",
+            context.instance.id
+        );
+    }
     let process = crate::launcher::launch_minecraft(
         &java_args,
         &launch_env_args,

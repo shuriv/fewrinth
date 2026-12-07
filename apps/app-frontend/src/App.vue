@@ -295,8 +295,6 @@ providePageContext({
 })
 provideModalBehavior({
 	noblur: computed(() => !appTheme.advancedRendering),
-	onShow: () => take_ads_window_hold(),
-	onHide: () => release_ads_window_hold(),
 })
 
 const creationIconEditorModal = ref(null)
@@ -707,7 +705,10 @@ const handleClose = async () => {
 const queryClient = useQueryClient()
 
 watch(
-	() => stateInitialized.value && credentials.value?.session,
+	() =>
+		stateInitialized.value &&
+		appSettings.getFeatureFlag('servers_in_app') &&
+		credentials.value?.session,
 	(session) => {
 		if (!session) return
 
@@ -715,7 +716,7 @@ watch(
 			queryClient,
 			tauriApiClient,
 			iconCache,
-			() => credentials.value?.session === session,
+			() => appSettings.getFeatureFlag('servers_in_app') && credentials.value?.session === session,
 		)
 	},
 )
@@ -1899,6 +1900,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<ImageIcon />
 			</NavButton>
 			<NavButton
+				v-if="appSettings.getFeatureFlag('servers_in_app')"
 				v-tooltip.right="formatMessage(messages.modrinthHosting)"
 				to="/hosting/manage"
 				:is-primary="(r) => r.path === '/hosting/manage' || r.path === '/hosting/manage/'"

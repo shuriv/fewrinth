@@ -41,22 +41,23 @@ use url::Url;
 
 /// HTTP client used for downloads, with a redirect policy that refuses to follow
 /// redirects into private or loopback addresses.
-static SOURCES_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    crate::install_crypto_provider();
-    reqwest::Client::builder()
-        .user_agent(crate::launcher_user_agent())
-        .redirect(Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                return attempt.stop();
-            }
-            if url_host_is_private(attempt.url()) {
-                return attempt.stop();
-            }
-            attempt.follow()
-        }))
-        .build()
-        .expect("failed to build the sources HTTP client")
-});
+pub(crate) static SOURCES_CLIENT: LazyLock<reqwest::Client> =
+    LazyLock::new(|| {
+        crate::install_crypto_provider();
+        reqwest::Client::builder()
+            .user_agent(crate::launcher_user_agent())
+            .redirect(Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    return attempt.stop();
+                }
+                if url_host_is_private(attempt.url()) {
+                    return attempt.stop();
+                }
+                attempt.follow()
+            }))
+            .build()
+            .expect("failed to build the sources HTTP client")
+    });
 
 /// Why a file was left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,15 +86,20 @@ pub struct BlockedFileInfo {
 }
 
 /// Progress emitted while applying a manifest.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ApplyEvent {
     /// Some files could not be fetched automatically and are waiting to be
     /// downloaded manually; the watcher is now waiting for the whole batch.
     WaitingForDownloads { files: Vec<BlockedFileInfo> },
+    /// A manually-downloaded file was detected in the downloads folder and
+    /// ingested into the CAS.
+    DownloadMatched { path: String, name: String },
     /// A file was downloaded from a network source into the CAS.
     Fetched {
         path: String,
         hash: CasHash,
+        #[serde(rename = "sourceIndex")]
         source_index: usize,
     },
     /// A file was hard-linked from the CAS.
@@ -364,7 +370,22 @@ async fn wait_for_blocked(
 
     let watcher = DownloadsWatcher::default();
     let matched = watcher
-        .wait_for_all(store, &requests, opts.wait_timeout, cancel)
+        .wait_for_all_with_progress(
+            store,
+            &requests,
+            opts.wait_timeout,
+            cancel,
+            |matched_item| {
+                if let Some((_, _, info, _)) =
+                    blocked.get(matched_item.request_index)
+                {
+                    on_event(ApplyEvent::DownloadMatched {
+                        path: info.path.clone(),
+                        name: info.name.clone(),
+                    });
+                }
+            },
+        )
         .await
         .unwrap_or_else(|error| {
             tracing::warn!("Downloads watcher failed: {error}");
