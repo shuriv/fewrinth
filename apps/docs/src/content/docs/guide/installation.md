@@ -11,16 +11,16 @@ Fewrinth is available for Windows, macOS, and Linux. The latest builds are publi
 ## Requirements
 
 - A 64-bit operating system: Windows 10 or newer, macOS 11 or newer, or a modern Linux distribution
-- A Microsoft account to play online, or an offline account for single-player and local play
+- A Microsoft account to play online, an [Ely.by](https://ely.by) account, or an offline account for single-player and local play
 - An internet connection for downloading Minecraft, mods, and modpacks
 - Java is detected and managed automatically by the launcher, but you can also point Fewrinth at an existing Java
   installation in **Settings → Java installations**
 
 ## Windows
 
-1. Download the `.exe` installer from the latest release.
-2. Run the installer and follow the prompts.
-3. Start Fewrinth from the Start menu or the desktop shortcut.
+1. Download the `.exe` installer (or the portable `.zip` archive) from the latest release.
+2. Run the installer and follow the prompts, or extract the portable `.zip` into any writable folder.
+3. Start Fewrinth from the Start menu, desktop shortcut, or `Fewrinth.exe`.
 
 ## macOS
 
@@ -51,7 +51,7 @@ sudo apt-get install -f
 
 ## First Launch
 
-On first launch, Fewrinth asks you to sign in with a Microsoft account or continue with an offline account. You can
+On first launch, Fewrinth lets you sign in with a Microsoft account, an Ely.by account, or continue with an offline account. You can
 change your account later from the account menu in the sidebar.
 
 ## Updating

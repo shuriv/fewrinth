@@ -19,22 +19,23 @@
 
 > [!NOTE]
 > Fewrinth is an independent fork of [Migurinth](https://github.com/MiguVT/migurinth), which is itself a fork of the
-> open-source [Modrinth App](https://github.com/modrinth/code). Fewrinth is **not affiliated with or endorsed by
-> Modrinth or Rinth, Inc.** “Modrinth” is a trademark of Rinth, Inc. and is used here only to describe the platform
-> and API that Fewrinth integrates with.
+> open-source [Modrinth App](https://github.com/modrinth/code) (currently synced with **Modrinth App v0.24.0**).
+> Fewrinth is **not affiliated with or endorsed by Modrinth or Rinth, Inc.** “Modrinth” is a trademark of Rinth, Inc.
+> and is used here only to describe the platform and API that Fewrinth integrates with.
 
 ## Why Fewrinth?
 
-Fewrinth keeps the power of the Modrinth ecosystem and removes the parts you did not ask for: tracking, ads, and
-unnecessary accounts. The result is a fast launcher that stays out of your way.
+Fewrinth keeps the power of the Modrinth ecosystem — including the v0.24.0 Surface System UI, instance sandboxing,
+screenshots, options syncing, and full catalog integration — while removing tracking, ads, and unnecessary accounts,
+and adding local snapshots, health checks, Ely.by & offline auth, and a content-addressed manifest store (`fewrinth.json`).
 
-| Privacy and focus                                                                                                                                                                                                  | Power and convenience                                                                                                                                                                                                             |
-| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src=".github/assets/Fewrinth/icons/telemetry.svg" width="18" height="18" alt="" align="absmiddle" /> **No telemetry**<br>No analytics, no crash reports, no third-party tracking.                             | <img src=".github/assets/Fewrinth/icons/snapshots.svg" width="18" height="18" alt="" align="absmiddle" /> **Instance snapshots**<br>Save a full copy of an instance before updates or repairs, then restore it in one click.      |
-| <img src=".github/assets/Fewrinth/icons/ads.svg" width="18" height="18" alt="" align="absmiddle" /> **No ads**<br>A clean launcher without promotional banners or “remove ads” upsells.                            | <img src=".github/assets/Fewrinth/icons/health.svg" width="18" height="18" alt="" align="absmiddle" /> **Built-in health checks**<br>Detect duplicate mods, missing Java, incomplete installs, and other common problems.         |
-| <img src=".github/assets/Fewrinth/icons/accounts.svg" width="18" height="18" alt="" align="absmiddle" /> **Offline accounts**<br>Play with an offline account alongside your Microsoft accounts.                   | <img src=".github/assets/Fewrinth/icons/diagnostics.svg" width="18" height="18" alt="" align="absmiddle" /> **Shareable diagnostics**<br>Export instance details, health results, snapshots, and recent logs when you need help.  |
-| <img src=".github/assets/Fewrinth/icons/elyby.svg" width="18" height="18" alt="" align="absmiddle" /> **Ely.by accounts**<br>Sign in with [Ely.by](https://ely.by) to use your skin and cape, no Microsoft needed. | <img src=".github/assets/Fewrinth/icons/catalog.svg" width="18" height="18" alt="" align="absmiddle" /> **The full Modrinth catalog**<br>Browse and install mods, modpacks, resource packs, shaders, and datapacks from Modrinth. |
-| <img src=".github/assets/Fewrinth/icons/portable.svg" width="18" height="18" alt="" align="absmiddle" /> **Portable mode**<br>Keep the launcher, instances, and settings on a USB drive or in any folder.          | <img src=".github/assets/Fewrinth/icons/loaders.svg" width="18" height="18" alt="" align="absmiddle" /> **Every major loader**<br>Vanilla, Fabric, Forge, NeoForge, Quilt, and more, with modpack import and export support.      |
+| Privacy and focus                                                                                                                                                                                                  | Power and convenience                                                                                                                                                                                                                                 |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src=".github/assets/Fewrinth/icons/telemetry.svg" width="18" height="18" alt="" align="absmiddle" /> **No telemetry**<br>No PostHog, no Sentry, no installation IDs, no Discord RPC, no Intercom scripts.       | <img src=".github/assets/Fewrinth/icons/snapshots.svg" width="18" height="18" alt="" align="absmiddle" /> **Instance snapshots**<br>Save a full atomic ZIP snapshot before updates or repairs, export/import, prune, and restore with a safety copy.  |
+| <img src=".github/assets/Fewrinth/icons/ads.svg" width="18" height="18" alt="" align="absmiddle" /> **No ads**<br>Clean ad-free layout with no ad windows, consent popups, or Modrinth+ upsells.                   | <img src=".github/assets/Fewrinth/icons/health.svg" width="18" height="18" alt="" align="absmiddle" /> **Built-in health checks**<br>Detect duplicate mods, missing Java, incomplete installs, and jump straight to the right settings tab.           |
+| <img src=".github/assets/Fewrinth/icons/accounts.svg" width="18" height="18" alt="" align="absmiddle" /> **Offline accounts**<br>Play with an offline account alongside your Microsoft accounts.                   | <img src=".github/assets/Fewrinth/icons/diagnostics.svg" width="18" height="18" alt="" align="absmiddle" /> **Shareable diagnostics**<br>Export redacted instance details, health results, snapshots, and bounded log tails for troubleshooting.      |
+| <img src=".github/assets/Fewrinth/icons/elyby.svg" width="18" height="18" alt="" align="absmiddle" /> **Ely.by accounts**<br>Sign in with [Ely.by](https://ely.by) (including 2FA and authlib-injector), no Microsoft needed. | <img src=".github/assets/Fewrinth/icons/catalog.svg" width="18" height="18" alt="" align="absmiddle" /> **Full Modrinth catalog & CAS backend**<br>Browse/install mods, modpacks, shaders, resource packs, and deduplicated `fewrinth.json` manifests. |
+| <img src=".github/assets/Fewrinth/icons/portable.svg" width="18" height="18" alt="" align="absmiddle" /> **Portable mode**<br>Keep the launcher, instances, and settings on a USB drive or in any folder.          | <img src=".github/assets/Fewrinth/icons/loaders.svg" width="18" height="18" alt="" align="absmiddle" /> **Modern launchers & sandboxing**<br>Vanilla, Fabric, Forge, NeoForge, Quilt, process sandboxing, screenshots, and synced game options.      |
 
 ## Download
 
@@ -42,11 +43,11 @@ unnecessary accounts. The result is a fast launcher that stays out of your way.
   <a href="https://github.com/shuriv/fewrinth/releases/latest"><img src="https://img.shields.io/badge/Download%20the%20latest%20release-f5a623?style=for-the-badge&logo=github&logoColor=white" alt="Download the latest release" /></a>
 </p>
 
-| Platform                                                                                                            | Package               | Notes                                                     |
-| :------------------------------------------------------------------------------------------------------------------ | :-------------------- | :-------------------------------------------------------- |
-| <img src=".github/assets/Fewrinth/icons/windows.svg" width="18" height="18" alt="" align="absmiddle" /> **Windows** | `.exe` installer      | Recommended for most users.                               |
-| <img src=".github/assets/Fewrinth/icons/macos.svg" width="18" height="18" alt="" align="absmiddle" /> **macOS**     | `.dmg` (universal)    | Works on Apple Silicon and Intel Macs.                    |
-| <img src=".github/assets/Fewrinth/icons/linux.svg" width="18" height="18" alt="" align="absmiddle" /> **Linux**     | `.AppImage` or `.deb` | AppImage is portable; `.deb` is for Debian-based distros. |
+| Platform                                                                                                            | Package                            | Notes                                                                    |
+| :------------------------------------------------------------------------------------------------------------------ | :--------------------------------- | :----------------------------------------------------------------------- |
+| <img src=".github/assets/Fewrinth/icons/windows.svg" width="18" height="18" alt="" align="absmiddle" /> **Windows** | `.exe` installer or portable `.zip` | NSIS installer recommended; portable `.zip` includes `portable.txt`.     |
+| <img src=".github/assets/Fewrinth/icons/macos.svg" width="18" height="18" alt="" align="absmiddle" /> **macOS**     | `.dmg` (universal) / build locally | Works on Apple Silicon and Intel Macs.                                   |
+| <img src=".github/assets/Fewrinth/icons/linux.svg" width="18" height="18" alt="" align="absmiddle" /> **Linux**     | `.AppImage` / `.deb` / build locally | AppImage is portable; `.deb` is for Debian-based distros.                |
 
 ### Installing on Linux
 
@@ -79,24 +80,26 @@ Fewrinth can run completely from a USB drive or any writable folder:
 
 ### Prerequisites
 
-| Tool                                                             | Version       |
-| :--------------------------------------------------------------- | :------------ |
-| [Node.js](https://nodejs.org/)                                   | 20 or newer   |
-| [pnpm](https://pnpm.io/)                                         | 9             |
-| [Rust](https://www.rust-lang.org/tools/install)                  | stable        |
-| [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | your platform |
+| Tool                                                             | Version          |
+| :--------------------------------------------------------------- | :--------------- |
+| [Node.js](https://nodejs.org/)                                   | 24.15.0 or newer |
+| [pnpm](https://pnpm.io/)                                         | 12               |
+| [Rust](https://www.rust-lang.org/tools/install)                  | 1.95.0 or newer  |
+| [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) | your platform    |
 
 ### Development
 
+Copy the environment template before starting (`cp packages/app-lib/.env.prod packages/app-lib/.env`):
+
 ```bash
 pnpm install
-pnpm app:dev
+SQLX_OFFLINE=true pnpm app:dev
 ```
 
 ### Production build
 
 ```bash
-pnpm app:build
+SQLX_OFFLINE=true pnpm --filter=@modrinth/app run tauri build --bundles nsis
 ```
 
 Build artifacts are written to `target/release/bundle/`.
@@ -116,9 +119,9 @@ pnpm docs:dev
 | `apps/frontend`     | Modrinth platform web app                |
 | `apps/labrinth`     | Modrinth-compatible backend              |
 | `apps/docs`         | Documentation site                       |
-| `packages/app-lib`  | Launcher library used by the desktop app |
-| `packages/assets`   | Shared branding and assets               |
-| `packages/ui`       | Shared Vue components                    |
+| `packages/app-lib`  | Launcher library (`theseus`), snapshots, health, CAS & `fewrinth.json` |
+| `packages/assets`   | Shared branding, themes, and local font assets                         |
+| `packages/ui`       | Shared Vue component library (`@modrinth/ui`)                          |
 
 ## Contributing
 
@@ -126,7 +129,7 @@ Contributions of all sizes are welcome, from typo fixes to new features. Before 
 
 1. Read the [contributing guide](apps/docs/src/content/docs/contributing/getting-started.md).
 2. Keep changes focused and consistent with the existing code style.
-3. Run the relevant checks with `pnpm lint` and `pnpm test`.
+3. Run the relevant checks: `pnpm prepr:frontend:app`, `pnpm prepr:frontend:lib`, `pnpm i18n:coverage`, and `SQLX_OFFLINE=true cargo test -p theseus --lib`.
 
 For bug reports and feature requests, use the [issue templates](https://github.com/shuriv/fewrinth/issues/new/choose).
 Please report Fewrinth bugs to this repository, not to the Modrinth or Migurinth projects.

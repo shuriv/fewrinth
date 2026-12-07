@@ -9,6 +9,35 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.24.0] - 2026-12-07
+
+### Added
+
+- Synced with upstream **Modrinth App v0.24.0**: new Surface System UI, process sandboxing, screenshots manager & image editor, game options syncing, instance groups, and updated loader/API support.
+- Content-addressed store (CAS) and `fewrinth.json` manifest backend in `packages/app-lib` with SHA-512/SHA-1 verification, garbage collection, and multi-source/CurseForge watcher support.
+- Quick **Back up now** action in the instance header menu and automatic safety snapshots before modpack version updates.
+- Non-zero Minecraft process exit crash notifications in the title-bar action bar.
+- Portable-mode guards for app updates, window state persistence, and the app directory settings panel.
+
+### Changed
+
+- Redesigned the Microsoft / Ely.by / Offline login modal with Surface System step-based navigation, semantic card controls, and proper form submission.
+- Modernized the **Backups & health** instance settings tab to `@modrinth/ui` v0.24 components, live process state tracking, locale-aware date/byte formatting, Windows-safe export filenames, and TanStack Query cache invalidation after snapshot restore.
+- Refined Fewrinth amber/gold theming across Light, Dark, OLED, and Retro modes for WCAG AA contrast, replaced leftover green accent states and magenta focus rings, themed the splash screen and progress bar, and fixed rounded scrollbars and font smoothing.
+- Replaced Modrinth CDN font and default avatar URLs with locally bundled assets.
+
+### Fixed
+
+- Prevented Ely.by tokens from being sent to Mojang skin endpoints and stopped infinite offline skin retry loops.
+- Fixed Ely.by offline profile fallback on network errors, strict UUID parsing, URL-encoded usernames, and authlib-injector sandboxing (`read_only_paths` + cached SHA-256 verification).
+- Hardened snapshot creation, import, and restore with atomic `.zip.tmp` staging, SHA-256 directory disambiguation, 64 GiB decompression cap, Windows reserved filename checks, and post-restore file/screenshot sync.
+- Fixed duplicate-mod health checks ignoring `.disabled` files, bounded diagnostic log reads, and redaction of sensitive tokens/IPs in diagnostics exports.
+- Initialized the Rustls crypto provider inside the CAS download client so unit tests and standalone fetches never panic.
+
+### Removed
+
+- Permanently stripped PostHog analytics, Sentry error reporting, ad windows & consent banners, Intercom widgets, Discord Rich Presence, surveys, and Modrinth+ promotional upsells.
+
 ## [Unreleased]
 
 ### Added

@@ -41,7 +41,6 @@ Follow the project-specific instructions below to get started:
 - [The Fewrinth desktop app (Theseus)](/contributing/theseus)
 - [The web frontend (Knossos)](/contributing/knossos)
 - [Labrinth (Modrinth-compatible API)](/contributing/labrinth)
-- [Daedalus (metadata service)](/contributing/daedalus)
 - [Documentation](/contributing/docs)
 
 [github]: https://github.com/shuriv/fewrinth
