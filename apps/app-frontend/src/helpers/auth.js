@@ -85,9 +85,19 @@ export async function users() {
 }
 
 export function isOfflineAccount(account) {
-	return !!account && account.access_token === 'offline_token'
+	return (
+		!!account &&
+		typeof account.access_token === 'string' &&
+		account.access_token.startsWith('offline_token_') &&
+		typeof account.refresh_token === 'string' &&
+		account.refresh_token.startsWith('offline_refresh_')
+	)
 }
 
 export function isElyByAccount(account) {
-	return !!account && account.refresh_token === 'ely_by_token'
+	return (
+		!!account &&
+		typeof account.refresh_token === 'string' &&
+		account.refresh_token.startsWith('elyby:')
+	)
 }

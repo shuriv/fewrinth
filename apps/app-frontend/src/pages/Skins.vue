@@ -61,14 +61,21 @@ import {
 	set_custom_skin_order,
 } from '@/helpers/skins.ts'
 import type { GameInstance } from '@/helpers/types'
-import { applyOfflineSkinResourcepack, getSkinEars } from '@/platform/app-lib/skins/commands'
+import {
+	applyOfflineSkinResourcepack,
+	getSkinEars,
+	openElyBySkinManager,
+	refreshElyBySkin,
+} from '@/platform/app-lib/skins/commands'
 import { useRootBreadcrumb } from '@/shared/breadcrumbs'
 import { appMessages } from '@/utils/app-messages'
+
+const { formatMessage } = useVIntl()
 
 useRootBreadcrumb({
 	slot: 'root',
 	id: 'skins',
-	label: 'Skin selector',
+	label: () => formatMessage(appMessages.skinSelectorLabel),
 	to: '/skins',
 	visual: { type: 'icon', component: ShirtIcon },
 })
@@ -256,7 +263,7 @@ const messages = defineMessages({
 	elybyDescription: {
 		id: 'skins.elyby.description',
 		defaultMessage:
-			'Your Ely.by skin and cape are loaded directly from Ely.by and applied in-game automatically. Change them on ely.by, then click Refresh.',
+			'Your Ely.by skin and cape are synced from Ely.by and shown in-game automatically. Change them in the built-in Ely.by skin manager window — your preview updates automatically when you close it.',
 	},
 	elybyRefresh: {
 		id: 'skins.elyby.refresh',
@@ -264,7 +271,11 @@ const messages = defineMessages({
 	},
 	elybyManage: {
 		id: 'skins.elyby.manage',
-		defaultMessage: 'Manage on Ely.by',
+		defaultMessage: 'Change skin (Ely.by)',
+	},
+	elybyOpenBrowser: {
+		id: 'skins.elyby.open-browser',
+		defaultMessage: 'Open in browser',
 	},
 })
 
@@ -272,7 +283,6 @@ const editSkinModal = useTemplateRef('editSkinModal')
 const addSkinFileInput = useTemplateRef<HTMLInputElement>('addSkinFileInput')
 const skinSectionList = useTemplateRef<VirtualSkinSectionListExpose>('skinSectionList')
 
-const { formatMessage } = useVIntl()
 const notifications = injectNotificationManager()
 const { addNotification, handleError } = notifications
 
@@ -293,6 +303,7 @@ const installedInstances = ref<GameInstance[]>([])
 const selectedExportInstanceId = ref('')
 const exportingOfflinePack = ref(false)
 const refreshingElyBy = ref(false)
+const managingElyByInApp = ref(false)
 
 const exportInstanceOptions = computed(() =>
 	installedInstances.value.map((inst) => ({
@@ -907,11 +918,27 @@ async function refreshElyByPreview() {
 	if (refreshingElyBy.value) return
 	refreshingElyBy.value = true
 	try {
+		await refreshElyBySkin()
 		await loadCapes()
 		await loadSkins()
 		await minecraftAccounts.value?.refreshValues()
+	} catch (error) {
+		handleError(error as Error)
 	} finally {
 		refreshingElyBy.value = false
+	}
+}
+
+async function openElyByInApp() {
+	if (managingElyByInApp.value) return
+	managingElyByInApp.value = true
+	try {
+		await openElyBySkinManager()
+		await refreshElyByPreview()
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		managingElyByInApp.value = false
 	}
 }
 
@@ -1274,6 +1301,17 @@ await Promise.all([loadCapes(), loadSkins(), loadInstalledInstancesForExport()])
 								</Button>
 							</div>
 							<Button
+								v-else-if="isElyByUser"
+								type="base"
+								size="lg"
+								:disabled="managingElyByInApp"
+								@click="openElyByInApp"
+							>
+								<SpinnerIcon v-if="managingElyByInApp" class="motion-safe:animate-spin" />
+								<EditIcon v-else />
+								{{ formatMessage(messages.elybyManage) }}
+							</Button>
+							<Button
 								v-else
 								type="base"
 								size="lg"
@@ -1362,14 +1400,24 @@ await Promise.all([loadCapes(), loadSkins(), loadInstalledInstancesForExport()])
 					<span class="text-secondary">{{ formatMessage(messages.elybyDescription) }}</span>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
-					<Button type="colored" color="brand" @click="manageElyBySkins">
-						<ExternalIcon />
+					<Button
+						type="colored"
+						color="brand"
+						:disabled="managingElyByInApp"
+						@click="openElyByInApp"
+					>
+						<SpinnerIcon v-if="managingElyByInApp" class="motion-safe:animate-spin" />
+						<EditIcon v-else />
 						{{ formatMessage(messages.elybyManage) }}
 					</Button>
 					<Button :disabled="refreshingElyBy" @click="refreshElyByPreview">
 						<SpinnerIcon v-if="refreshingElyBy" class="motion-safe:animate-spin" />
 						<RefreshCwIcon v-else />
 						{{ formatMessage(messages.elybyRefresh) }}
+					</Button>
+					<Button type="quiet" @click="manageElyBySkins">
+						<ExternalIcon />
+						{{ formatMessage(messages.elybyOpenBrowser) }}
 					</Button>
 				</div>
 			</div>

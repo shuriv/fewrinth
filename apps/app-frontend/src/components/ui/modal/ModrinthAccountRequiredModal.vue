@@ -69,7 +69,7 @@
 				</div>
 			</div>
 
-			<div class="flex flex-col gap-6">
+			<div class="flex flex-col gap-4">
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 					<Button type="outlined" class="w-full" native-type="button" @click="modal?.hide()">
 						<XIcon aria-hidden="true" />
@@ -84,6 +84,38 @@
 						<RefreshCwIcon aria-hidden="true" />
 						{{ formatMessage(messages.openBrowserAgainButton) }}
 					</Button>
+				</div>
+
+				<div
+					class="flex flex-col gap-2 rounded-xl border border-solid border-surface-5 bg-surface-3 p-3.5"
+				>
+					<span class="text-xs font-medium text-secondary">
+						{{ formatMessage(messages.manualFallbackHint) }}
+					</span>
+					<div class="flex items-center gap-2">
+						<input
+							v-model="manualCallbackInput"
+							type="text"
+							autocomplete="off"
+							spellcheck="false"
+							:placeholder="formatMessage(messages.manualFallbackPlaceholder)"
+							class="min-w-0 flex-1 rounded-lg border border-solid border-surface-5 bg-surface-2 px-3 py-1.5 text-sm text-contrast outline-none focus:border-brand"
+							@keydown.enter.prevent="submitManualCallback"
+						/>
+						<Button
+							type="colored"
+							color="brand"
+							size="sm"
+							native-type="button"
+							:disabled="!manualCallbackInput.trim() || submittingManualCallback"
+							@click="submitManualCallback"
+						>
+							{{ formatMessage(messages.manualFallbackButton) }}
+						</Button>
+					</div>
+					<span v-if="manualCallbackError" class="text-xs font-medium text-brand-red">
+						{{ manualCallbackError }}
+					</span>
 				</div>
 
 				<p class="m-0 text-center text-base font-medium leading-6 text-primary">
@@ -117,7 +149,7 @@ import {
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { ref } from 'vue'
 
-import { cancelLogin, type ModrinthAuthFlow } from '@/helpers/mr_auth'
+import { cancelLogin, type ModrinthAuthFlow, submitCallbackUrl } from '@/helpers/mr_auth'
 
 const props = defineProps<{
 	requestAuth: (flow: ModrinthAuthFlow, addAccount?: boolean) => Promise<boolean>
@@ -127,6 +159,9 @@ const { formatMessage } = useVIntl()
 const modal = ref<InstanceType<typeof NewModal>>()
 const authenticating = ref<ModrinthAuthFlow | null>(null)
 const reopeningBrowser = ref(false)
+const manualCallbackInput = ref('')
+const manualCallbackError = ref('')
+const submittingManualCallback = ref(false)
 let resolveShow: ((signedIn: boolean) => void) | undefined
 let authenticationId = 0
 let activeAuthentication: Promise<void> | undefined
@@ -202,8 +237,29 @@ function resetAuthentication(cancelActive: boolean) {
 	activeAuthentication = undefined
 	authenticating.value = null
 	reopeningBrowser.value = false
+	manualCallbackInput.value = ''
+	manualCallbackError.value = ''
+	submittingManualCallback.value = false
 
 	if (cancelActive && wasAuthenticating) void cancelLogin()
+}
+
+async function submitManualCallback() {
+	const value = manualCallbackInput.value.trim()
+	if (!value || submittingManualCallback.value) return
+	manualCallbackError.value = ''
+	submittingManualCallback.value = true
+	try {
+		const accepted = await submitCallbackUrl(value)
+		if (!accepted) {
+			manualCallbackError.value = formatMessage(messages.manualFallbackMismatch)
+		}
+	} catch (error) {
+		manualCallbackError.value =
+			error instanceof Error ? error.message : formatMessage(messages.manualFallbackMismatch)
+	} finally {
+		submittingManualCallback.value = false
+	}
 }
 
 function handleHide() {
@@ -261,6 +317,23 @@ const messages = defineMessages({
 	supportPrompt: {
 		id: 'modal.modrinth-account-required.support-prompt',
 		defaultMessage: 'Having trouble signing in? <support>Get support</support>',
+	},
+	manualFallbackHint: {
+		id: 'modal.modrinth-account-required.manual-fallback.hint',
+		defaultMessage:
+			'Browser did not redirect? Right-click "Open Modrinth App" in your browser, copy link address, and paste it below:',
+	},
+	manualFallbackPlaceholder: {
+		id: 'modal.modrinth-account-required.manual-fallback.placeholder',
+		defaultMessage: 'modrinth://auth?code=...',
+	},
+	manualFallbackButton: {
+		id: 'modal.modrinth-account-required.manual-fallback.button',
+		defaultMessage: 'Finish',
+	},
+	manualFallbackMismatch: {
+		id: 'modal.modrinth-account-required.manual-fallback.mismatch',
+		defaultMessage: 'That link does not match this sign-in session. Try opening the browser again.',
 	},
 })
 

@@ -284,6 +284,28 @@ const messages = defineMessages({
 			</p>
 
 			<template v-else>
+				<div
+					class="grid grid-cols-1 gap-2 rounded-2xl border border-solid border-surface-5 bg-surface-3 px-4 py-2.5 text-xs md:grid-cols-[1fr_auto_1fr] md:items-center"
+				>
+					<div class="flex min-w-0 items-center justify-between gap-2">
+						<span class="truncate font-semibold text-contrast">{{ diff.leftName }}</span>
+						<span
+							class="shrink-0 rounded-full bg-surface-4 px-2 py-0.5 font-medium text-primary tabular-nums"
+						>
+							{{ diff.leftLoader }} · {{ diff.leftGameVersion }}
+						</span>
+					</div>
+					<span class="hidden text-secondary md:inline">vs</span>
+					<div class="flex min-w-0 items-center justify-between gap-2">
+						<span class="truncate font-semibold text-contrast">{{ diff.rightName }}</span>
+						<span
+							class="shrink-0 rounded-full bg-surface-4 px-2 py-0.5 font-medium text-primary tabular-nums"
+						>
+							{{ diff.rightLoader }} · {{ diff.rightGameVersion }}
+						</span>
+					</div>
+				</div>
+
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="flex items-center gap-2">
 						<Button
@@ -397,7 +419,15 @@ const messages = defineMessages({
 							:key="pair.key"
 							class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2 text-xs"
 						>
-							<span class="font-semibold text-contrast">{{ pair.name }}</span>
+							<label class="flex cursor-pointer items-center gap-2">
+								<Checkbox
+									:model-value="selectedLeftContent.has(pair.left.filePath)"
+									@update:model-value="
+										(val) => toggleSet(selectedLeftContent, pair.left.filePath, val)
+									"
+								/>
+								<span class="font-semibold text-contrast">{{ pair.name }}</span>
+							</label>
 							<div class="flex items-center gap-2 text-[11px] text-secondary tabular-nums">
 								<span>{{ pair.left.versionNumber || pair.left.fileName }}</span>
 								<ChevronRightIcon class="size-3.5" aria-hidden="true" />

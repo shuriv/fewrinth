@@ -204,15 +204,26 @@ fn main() {
 
     builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(payload) = args.get(1) {
+            let payload = args
+                .iter()
+                .skip(1)
+                .find(|arg| {
+                    let trimmed = arg.trim();
+                    trimmed.starts_with("modrinth://")
+                        || trimmed.to_ascii_lowercase().ends_with(".mrpack")
+                })
+                .or_else(|| args.get(1))
+                .cloned();
+            if let Some(payload) = payload {
                 tracing::info!("Handling command-line deep link");
-                let payload = payload.clone();
                 tauri::async_runtime::spawn(api::utils::handle_command(
                     payload,
                 ));
             }
 
             if let Some(win) = app.get_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
                 let _ = win.set_focus();
             }
         }))
@@ -280,7 +291,7 @@ fn main() {
         builder = builder.plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename("app-window-state.json")
-                .with_denylist(&["signin"])
+                .with_denylist(&["signin", "ely-by-skins"])
                 // Restoring VISIBLE would override the hidden startup window.
                 .with_state_flags(window_state_flags)
                 .build(),
@@ -322,6 +333,16 @@ fn main() {
             tracing::info!("Handling deep link");
             tauri::async_runtime::spawn(api::utils::handle_command(payload));
         });
+
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            use tauri_plugin_deep_link::DeepLinkExt;
+            if let Err(err) = app.deep_link().register("modrinth") {
+                tracing::warn!(
+                    "Failed to register modrinth:// protocol handler: {err}"
+                );
+            }
+        }
 
         #[cfg(not(target_os = "linux"))]
         if let Some(window) = app.get_window("main")

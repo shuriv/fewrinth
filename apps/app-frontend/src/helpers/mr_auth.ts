@@ -47,3 +47,7 @@ export async function removeUser(
 export async function cancelLogin(): Promise<void> {
 	return await invoke('plugin:mr-auth|cancel_modrinth_login')
 }
+
+export async function submitCallbackUrl(callbackUrl: string): Promise<boolean> {
+	return await invoke('plugin:mr-auth|submit_modrinth_callback', { callbackUrl })
+}

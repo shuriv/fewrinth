@@ -140,6 +140,26 @@ pub fn parse_auth_deeplink(command: &str) -> Option<(String, String)> {
     parse_callback_query(url.query().unwrap_or(""))
 }
 
+/// Parses a manually pasted callback URL (`modrinth://auth?...` or `http://127.0.0.1:.../?...`)
+/// into `(code, nonce)` for the in-flight protocol 2 sign-in.
+pub fn parse_manual_auth_callback(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    if let Some(pair) = parse_auth_deeplink(trimmed) {
+        return Some(pair);
+    }
+
+    let url = Url::parse(trimmed).ok()?;
+    let is_loopback = matches!(
+        url.host_str(),
+        Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+    );
+    if url.scheme() == "http" && is_loopback {
+        return parse_callback_query(url.query().unwrap_or(""));
+    }
+
+    None
+}
+
 fn parse_callback_query(query: &str) -> Option<(String, String)> {
     let mut code = None;
     let mut nonce = None;
@@ -269,10 +289,20 @@ async fn handle_reply(
     auth_code_out: &Mutex<Option<String>>,
     expected_nonce: &str,
 ) -> Result<hyper::Response<String>, hyper::http::Error> {
+    if req.method() == hyper::Method::OPTIONS {
+        return hyper::Response::builder()
+            .status(hyper::StatusCode::NO_CONTENT)
+            .header("Access-Control-Allow-Origin", "https://modrinth.com")
+            .header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            .header("Access-Control-Allow-Private-Network", "true")
+            .header("Vary", "Origin")
+            .body("".into());
+    }
+
     if req.method() != hyper::Method::GET {
         return hyper::Response::builder()
             .status(hyper::StatusCode::METHOD_NOT_ALLOWED)
-            .header("Allow", "GET")
+            .header("Allow", "GET, OPTIONS")
             .body("".into());
     }
 
@@ -289,6 +319,9 @@ async fn handle_reply(
         hyper::Response::builder()
             .status(hyper::StatusCode::OK)
             .header("Content-Type", "text/html;charset=utf-8")
+            .header("Access-Control-Allow-Origin", "https://modrinth.com")
+            .header("Access-Control-Allow-Private-Network", "true")
+            .header("Vary", "Origin")
             .body(
                 include_str!("auth_code_reply/page.html")
                     .replace("{{title}}", "Success")
@@ -298,6 +331,9 @@ async fn handle_reply(
         hyper::Response::builder()
             .status(hyper::StatusCode::BAD_REQUEST)
             .header("Content-Type", "text/html;charset=utf-8")
+            .header("Access-Control-Allow-Origin", "https://modrinth.com")
+            .header("Access-Control-Allow-Private-Network", "true")
+            .header("Vary", "Origin")
             .body(
                 include_str!("auth_code_reply/page.html")
                     .replace("{{title}}", "Error")

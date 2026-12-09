@@ -22,3 +22,13 @@ export function getSkinEars(texture: string, slim: boolean): Promise<SkinEarsDat
 export function applyOfflineSkinResourcepack(instanceId: string): Promise<string> {
 	return invoke('plugin:minecraft-skins|apply_offline_skin_resourcepack', { instanceId })
 }
+
+/** Opens the built-in Ely.by skin manager window and refreshes the skin on close. */
+export function openElyBySkinManager(): Promise<void> {
+	return invoke('plugin:minecraft-skins|open_ely_by_skin_manager')
+}
+
+/** Forces a fresh fetch of the active Ely.by skin and cape textures from Ely.by. */
+export function refreshElyBySkin(): Promise<void> {
+	return invoke('plugin:minecraft-skins|refresh_ely_by_skin')
+}

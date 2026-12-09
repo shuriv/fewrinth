@@ -7793,6 +7793,12 @@
   "sharing.invite-players-toast.server-suffix": {
     "defaultMessage": "server."
   },
+  "skin.preview.drag-to-rotate": {
+    "defaultMessage": "Drag to rotate"
+  },
+  "skin.preview.loading": {
+    "defaultMessage": "Loading..."
+  },
   "skins.select": {
     "defaultMessage": "Select skin"
   },

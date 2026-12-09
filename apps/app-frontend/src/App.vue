@@ -2069,8 +2069,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			:show-ad="showAd"
 			:visible="sidebarVisible"
 			:request-sign-in="() => requestSignIn()"
-			@create-instance="installationModal?.show()"
-			@login-modrinth="signIn"
 		/>
 	</div>
 	<I18nDebugPanel />

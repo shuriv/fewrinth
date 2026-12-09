@@ -1,6 +1,9 @@
 use crate::api::Result;
 
+use anyhow::Context;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, Runtime};
 use theseus::minecraft_skins::{
     self, Bytes, Cape, MinecraftSkinVariant, Skin, SkinEars, UrlOrBlob,
 };
@@ -27,6 +30,8 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             render_skin_head,
             get_skin_ears,
             apply_offline_skin_resourcepack,
+            open_ely_by_skin_manager,
+            refresh_ely_by_skin,
         ])
         .build()
 }
@@ -194,4 +199,61 @@ pub async fn apply_offline_skin_resourcepack(
     let path =
         minecraft_skins::apply_offline_skin_resourcepack(instance_id).await?;
     Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn refresh_ely_by_skin() -> Result<()> {
+    Ok(minecraft_skins::refresh_ely_by_skin().await?)
+}
+
+/// Opens an integrated Ely.by skin manager window inside Fewrinth and refreshes
+/// the cached Ely.by skin/cape once the user closes the window.
+#[tauri::command]
+pub async fn open_ely_by_skin_manager<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<()> {
+    if let Some(existing) = app.get_webview_window("ely-by-skins") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = "https://ely.by/skins"
+        .parse()
+        .context("failed to parse Ely.by skins URL")?;
+
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "ely-by-skins",
+        tauri::WebviewUrl::External(url),
+    )
+    .title("Fewrinth — Ely.by Skins")
+    .min_inner_size(720.0, 560.0)
+    .inner_size(1120.0, 760.0)
+    .focused(true)
+    .center()
+    .build()
+    .map_err(anyhow::Error::from)?;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let tx = Arc::new(Mutex::new(Some(tx)));
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed)
+            && let Some(sender) = tx.lock().unwrap().take()
+        {
+            let _ = sender.send(());
+        }
+    });
+
+    let _ = rx.await;
+    let _ = minecraft_skins::refresh_ely_by_skin().await;
+
+    if let Some(main_window) = app.get_window("main") {
+        let _ = main_window.unminimize();
+        let _ = main_window.show();
+        let _ = main_window.set_focus();
+    }
+
+    Ok(())
 }

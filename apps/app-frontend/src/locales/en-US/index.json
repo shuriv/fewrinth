@@ -5396,6 +5396,18 @@
   "modal.modrinth-account-required.header": {
     "message": "Account required"
   },
+  "modal.modrinth-account-required.manual-fallback.button": {
+    "message": "Finish"
+  },
+  "modal.modrinth-account-required.manual-fallback.hint": {
+    "message": "Browser did not redirect? Right-click \"Open Modrinth App\" in your browser, copy link address, and paste it below:"
+  },
+  "modal.modrinth-account-required.manual-fallback.mismatch": {
+    "message": "That link does not match this sign-in session. Try opening the browser again."
+  },
+  "modal.modrinth-account-required.manual-fallback.placeholder": {
+    "message": "modrinth://auth?code=..."
+  },
   "modal.modrinth-account-required.open-browser-again-button": {
     "message": "Open browser again"
   },
@@ -5466,10 +5478,13 @@
     "message": "Display"
   },
   "skins.elyby.description": {
-    "message": "Your Ely.by skin and cape are loaded directly from Ely.by and applied in-game automatically. Change them on ely.by, then click Refresh."
+    "message": "Your Ely.by skin and cape are synced from Ely.by and shown in-game automatically. Change them in the built-in Ely.by skin manager window — your preview updates automatically when you close it."
   },
   "skins.elyby.manage": {
-    "message": "Manage on Ely.by"
+    "message": "Change skin (Ely.by)"
+  },
+  "skins.elyby.open-browser": {
+    "message": "Open in browser"
   },
   "skins.elyby.refresh": {
     "message": "Refresh from Ely.by"

@@ -23,6 +23,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             set_active,
             remove_account,
             cancel_modrinth_login,
+            submit_modrinth_callback,
         ])
         .build()
 }
@@ -54,6 +55,16 @@ async fn sign_in<R: Runtime>(
         add_account,
     )?;
 
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        if let Err(err) = app.deep_link().register("modrinth") {
+            tracing::warn!(
+                "Failed to ensure modrinth:// protocol handler before sign-in: {err}"
+            );
+        }
+    }
+
     app.opener()
         .open_url(auth_request_uri, None::<&str>)
         .context("failed to open auth request URI")?;
@@ -66,6 +77,8 @@ async fn sign_in<R: Runtime>(
     let credentials = mr_auth::authenticate_finish_flow(&session_token).await?;
 
     if let Some(main_window) = app.get_window("main") {
+        main_window.unminimize().ok();
+        main_window.show().ok();
         main_window.set_focus().ok();
     }
 
@@ -107,6 +120,21 @@ pub async fn remove_account(
 #[tauri::command]
 pub fn cancel_modrinth_login() {
     oauth_utils::auth_code_reply::cancel_pending_auth();
+}
+
+#[tauri::command]
+pub fn submit_modrinth_callback(callback_url: String) -> Result<bool> {
+    let Some((code, nonce)) =
+        oauth_utils::auth_code_reply::parse_manual_auth_callback(&callback_url)
+    else {
+        return Err(ErrorKind::InputError(
+            "Invalid Modrinth callback link. Copy the link from the \"Open Modrinth App\" button and paste it here."
+                .to_string(),
+        )
+        .into());
+    };
+
+    Ok(oauth_utils::auth_code_reply::submit_deeplink(code, &nonce))
 }
 
 fn auth_request_url(

@@ -9,6 +9,26 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.24.2] - 2026-12-10
+
+### Added
+
+- **Built-in Ely.by skin manager window**: opens `https://ely.by/skins` directly inside Fewrinth with persistent session cookies and automatically refreshes the 3D skin preview and sidebar avatar when closed.
+- **Manual Modrinth sign-in callback fallback**: paste a copied `modrinth://auth?...` link directly into the sign-in modal if a browser blocks custom URI redirects.
+- **Instance version/loader comparison strip**: shows side-by-side Minecraft version & loader badges and lets you select mismatched mod versions for transfer in the Compare Instances modal.
+
+### Changed
+
+- **Crisp vector-rendered Fewrinth app icons**: regenerated the full icon set from a 4× supersampled vector master (`1024×1024` PNG, `.icns`, favicons, and a Windows-standard multi-DPI `icon.ico` with uncompressed 32-bit BGRA BMP/DIB frames from `16×16` to `128×128` plus `256×256` PNG).
+- **Removed "Get started" onboarding checklist** from the right sidebar so the account card and friends list stay visible immediately without clutter.
+
+### Fixed
+
+- **Fixed Tauri v2 ACL permissions** in `apps/app/build.rs` and `apps/app/capabilities/plugins.json` for all 19 commands added in `v0.24.1` (instance diff/transfer, global bulk updater, CAS & `fewrinth.json` manifest commands, pack import, auto-snapshot policies, crash diagnostics, and offline skin resource pack export).
+- **Fixed Modrinth browser-to-app login redirect**: automatically registers the `modrinth://` protocol handler to the running `Fewrinth.exe` on Windows/Linux at startup and before sign-in, adds `Access-Control-Allow-Private-Network` / `OPTIONS` CORS preflight headers to the loopback callback listener, and reliably unminimizes and focuses the main window.
+- **Fixed Ely.by and Offline account detection in `auth.js`**: aligned `isElyByAccount` (`elyby:` prefix) and `isOfflineAccount` (`offline_token_` / `offline_refresh_` prefixes) with the Rust credential format.
+- **Localized remaining English strings**: translated the `Skin selector` breadcrumb (`Выбор скина`) and the 3D skin viewer's `Drag to rotate` (`Потяните для вращения`) / `Loading...` (`Загрузка...`) labels.
+
 ## [0.24.1] - 2026-12-07
 
 ### Added

@@ -13,7 +13,7 @@
 				class="flex items-center justify-center gap-1.5 text-base font-medium leading-6 text-primary"
 			>
 				<UnfoldHorizontalIcon class="size-5 shrink-0" />
-				Drag to rotate
+				{{ formatMessage(messages.dragToRotate) }}
 			</span>
 		</div>
 		<div
@@ -54,7 +54,7 @@
 		/>
 
 		<div v-if="showLoading" class="absolute inset-0 flex items-center justify-center">
-			<div class="text-primary">Loading...</div>
+			<div class="text-primary">{{ formatMessage(messages.loading) }}</div>
 		</div>
 	</div>
 </template>
@@ -89,6 +89,7 @@ import {
 } from '#ui/composables/skin-rendering'
 
 import { useDynamicFontSize } from '../../composables'
+import { defineMessages, useVIntl } from '../../composables/i18n'
 import { syncDamageFlashShader } from './skin-preview-shader'
 import { useSkinPreviewRenderer } from './use-skin-preview-renderer'
 
@@ -137,6 +138,18 @@ const props = withDefaults(
 const emit = defineEmits<{
 	earsFeaturesDetected: [detected: boolean]
 }>()
+
+const { formatMessage } = useVIntl()
+const messages = defineMessages({
+	dragToRotate: {
+		id: 'skin.preview.drag-to-rotate',
+		defaultMessage: 'Drag to rotate',
+	},
+	loading: {
+		id: 'skin.preview.loading',
+		defaultMessage: 'Loading...',
+	},
+})
 
 const skinPreviewContainer = useTemplateRef<HTMLElement>('skinPreviewContainer')
 const previewCanvas = useTemplateRef<HTMLCanvasElement>('previewCanvas')

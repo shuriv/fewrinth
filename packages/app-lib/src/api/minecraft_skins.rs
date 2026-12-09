@@ -1791,3 +1791,18 @@ pub async fn apply_offline_skin_resourcepack(
 
     Ok(dest)
 }
+
+/// Forces a fresh fetch of the active Ely.by account's skin and cape textures
+/// from `skinsystem.ely.by`, bypassing the in-memory profile cache.
+pub async fn refresh_ely_by_skin() -> crate::Result<()> {
+    let state = State::get().await?;
+    let Some(selected_credentials) =
+        Credentials::get_default_credential(&state.pool).await?
+    else {
+        return Ok(());
+    };
+    if selected_credentials.is_ely_by() {
+        let _ = selected_credentials.refresh_online_profile().await;
+    }
+    Ok(())
+}

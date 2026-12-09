@@ -128,6 +128,9 @@ fn main() {
                         "render_skin_preview",
                         "render_skin_head",
                         "get_skin_ears",
+                        "apply_offline_skin_resourcepack",
+                        "open_ely_by_skin_manager",
+                        "refresh_ely_by_skin",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -144,6 +147,7 @@ fn main() {
                         "set_active",
                         "remove_account",
                         "cancel_modrinth_login",
+                        "submit_modrinth_callback",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -331,6 +335,9 @@ fn main() {
                         "instance_share_refresh_locks",
                         "instance_export_mrpack",
                         "instance_get_pack_export_candidates",
+                        "instance_diff",
+                        "instance_transfer_items",
+                        "instance_check_all_updates",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -457,6 +464,30 @@ fn main() {
                         "snapshot_import",
                         "snapshot_health",
                         "export_instance_diagnostics",
+                        "snapshot_get_policy",
+                        "snapshot_set_global_policy",
+                        "snapshot_set_instance_policy",
+                        "analyze_latest_crash",
+                    ])
+                    .default_permission(
+                        DefaultPermissionRule::AllowAllCommands,
+                    ),
+            )
+            .plugin(
+                "fewrinth",
+                InlinedPlugin::new()
+                    .commands(&[
+                        "cas_stats",
+                        "cas_usage_summary",
+                        "cas_gc",
+                        "cas_index_all_instances",
+                        "manifest_load_for_instance",
+                        "manifest_generate_for_instance",
+                        "manifest_export_json",
+                        "manifest_export_mrpack_for_instance",
+                        "manifest_sync_for_instance",
+                        "manifest_import_pack",
+                        "manifest_cancel_operation",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,

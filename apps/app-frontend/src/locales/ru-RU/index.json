@@ -5396,6 +5396,18 @@
   "modal.modrinth-account-required.header": {
     "message": "Требуется аккаунт"
   },
+  "modal.modrinth-account-required.manual-fallback.button": {
+    "message": "Завершить"
+  },
+  "modal.modrinth-account-required.manual-fallback.hint": {
+    "message": "Браузер не перенаправил в приложение? Нажмите ПКМ по кнопке «Open Modrinth App» в браузере, скопируйте адрес ссылки и вставьте ниже:"
+  },
+  "modal.modrinth-account-required.manual-fallback.mismatch": {
+    "message": "Ссылка не подходит к текущей сессии входа. Попробуйте открыть браузер ещё раз."
+  },
+  "modal.modrinth-account-required.manual-fallback.placeholder": {
+    "message": "modrinth://auth?code=..."
+  },
   "modal.modrinth-account-required.open-browser-again-button": {
     "message": "Открыть браузер снова"
   },
@@ -5466,10 +5478,13 @@
     "message": "Отображение"
   },
   "skins.elyby.description": {
-    "message": "Ваш скин и плащ загружаются напрямую с Ely.by и автоматически применяются в игре. Измените их на сайте ely.by и нажмите «Обновить»."
+    "message": "Скин и плащ Ely.by загружаются напрямую с Ely.by и автоматически применяются в игре. Измените их во встроенном окне Ely.by — превью и аватар обновятся автоматически после его закрытия."
   },
   "skins.elyby.manage": {
-    "message": "Управлять на Ely.by"
+    "message": "Изменить скин (Ely.by)"
+  },
+  "skins.elyby.open-browser": {
+    "message": "Открыть в браузере"
   },
   "skins.elyby.refresh": {
     "message": "Обновить с Ely.by"

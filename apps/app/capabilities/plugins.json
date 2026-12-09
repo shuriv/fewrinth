@@ -104,6 +104,7 @@
 		"utils:default",
 		"friends:default",
 		"snapshots:default",
+		"fewrinth:default",
 		"worlds:default"
 	]
 }
