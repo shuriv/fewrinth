@@ -284,6 +284,12 @@
   "app.action-bar.process-crashed.title": {
     "message": "{name} exited unexpectedly"
   },
+  "app.action-bar.ram-high-warning": {
+    "message": "High memory usage ({pct}%) — GC stutters possible!"
+  },
+  "app.action-bar.ram-tooltip": {
+    "message": "Live JVM memory ({used} / {max} MB) & CPU ({cpu}%)"
+  },
   "app.action-bar.reload-to-update": {
     "message": "Reload to update"
   },
@@ -401,6 +407,66 @@
   "app.behavior-settings.sync-across-devices.title": {
     "message": "Sync behavior across devices"
   },
+  "app.bisect.cancel": {
+    "message": "Cancel & restore all mods"
+  },
+  "app.bisect.cancelled.title": {
+    "message": "Bisect cancelled — all mods restored"
+  },
+  "app.bisect.crashed": {
+    "message": "Still crashed / bugged"
+  },
+  "app.bisect.culprit-desc": {
+    "message": "All other mods have been restored. Choose how to finish:"
+  },
+  "app.bisect.culprit-title": {
+    "message": "Culprit mod identified!"
+  },
+  "app.bisect.finish-keep-disabled": {
+    "message": "Keep culprit disabled & finish"
+  },
+  "app.bisect.finish-restore-all": {
+    "message": "Re-enable all mods & finish"
+  },
+  "app.bisect.finished.keep-disabled": {
+    "message": "Restored all mods and kept {mod} disabled."
+  },
+  "app.bisect.finished.restored": {
+    "message": "All originally enabled mods were restored."
+  },
+  "app.bisect.finished.title": {
+    "message": "Bisect completed"
+  },
+  "app.bisect.good": {
+    "message": "Worked fine"
+  },
+  "app.bisect.header": {
+    "message": "Mod Bisect — {name}"
+  },
+  "app.bisect.intro.description": {
+    "message": "Binary search splits your enabled mods in half, lets you launch Minecraft, and narrows down the exact culprit in ~log2(N) steps. All other mods are safely restored when finished."
+  },
+  "app.bisect.intro.title": {
+    "message": "Find the crashing mod automatically"
+  },
+  "app.bisect.launch": {
+    "message": "Launch Minecraft to test"
+  },
+  "app.bisect.launched.text": {
+    "message": "Test whether the crash happens, then click Crashed or Worked fine."
+  },
+  "app.bisect.launched.title": {
+    "message": "Minecraft launched"
+  },
+  "app.bisect.start": {
+    "message": "Start Mod Bisect"
+  },
+  "app.bisect.step-label": {
+    "message": "Step {step} · {suspects} suspect(s) left (~{remaining} step(s) remaining)"
+  },
+  "app.bisect.testing-heading": {
+    "message": "Currently enabled for this test ({count}):"
+  },
   "app.browse.add-servers-to-instance": {
     "message": "Adding server to instance"
   },
@@ -464,8 +530,8 @@
   "app.browse.server.installing": {
     "message": "Installing"
   },
-  "app.browse.source.label": {
-    "message": "Source:"
+  "app.browse.source.both": {
+    "message": "Both"
   },
   "app.bulk-update.available": {
     "message": "{count} update(s)"
@@ -496,6 +562,66 @@
   },
   "app.bulk-update.update-selected": {
     "message": "Update {mods} item(s) in {instances} instance(s)"
+  },
+  "app.cf-migrate.button": {
+    "message": "Migrate {count} selected item(s)"
+  },
+  "app.cf-migrate.done.text": {
+    "message": "Replaced {count} CurseForge file(s) with Modrinth versions."
+  },
+  "app.cf-migrate.done.title": {
+    "message": "Migration complete"
+  },
+  "app.cf-migrate.empty": {
+    "message": "No matching Modrinth versions were found for your CurseForge mods."
+  },
+  "app.cf-migrate.header": {
+    "message": "Migrate CurseForge mods to Modrinth"
+  },
+  "app.cf-migrate.high": {
+    "message": "Exact match"
+  },
+  "app.cf-migrate.medium": {
+    "message": "Similar match"
+  },
+  "app.cf-migrate.migrated": {
+    "message": "Migrated"
+  },
+  "app.cf-migrate.scanning": {
+    "message": "Searching Modrinth for compatible matches..."
+  },
+  "app.config-editor.backup-badge": {
+    "message": ".bak"
+  },
+  "app.config-editor.empty": {
+    "message": "No editable config files found in config/. Launch the instance once to generate them."
+  },
+  "app.config-editor.header": {
+    "message": "Config Editor — {name}"
+  },
+  "app.config-editor.lines": {
+    "message": "{count} lines"
+  },
+  "app.config-editor.revert": {
+    "message": "Revert backup"
+  },
+  "app.config-editor.reverted": {
+    "message": "Reverted from backup"
+  },
+  "app.config-editor.save": {
+    "message": "Save (Ctrl+S)"
+  },
+  "app.config-editor.saved": {
+    "message": "Config saved (.bak backup kept)"
+  },
+  "app.config-editor.search": {
+    "message": "Search config files..."
+  },
+  "app.config-editor.select": {
+    "message": "Select a config file on the left to edit."
+  },
+  "app.config-editor.unsaved": {
+    "message": "Unsaved"
   },
   "app.content-install.no-compatible-versions": {
     "message": "No available versions match {compatibilityLabel}. Select a version to install anyway. Dependencies will not be installed automatically."
@@ -563,56 +689,11 @@
   "app.crash-diagnostics.report-copied": {
     "message": "Redacted crash report copied to clipboard"
   },
+  "app.crash-diagnostics.run-bisect": {
+    "message": "Find crashing mod (Bisect)"
+  },
   "app.crash-diagnostics.suspected-mods": {
     "message": "Suspected mods"
-  },
-  "app.curseforge.browse.any-loader": {
-    "message": "Any loader"
-  },
-  "app.curseforge.browse.any-version": {
-    "message": "Any MC version"
-  },
-  "app.curseforge.browse.back-to-instance": {
-    "message": "Back to {name}"
-  },
-  "app.curseforge.browse.by-author": {
-    "message": "by {author}"
-  },
-  "app.curseforge.browse.no-results": {
-    "message": "No CurseForge projects matched your filters."
-  },
-  "app.curseforge.browse.page-indicator": {
-    "message": "Page {page} of {total}"
-  },
-  "app.curseforge.browse.quick-install.deps-text": {
-    "message": "{name} and {deps} required dependency(ies) were added."
-  },
-  "app.curseforge.browse.quick-install.text": {
-    "message": "{name} was added to the instance."
-  },
-  "app.curseforge.browse.quick-install.title": {
-    "message": "Installed from CurseForge"
-  },
-  "app.curseforge.browse.search-placeholder": {
-    "message": "Search CurseForge..."
-  },
-  "app.curseforge.browse.sort.downloads": {
-    "message": "Downloads"
-  },
-  "app.curseforge.browse.sort.featured": {
-    "message": "Featured"
-  },
-  "app.curseforge.browse.sort.name": {
-    "message": "Name"
-  },
-  "app.curseforge.browse.sort.popularity": {
-    "message": "Popularity"
-  },
-  "app.curseforge.browse.sort.updated": {
-    "message": "Last updated"
-  },
-  "app.curseforge.browse.versions": {
-    "message": "Versions"
   },
   "app.curseforge.install-modal.downloading-modpack": {
     "message": "Downloading CurseForge modpack..."
@@ -746,6 +827,9 @@
   "app.download-manager.no-tasks": {
     "message": "No tasks"
   },
+  "app.download-manager.open-full-page": {
+    "message": "Open detailed downloads & settings"
+  },
   "app.download-manager.pause": {
     "message": "Pause installation"
   },
@@ -772,6 +856,84 @@
   },
   "app.download-manager.title": {
     "message": "Download manager"
+  },
+  "app.downloads.auto-clear": {
+    "message": "Auto-clear completed downloads"
+  },
+  "app.downloads.clear-completed": {
+    "message": "Clear completed"
+  },
+  "app.downloads.concurrent.label": {
+    "message": "Max concurrent downloads"
+  },
+  "app.downloads.display-options": {
+    "message": "Displayed metrics"
+  },
+  "app.downloads.empty.description": {
+    "message": "When you install modpacks, mods, updates, or Minecraft versions, live transfer progress and speed charts will appear here."
+  },
+  "app.downloads.empty.title": {
+    "message": "No active downloads"
+  },
+  "app.downloads.limit.label": {
+    "message": "Bandwidth limit (MB/s)"
+  },
+  "app.downloads.limit.unlimited": {
+    "message": "Unlimited"
+  },
+  "app.downloads.pause-all": {
+    "message": "Pause all"
+  },
+  "app.downloads.pause-while-playing": {
+    "message": "Pause downloads while playing Minecraft"
+  },
+  "app.downloads.resume-all": {
+    "message": "Resume all"
+  },
+  "app.downloads.section.active": {
+    "message": "Active queue"
+  },
+  "app.downloads.section.attention": {
+    "message": "Needs attention"
+  },
+  "app.downloads.section.completed": {
+    "message": "Completed"
+  },
+  "app.downloads.settings": {
+    "message": "Download settings"
+  },
+  "app.downloads.settings.saved": {
+    "message": "Download settings saved"
+  },
+  "app.downloads.show-bytes": {
+    "message": "Downloaded / total size"
+  },
+  "app.downloads.show-eta": {
+    "message": "Remaining time (ETA)"
+  },
+  "app.downloads.show-graph": {
+    "message": "Throughput graph"
+  },
+  "app.downloads.show-titlebar-speed": {
+    "message": "Show speed in top bar"
+  },
+  "app.downloads.stat.avg": {
+    "message": "Average speed"
+  },
+  "app.downloads.stat.current": {
+    "message": "Current speed"
+  },
+  "app.downloads.stat.peak": {
+    "message": "Peak speed"
+  },
+  "app.downloads.stat.session-total": {
+    "message": "Session downloaded"
+  },
+  "app.downloads.subtitle": {
+    "message": "Live network throughput, queue controls, and bandwidth configuration"
+  },
+  "app.downloads.title": {
+    "message": "Downloads"
   },
   "app.error.copied-debug-info": {
     "message": "Copied"
@@ -913,6 +1075,21 @@
   },
   "app.fewrinth-pack.import.start": {
     "message": "Import pack"
+  },
+  "app.fewrinth-pack.import.tab-file": {
+    "message": "From file"
+  },
+  "app.fewrinth-pack.import.tab-url": {
+    "message": "From URL (Cloud Sync)"
+  },
+  "app.fewrinth-pack.import.url-hint": {
+    "message": "The created instance will stay linked to this URL so you can pull pack updates in one click."
+  },
+  "app.fewrinth-pack.import.url-label": {
+    "message": "Remote fewrinth.json URL"
+  },
+  "app.fewrinth-pack.import.url-placeholder": {
+    "message": "https://raw.githubusercontent.com/.../fewrinth.json"
   },
   "app.fewrinth-pack.open-instance": {
     "message": "Open instance"
@@ -1232,8 +1409,38 @@
   "app.instance.content.managed-content.shared-header": {
     "message": "Shared content"
   },
+  "app.instance.content.migrate-cf": {
+    "message": "Migrate CurseForge → Modrinth"
+  },
+  "app.instance.content.source-filter.all": {
+    "message": "All"
+  },
+  "app.instance.content.source-filter.local": {
+    "message": "Local"
+  },
   "app.instance.logs.analyze-crash": {
     "message": "Analyze latest crash"
+  },
+  "app.instance.logs.detected-mods": {
+    "message": "Mods mentioned in errors/warnings:"
+  },
+  "app.instance.logs.filter.all": {
+    "message": "All"
+  },
+  "app.instance.logs.filter.chat": {
+    "message": "Chat"
+  },
+  "app.instance.logs.filter.error": {
+    "message": "Errors"
+  },
+  "app.instance.logs.filter.info": {
+    "message": "Info"
+  },
+  "app.instance.logs.filter.warn": {
+    "message": "Warnings"
+  },
+  "app.instance.logs.mod-bisect": {
+    "message": "Mod Bisect"
   },
   "app.instance.modpack-already-installed.body": {
     "message": "This modpack is already installed in the <bold>{instanceName}</bold> instance. Are you sure you want to duplicate it?"
@@ -1495,6 +1702,9 @@
   },
   "app.instance.worlds.search-worlds-placeholder": {
     "message": "Search {count} worlds..."
+  },
+  "app.instance.worlds.tools": {
+    "message": "World tools (Seed / ZIP)"
   },
   "app.java-detection.cancel": {
     "message": "Cancel"
@@ -2114,6 +2324,42 @@
   "app.notification.warning": {
     "message": "Warning"
   },
+  "app.optimization.applied": {
+    "message": "Applied"
+  },
+  "app.optimization.apply": {
+    "message": "Apply"
+  },
+  "app.optimization.header": {
+    "message": "Optimization & JVM Presets — {name}"
+  },
+  "app.optimization.jvm.applied-toast": {
+    "message": "JVM preset applied"
+  },
+  "app.optimization.jvm.description": {
+    "message": "Apply proven JVM flags to minimize lag spikes and frame stutters."
+  },
+  "app.optimization.jvm.title": {
+    "message": "JVM Garbage Collector Presets"
+  },
+  "app.optimization.mods.install": {
+    "message": "Install {count} selected mod(s)"
+  },
+  "app.optimization.mods.installed": {
+    "message": "Installed"
+  },
+  "app.optimization.mods.installed-text": {
+    "message": "Installed {count} optimization mod(s)."
+  },
+  "app.optimization.mods.installed-toast": {
+    "message": "Optimization mods installed"
+  },
+  "app.optimization.mods.title": {
+    "message": "1-Click Performance Mod Pack ({loader} {version})"
+  },
+  "app.optimization.mods.vanilla": {
+    "message": "Switch this instance to Fabric, NeoForge, Forge, or Quilt to install performance mods."
+  },
   "app.project.actions.label": {
     "message": "Project actions"
   },
@@ -2332,6 +2578,51 @@
   },
   "app.screenshots.sort.oldest": {
     "message": "Oldest"
+  },
+  "app.server-export.accept-eula": {
+    "message": "Generate eula.txt with eula=true"
+  },
+  "app.server-export.as-zip": {
+    "message": "Export as .zip archive (unchecked = export to folder)"
+  },
+  "app.server-export.button": {
+    "message": "Export server pack"
+  },
+  "app.server-export.client-only": {
+    "message": "Client-only"
+  },
+  "app.server-export.done.text": {
+    "message": "Exported {mods} mod(s), {configs} config(s), start.bat and start.sh."
+  },
+  "app.server-export.done.title": {
+    "message": "Server pack exported"
+  },
+  "app.server-export.header": {
+    "message": "Export Server Pack — {name}"
+  },
+  "app.server-export.include-configs": {
+    "message": "Include config/ folder"
+  },
+  "app.server-export.include-world": {
+    "message": "Bundle world (optional)"
+  },
+  "app.server-export.motd": {
+    "message": "MOTD"
+  },
+  "app.server-export.no-world": {
+    "message": "Do not bundle a world"
+  },
+  "app.server-export.port": {
+    "message": "Port"
+  },
+  "app.server-export.ram": {
+    "message": "RAM (GB)"
+  },
+  "app.server-export.server-ok": {
+    "message": "Server"
+  },
+  "app.server-export.summary": {
+    "message": "{included} of {total} mod(s) selected · {clientOnly} client-only mod(s) auto-excluded"
   },
   "app.server-sharing-update.notification.description": {
     "message": "Invite friends to play with an instance managed by your server."
@@ -4436,6 +4727,51 @@
   "app.welcome-screen.title": {
     "message": "Welcome to Fewrinth"
   },
+  "app.world-tools.copied-text": {
+    "message": "Copied \"{world}\" to {target}."
+  },
+  "app.world-tools.copied-title": {
+    "message": "World copied"
+  },
+  "app.world-tools.copy-seed": {
+    "message": "Copy seed"
+  },
+  "app.world-tools.copy-target": {
+    "message": "Target instance for world copy:"
+  },
+  "app.world-tools.copy-to-instance": {
+    "message": "Copy to instance"
+  },
+  "app.world-tools.days": {
+    "message": "Day {days}"
+  },
+  "app.world-tools.empty": {
+    "message": "No singleplayer worlds found yet. Import a .zip world archive above."
+  },
+  "app.world-tools.export-zip": {
+    "message": "Export .zip"
+  },
+  "app.world-tools.exported": {
+    "message": "World exported to .zip"
+  },
+  "app.world-tools.hardcore": {
+    "message": "Hardcore"
+  },
+  "app.world-tools.header": {
+    "message": "World Manager — {name}"
+  },
+  "app.world-tools.import-zip": {
+    "message": "Import world (.zip)"
+  },
+  "app.world-tools.imported": {
+    "message": "World imported"
+  },
+  "app.world-tools.seed": {
+    "message": "Seed"
+  },
+  "app.world-tools.seed-copied": {
+    "message": "World seed copied"
+  },
   "app.world.server-modal.placeholder-address": {
     "message": "example.modrinth.gg"
   },
@@ -4676,20 +5012,32 @@
   "instance.action.backup-now": {
     "message": "Back up now"
   },
+  "instance.action.config-editor": {
+    "message": "Config editor"
+  },
   "instance.action.create-shortcut": {
     "message": "Create shortcut"
   },
   "instance.action.export-modpack": {
     "message": "Export modpack"
   },
+  "instance.action.export-server": {
+    "message": "Export server pack"
+  },
   "instance.action.launch-instance": {
     "message": "Launch instance"
+  },
+  "instance.action.mod-bisect": {
+    "message": "Mod Bisect (find crashing mod)"
   },
   "instance.action.more-actions": {
     "message": "More actions"
   },
   "instance.action.open-folder": {
     "message": "Open folder"
+  },
+  "instance.action.optimization": {
+    "message": "Optimization & JVM presets"
   },
   "instance.action.repair": {
     "message": "Repair"
@@ -5047,6 +5395,36 @@
   },
   "instance.settings.tabs.maintenance.auto-snapshots.using-override": {
     "message": "Custom policy for this instance"
+  },
+  "instance.settings.tabs.maintenance.bisect": {
+    "message": "Mod Bisect"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.check": {
+    "message": "Check remote"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.diff": {
+    "message": "+{added} added · ~{updated} updated · -{removed} removed"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.placeholder": {
+    "message": "https://raw.githubusercontent.com/.../fewrinth.json"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.pull": {
+    "message": "Pull update"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.pulled": {
+    "message": "Synced with remote manifest"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.save": {
+    "message": "Save URL"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.saved": {
+    "message": "Remote sync URL saved"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.title": {
+    "message": "Cloud fewrinth.json Sync (URL)"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.up-to-date": {
+    "message": "Instance matches the remote manifest."
   },
   "instance.settings.tabs.maintenance.diagnostics.analyze-crash": {
     "message": "Analyze crash"

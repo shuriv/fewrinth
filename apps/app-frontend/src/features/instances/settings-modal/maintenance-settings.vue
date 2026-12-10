@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
+	BugIcon,
 	CheckIcon,
+	CloudIcon,
 	DownloadIcon,
 	FolderOpenIcon,
 	HistoryIcon,
@@ -34,6 +36,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { computed, onMounted, ref } from 'vue'
 
 import { useAppEvent } from '@/composables/use-app-event'
+import ModBisectModal from '@/features/bisect/mod-bisect-modal.vue'
 import CrashDiagnosticsModal from '@/features/crash-diagnostics/crash-diagnostics-modal.vue'
 import PackImportModal from '@/features/fewrinth-packs/pack-import-modal.vue'
 import { get_by_instance_id } from '@/helpers/process'
@@ -58,9 +61,14 @@ import type { HealthIssueLevel, InstanceHealth, InstanceSnapshot } from '@/helpe
 import { highlightInFolder } from '@/helpers/utils'
 import { instanceKeys } from '@/pages/instance/query-options'
 import {
+	checkRemoteManifestUpdate,
 	exportInstanceManifestJson,
 	generateInstanceManifest,
+	getRemoteManifestConfig,
 	loadInstanceManifest,
+	pullRemoteManifest,
+	type RemoteManifestDiff,
+	setRemoteManifestConfig,
 } from '@/platform/app-lib/fewrinth/commands'
 
 import { injectInstanceSettings } from './instance-settings-context'
@@ -81,10 +89,16 @@ const deleteAllModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
 const pruneModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
 const packSyncModal = ref<InstanceType<typeof PackImportModal> | null>(null)
 const crashModal = ref<InstanceType<typeof CrashDiagnosticsModal> | null>(null)
+const bisectModal = ref<InstanceType<typeof ModBisectModal> | null>(null)
 
 const manifestFilesCount = ref<number | null>(null)
 const exportingManifest = ref(false)
 const indexingManifest = ref(false)
+const remoteManifestUrl = ref('')
+const savingRemoteUrl = ref(false)
+const checkingRemote = ref(false)
+const pullingRemote = ref(false)
+const remoteDiff = ref<RemoteManifestDiff | null>(null)
 
 const policyView = ref<SnapshotPolicyView | null>(null)
 const policyDraft = ref<SnapshotPolicy>({
@@ -348,6 +362,46 @@ const messages = defineMessages({
 	analyzeCrash: {
 		id: 'instance.settings.tabs.maintenance.diagnostics.analyze-crash',
 		defaultMessage: 'Analyze crash',
+	},
+	runBisect: {
+		id: 'instance.settings.tabs.maintenance.bisect',
+		defaultMessage: 'Mod Bisect',
+	},
+	cloudSyncTitle: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.title',
+		defaultMessage: 'Cloud fewrinth.json Sync (URL)',
+	},
+	cloudSyncPlaceholder: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.placeholder',
+		defaultMessage: 'https://raw.githubusercontent.com/.../fewrinth.json',
+	},
+	cloudSyncSave: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.save',
+		defaultMessage: 'Save URL',
+	},
+	cloudSyncCheck: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.check',
+		defaultMessage: 'Check remote',
+	},
+	cloudSyncPull: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.pull',
+		defaultMessage: 'Pull update',
+	},
+	cloudSyncSaved: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.saved',
+		defaultMessage: 'Remote sync URL saved',
+	},
+	cloudSyncPulled: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.pulled',
+		defaultMessage: 'Synced with remote manifest',
+	},
+	cloudSyncDiffSummary: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.diff',
+		defaultMessage: '+{added} added · ~{updated} updated · -{removed} removed',
+	},
+	cloudSyncUpToDate: {
+		id: 'instance.settings.tabs.maintenance.cloud-sync.up-to-date',
+		defaultMessage: 'Instance matches the remote manifest.',
 	},
 	manifestTitle: {
 		id: 'instance.settings.tabs.maintenance.manifest.title',
@@ -776,11 +830,73 @@ useAppEvent('process', (event) => {
 
 async function refreshManifestInfo() {
 	try {
-		const manifest = await loadInstanceManifest(instance.value.id)
+		const [manifest, remoteCfg] = await Promise.all([
+			loadInstanceManifest(instance.value.id),
+			getRemoteManifestConfig(instance.value.id),
+		])
 		manifestFilesCount.value = manifest ? manifest.files.length : null
+		remoteManifestUrl.value = remoteCfg?.url ?? ''
 	} catch {
 		manifestFilesCount.value = null
 	}
+}
+
+async function saveRemoteUrl() {
+	if (savingRemoteUrl.value) return
+	savingRemoteUrl.value = true
+	try {
+		await setRemoteManifestConfig(instance.value.id, remoteManifestUrl.value.trim() || null, true)
+		remoteDiff.value = null
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.cloudSyncSaved),
+		})
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		savingRemoteUrl.value = false
+	}
+}
+
+async function checkRemoteManifest() {
+	if (checkingRemote.value || !remoteManifestUrl.value.trim()) return
+	checkingRemote.value = true
+	try {
+		remoteDiff.value = await checkRemoteManifestUpdate(
+			instance.value.id,
+			remoteManifestUrl.value.trim(),
+		)
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		checkingRemote.value = false
+	}
+}
+
+async function pullRemoteNow() {
+	if (pullingRemote.value || !remoteManifestUrl.value.trim()) return
+	pullingRemote.value = true
+	try {
+		const opId = `remote-pull-${Date.now()}`
+		await pullRemoteManifest(instance.value.id, opId, () => {}, {
+			urlOverride: remoteManifestUrl.value.trim(),
+		})
+		await refreshManifestInfo()
+		remoteDiff.value = null
+		await queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.cloudSyncPulled),
+		})
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		pullingRemote.value = false
+	}
+}
+
+function openBisect() {
+	void bisectModal.value?.show(instance.value.id, instance.value.name)
 }
 
 async function exportManifestJson() {
@@ -960,6 +1076,7 @@ onMounted(() => {
 	/>
 	<PackImportModal ref="packSyncModal" />
 	<CrashDiagnosticsModal ref="crashModal" />
+	<ModBisectModal ref="bisectModal" />
 
 	<div class="flex flex-col gap-6">
 		<section class="flex flex-col gap-3">
@@ -974,6 +1091,10 @@ onMounted(() => {
 					<Button size="md" native-type="button" @click="openCrashDiagnostics">
 						<WrenchIcon aria-hidden="true" />
 						{{ formatMessage(messages.analyzeCrash) }}
+					</Button>
+					<Button size="md" native-type="button" @click="openBisect">
+						<BugIcon aria-hidden="true" />
+						{{ formatMessage(messages.runBisect) }}
 					</Button>
 					<Button
 						size="md"
@@ -1059,42 +1180,110 @@ onMounted(() => {
 				</p>
 			</div>
 			<div
-				class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
+				class="flex flex-col gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
 			>
-				<span class="text-xs font-medium text-secondary tabular-nums">
-					{{
-						manifestFilesCount !== null
-							? formatMessage(messages.manifestStatusTracked, { count: manifestFilesCount })
-							: formatMessage(messages.manifestStatusNone)
-					}}
-				</span>
-				<div class="flex flex-wrap items-center gap-2">
-					<Button size="sm" native-type="button" :disabled="indexingManifest" @click="indexIntoCas">
-						<SpinnerIcon v-if="indexingManifest" class="animate-spin" aria-hidden="true" />
-						<SparklesIcon v-else aria-hidden="true" />
-						{{ formatMessage(messages.manifestIndexCas) }}
-					</Button>
-					<Button
-						size="sm"
-						native-type="button"
-						:disabled="manifestFilesCount === null"
-						@click="syncFromManifest"
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<span class="text-xs font-medium text-secondary tabular-nums">
+						{{
+							manifestFilesCount !== null
+								? formatMessage(messages.manifestStatusTracked, { count: manifestFilesCount })
+								: formatMessage(messages.manifestStatusNone)
+						}}
+					</span>
+					<div class="flex flex-wrap items-center gap-2">
+						<Button
+							size="sm"
+							native-type="button"
+							:disabled="indexingManifest"
+							@click="indexIntoCas"
+						>
+							<SpinnerIcon v-if="indexingManifest" class="animate-spin" aria-hidden="true" />
+							<SparklesIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.manifestIndexCas) }}
+						</Button>
+						<Button
+							size="sm"
+							native-type="button"
+							:disabled="manifestFilesCount === null"
+							@click="syncFromManifest"
+						>
+							<RefreshCwIcon aria-hidden="true" />
+							{{ formatMessage(messages.manifestSyncCas) }}
+						</Button>
+						<Button
+							size="sm"
+							type="colored"
+							color="brand"
+							native-type="button"
+							:disabled="exportingManifest"
+							@click="exportManifestJson"
+						>
+							<SpinnerIcon v-if="exportingManifest" class="animate-spin" aria-hidden="true" />
+							<DownloadIcon v-else aria-hidden="true" />
+							{{ formatMessage(messages.manifestExportJson) }}
+						</Button>
+					</div>
+				</div>
+
+				<div class="flex flex-col gap-2 border-0 border-t border-solid border-surface-5 pt-3">
+					<span class="flex items-center gap-1.5 text-xs font-semibold text-contrast">
+						<CloudIcon class="size-3.5 text-brand" aria-hidden="true" />
+						{{ formatMessage(messages.cloudSyncTitle) }}
+					</span>
+					<div class="flex flex-wrap items-center gap-2">
+						<Input
+							v-model="remoteManifestUrl"
+							type="url"
+							wrapper-class="flex-1 min-w-[220px]"
+							:placeholder="formatMessage(messages.cloudSyncPlaceholder)"
+						/>
+						<Button size="sm" type="outlined" :disabled="savingRemoteUrl" @click="saveRemoteUrl">
+							{{ formatMessage(messages.cloudSyncSave) }}
+						</Button>
+						<Button
+							size="sm"
+							type="outlined"
+							:disabled="checkingRemote || !remoteManifestUrl.trim()"
+							@click="checkRemoteManifest"
+						>
+							<SpinnerIcon v-if="checkingRemote" class="animate-spin" />
+							{{ formatMessage(messages.cloudSyncCheck) }}
+						</Button>
+						<Button
+							size="sm"
+							type="colored"
+							color="brand"
+							:disabled="pullingRemote || !remoteManifestUrl.trim()"
+							@click="pullRemoteNow"
+						>
+							<SpinnerIcon v-if="pullingRemote" class="animate-spin" />
+							<DownloadIcon v-else />
+							{{ formatMessage(messages.cloudSyncPull) }}
+						</Button>
+					</div>
+					<div
+						v-if="remoteDiff"
+						class="rounded-xl bg-surface-2 px-3 py-2 text-xs text-primary tabular-nums"
 					>
-						<RefreshCwIcon aria-hidden="true" />
-						{{ formatMessage(messages.manifestSyncCas) }}
-					</Button>
-					<Button
-						size="sm"
-						type="colored"
-						color="brand"
-						native-type="button"
-						:disabled="exportingManifest"
-						@click="exportManifestJson"
-					>
-						<SpinnerIcon v-if="exportingManifest" class="animate-spin" aria-hidden="true" />
-						<DownloadIcon v-else aria-hidden="true" />
-						{{ formatMessage(messages.manifestExportJson) }}
-					</Button>
+						<template
+							v-if="
+								remoteDiff.added.length === 0 &&
+								remoteDiff.updated.length === 0 &&
+								remoteDiff.removed.length === 0
+							"
+						>
+							{{ formatMessage(messages.cloudSyncUpToDate) }}
+						</template>
+						<template v-else>
+							{{
+								formatMessage(messages.cloudSyncDiffSummary, {
+									added: remoteDiff.added.length,
+									updated: remoteDiff.updated.length,
+									removed: remoteDiff.removed.length,
+								})
+							}}
+						</template>
+					</div>
 				</div>
 			</div>
 		</section>

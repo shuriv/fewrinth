@@ -5,6 +5,10 @@
 			@contextmenu.prevent.stop="(event) => handleRightClick(event)"
 		>
 			<ExportModal v-if="!instance.quarantined" ref="exportModal" :instance="instance" />
+			<ConfigEditorModal ref="configEditorModal" />
+			<OptimizationModal ref="optimizationModal" />
+			<ServerExportModal ref="serverExportModal" />
+			<ModBisectModal ref="bisectModal" />
 			<ConfirmDeleteInstanceModal
 				ref="deleteConfirmModal"
 				:instances="selectedInstanceToDelete ? [selectedInstanceToDelete] : []"
@@ -64,6 +68,10 @@
 				@open-folder="() => instance && showInstanceInFolder(instance.id)"
 				@backup="() => backupInstanceNow()"
 				@export="() => !instance?.quarantined && exportModal?.show()"
+				@config-editor="() => instance && configEditorModal?.show(instance.id, instance.name)"
+				@optimize="() => instance && optimizationModal?.show(instance)"
+				@export-server="() => instance && serverExportModal?.show(instance.id)"
+				@bisect="() => instance && bisectModal?.show(instance.id, instance.name)"
 				@create-shortcut="() => createShortcut()"
 				@toggle-hidden="() => toggleHiddenFromLibrary()"
 				@report="reportSharedInstance"
@@ -143,11 +151,15 @@ import { useAppEvent } from '@/composables/use-app-event'
 import { useAppSettings } from '@/composables/use-app-settings.ts'
 import { handleSevereError } from '@/composables/use-error.js'
 import { useInstanceConsole } from '@/composables/useInstanceConsole'
+import ModBisectModal from '@/features/bisect/mod-bisect-modal.vue'
+import ConfigEditorModal from '@/features/config-editor/config-editor-modal.vue'
 import { injectInstanceLaunchState } from '@/features/instances/launch-state'
 import { useLinkedServer } from '@/features/instances/linked-server/use-linked-server'
 import { linkedModpackContentCountsQueryOptions } from '@/features/instances/queries'
 import InstanceSettingsModal from '@/features/instances/settings-modal/index.vue'
 import { useHiddenInstances } from '@/features/library/hidden-instances/use-hidden-instances'
+import OptimizationModal from '@/features/optimization/optimization-modal.vue'
+import ServerExportModal from '@/features/server-export/server-export-modal.vue'
 import { serverStatusQueryOptions } from '@/features/servers/queries'
 import { toError } from '@/helpers/errors'
 import {
@@ -241,6 +253,10 @@ const messages = defineMessages({
 })
 
 const router = useRouter()
+const configEditorModal = ref<InstanceType<typeof ConfigEditorModal> | null>(null)
+const optimizationModal = ref<InstanceType<typeof OptimizationModal> | null>(null)
+const serverExportModal = ref<InstanceType<typeof ServerExportModal> | null>(null)
+const bisectModal = ref<InstanceType<typeof ModBisectModal> | null>(null)
 const displayedInstanceRoute = shallowRef(router.currentRoute.value)
 watch(
 	() => router.currentRoute.value,

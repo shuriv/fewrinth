@@ -89,6 +89,11 @@ pub struct InstanceOutdatedItem {
     pub project_type: ProjectType,
     pub current_version: Option<String>,
     pub update_version_id: String,
+    pub source: String,
+    #[serde(default)]
+    pub cf_project_id: Option<u64>,
+    #[serde(default)]
+    pub cf_file_id: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -474,10 +479,38 @@ pub async fn check_all_instances_updates()
                     project_type: item.project_type,
                     current_version: item.version.map(|v| v.version_number),
                     update_version_id: version_id,
+                    source: "modrinth".to_string(),
+                    cf_project_id: None,
+                    cf_file_id: None,
                 });
             }
 
-            if updates.is_empty() {
+            if let Ok(cf_outdated) =
+                crate::api::curseforge::check_instance_updates(&instance_id)
+                    .await
+            {
+                for cf_item in cf_outdated {
+                    let project_type = match cf_item.project_type.as_str() {
+                        "resourcepack" => ProjectType::ResourcePack,
+                        "shader" => ProjectType::ShaderPack,
+                        "datapack" => ProjectType::DataPack,
+                        _ => ProjectType::Mod,
+                    };
+                    items.push(InstanceOutdatedItem {
+                        name: cf_item.name,
+                        file_name: cf_item.file_name,
+                        file_path: cf_item.file_path,
+                        project_type,
+                        current_version: cf_item.current_version,
+                        update_version_id: cf_item.latest_version,
+                        source: "curseforge".to_string(),
+                        cf_project_id: Some(cf_item.project_id),
+                        cf_file_id: Some(cf_item.latest_file_id),
+                    });
+                }
+            }
+
+            if updates.is_empty() && items.is_empty() {
                 return None;
             }
 

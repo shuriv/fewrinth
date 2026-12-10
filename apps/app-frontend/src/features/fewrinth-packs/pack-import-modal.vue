@@ -4,6 +4,7 @@ import {
 	DownloadIcon,
 	ExternalIcon,
 	FolderOpenIcon,
+	GlobeIcon,
 	IssuesIcon,
 	SpinnerIcon,
 	UploadIcon,
@@ -28,6 +29,7 @@ import { instanceKeys } from '@/pages/instance/query-options'
 import {
 	type BlockedFileInfo,
 	cancelManifestOperation,
+	importPackFromUrl,
 	importPackWithManifest,
 	type ManifestApplyEvent,
 	type ManifestApplyReport,
@@ -42,12 +44,15 @@ const queryClient = useQueryClient()
 const router = useRouter()
 
 type Mode = 'import' | 'sync'
+type ImportSourceTab = 'file' | 'url'
 type Stage = 'select' | 'running' | 'done'
 
 const modal = ref<InstanceType<typeof NewModal> | null>(null)
 const mode = ref<Mode>('import')
+const importTab = ref<ImportSourceTab>('file')
 const stage = ref<Stage>('select')
 const selectedFilePath = ref('')
+const manifestUrl = ref('')
 const customName = ref('')
 const syncTargetInstanceId = ref('')
 const syncTargetInstanceName = ref('')
@@ -146,20 +151,24 @@ async function pickPackFile() {
 	selectedFilePath.value = picked
 }
 
+const canStartImport = computed(() =>
+	importTab.value === 'url'
+		? /^https?:\/\/.+/i.test(manifestUrl.value.trim())
+		: !!selectedFilePath.value,
+)
+
 async function startImport() {
-	if (!selectedFilePath.value || stage.value === 'running') return
+	if (!canStartImport.value || stage.value === 'running') return
 	resetCounters()
 	stage.value = 'running'
 	const opId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 	activeOpId.value = opId
 
 	try {
-		const result = await importPackWithManifest(
-			selectedFilePath.value,
-			opId,
-			handleEvent,
-			customName.value,
-		)
+		const result =
+			importTab.value === 'url'
+				? await importPackFromUrl(manifestUrl.value.trim(), opId, handleEvent, customName.value)
+				: await importPackWithManifest(selectedFilePath.value, opId, handleEvent, customName.value)
 		finalImportResult.value = result
 		stage.value = 'done'
 		await queryClient.invalidateQueries({ queryKey: instanceKeys.all })
@@ -233,8 +242,10 @@ function openImportedInstance() {
 
 function showImport() {
 	mode.value = 'import'
+	importTab.value = 'file'
 	stage.value = 'select'
 	selectedFilePath.value = ''
+	manifestUrl.value = ''
 	customName.value = ''
 	resetCounters()
 	modal.value?.show()
@@ -265,6 +276,27 @@ const messages = defineMessages({
 	chooseFile: {
 		id: 'app.fewrinth-pack.import.choose-file',
 		defaultMessage: 'Choose file (.json, .zip, .mrpack)',
+	},
+	tabFile: {
+		id: 'app.fewrinth-pack.import.tab-file',
+		defaultMessage: 'From file',
+	},
+	tabUrl: {
+		id: 'app.fewrinth-pack.import.tab-url',
+		defaultMessage: 'From URL (Cloud Sync)',
+	},
+	urlLabel: {
+		id: 'app.fewrinth-pack.import.url-label',
+		defaultMessage: 'Remote fewrinth.json URL',
+	},
+	urlPlaceholder: {
+		id: 'app.fewrinth-pack.import.url-placeholder',
+		defaultMessage: 'https://raw.githubusercontent.com/.../fewrinth.json',
+	},
+	urlHint: {
+		id: 'app.fewrinth-pack.import.url-hint',
+		defaultMessage:
+			'The created instance will stay linked to this URL so you can pull pack updates in one click.',
 	},
 	noFileSelected: {
 		id: 'app.fewrinth-pack.import.no-file',
@@ -364,7 +396,37 @@ const messages = defineMessages({
 					{{ formatMessage(messages.importDescription) }}
 				</p>
 
+				<div class="inline-flex w-fit items-center gap-1 rounded-xl bg-surface-2 p-1">
+					<button
+						type="button"
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border-0 px-3 py-1.5 text-xs font-semibold transition-colors"
+						:class="
+							importTab === 'file'
+								? 'bg-brand-highlight text-brand'
+								: 'bg-transparent text-secondary hover:text-contrast'
+						"
+						@click="importTab = 'file'"
+					>
+						<FolderOpenIcon class="size-3.5" aria-hidden="true" />
+						{{ formatMessage(messages.tabFile) }}
+					</button>
+					<button
+						type="button"
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border-0 px-3 py-1.5 text-xs font-semibold transition-colors"
+						:class="
+							importTab === 'url'
+								? 'bg-brand-highlight text-brand'
+								: 'bg-transparent text-secondary hover:text-contrast'
+						"
+						@click="importTab = 'url'"
+					>
+						<GlobeIcon class="size-3.5" aria-hidden="true" />
+						{{ formatMessage(messages.tabUrl) }}
+					</button>
+				</div>
+
 				<div
+					v-if="importTab === 'file'"
 					class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
 				>
 					<div class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -381,6 +443,21 @@ const messages = defineMessages({
 					</Button>
 				</div>
 
+				<div v-else class="flex flex-col gap-1.5">
+					<label for="pack-import-url" class="text-sm font-semibold text-contrast">
+						{{ formatMessage(messages.urlLabel) }}
+					</label>
+					<Input
+						id="pack-import-url"
+						v-model="manifestUrl"
+						type="url"
+						:placeholder="formatMessage(messages.urlPlaceholder)"
+					/>
+					<span class="text-xs text-secondary">
+						{{ formatMessage(messages.urlHint) }}
+					</span>
+				</div>
+
 				<div class="flex flex-col gap-1.5">
 					<label for="pack-import-name" class="text-sm font-semibold text-contrast">
 						{{ formatMessage(messages.instanceNameLabel) }}
@@ -394,7 +471,7 @@ const messages = defineMessages({
 				</div>
 
 				<div class="flex justify-end gap-2 pt-2">
-					<Button type="colored" color="brand" :disabled="!selectedFilePath" @click="startImport">
+					<Button type="colored" color="brand" :disabled="!canStartImport" @click="startImport">
 						<UploadIcon aria-hidden="true" />
 						{{ formatMessage(messages.startImport) }}
 					</Button>

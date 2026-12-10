@@ -13,6 +13,7 @@ const {
 	completedJobs,
 	initialized,
 	rate,
+	preferences,
 	retry,
 	cancel,
 	togglePause,
@@ -91,7 +92,7 @@ function close() {
 			:active-count="activeJobs.length"
 			:progress="progress"
 			:has-attention="attentionJobs.length > 0"
-			:rate="rate"
+			:rate="preferences.showSpeedInTitlebar ? rate : ''"
 			:completing="completing"
 			:animated="animationsEnabled"
 			:expanded="shown"

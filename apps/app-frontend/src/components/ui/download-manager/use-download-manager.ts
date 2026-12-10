@@ -31,6 +31,15 @@ import { injectAppEvents } from '@/providers/app-events'
 import { useCopyAsPaste } from '@/shared/composables/use-copy-as-paste'
 
 import { debugInfoExports, type DebugInfoExportTask } from './debug-info-export'
+import {
+	downloadPeakBytesPerSec,
+	downloadPreferences,
+	downloadSessionTotalBytes,
+	downloadSpeedHistory,
+	ensureDownloadPreferencesLoaded,
+	recordDownloadSpeedSample,
+	saveDownloadPreferences,
+} from './download-preferences'
 import { createDownloadTransferTracker } from './download-transfer'
 import {
 	externalFileDownloads,
@@ -166,7 +175,7 @@ export function useDownloadManager() {
 				progress: display.getProgress(job),
 				overallProgress: overallProgress.get(job.job_id),
 				progressLabel: [
-					display.getProgressLabel(job),
+					downloadPreferences.value.showBytes ? display.getProgressLabel(job) : '',
 					job.kind === 'bulk_update_content'
 						? display.formatRate(transfer.get(job.job_id, now.value).rate)
 						: '',
@@ -175,7 +184,7 @@ export function useDownloadManager() {
 					.join(' · '),
 				waiting: !progress || progress.total <= 0,
 				eta:
-					job.paused || job.canceling
+					job.paused || job.canceling || !downloadPreferences.value.showEta
 						? ''
 						: display.formatEta(transfer.get(job.job_id, now.value).eta),
 				canRetry: job.status === 'failed' || job.status === 'interrupted',
@@ -222,20 +231,26 @@ export function useDownloadManager() {
 			.filter((job) => job.status === 'succeeded' || job.status === 'canceled')
 			.sort(newestFirst),
 	)
-	const rate = computed(() =>
-		display.formatRate(
-			activeJobs.value.reduce((total, job) => {
-				const file = externalFileDownloads.value.get(job.id)
-				const publish = sharedInstancePublishes.value.get(job.id)
-				const fileRate = file
-					? getExternalFileDownloadRate(file, now.value)
-					: publish
-						? getSharedInstancePublishRate(publish)
-						: null
-				return total + (fileRate ?? transfer.get(job.id, now.value).rate ?? 0)
-			}, 0),
-		),
+	const rateBytes = computed(() =>
+		activeJobs.value.reduce((total, job) => {
+			const file = externalFileDownloads.value.get(job.id)
+			const publish = sharedInstancePublishes.value.get(job.id)
+			const fileRate = file
+				? getExternalFileDownloadRate(file, now.value)
+				: publish
+					? getSharedInstancePublishRate(publish)
+					: null
+			return total + (fileRate ?? transfer.get(job.id, now.value).rate ?? 0)
+		}, 0),
 	)
+	const rate = computed(() => display.formatRate(rateBytes.value))
+	const peakRate = computed(() => display.formatRate(downloadPeakBytesPerSec.value))
+	const avgRateBytes = computed(() => {
+		const nonZero = downloadSpeedHistory.value.filter((v) => v > 0)
+		if (nonZero.length === 0) return 0
+		return nonZero.reduce((sum, v) => sum + v, 0) / nonZero.length
+	})
+	const avgRate = computed(() => display.formatRate(avgRateBytes.value))
 
 	function buildDebugExportRow(task: DebugInfoExportTask): DownloadManagerJob {
 		const progress = task.totalBytes ? Math.min(0.99, task.processedBytes / task.totalBytes) : 0
@@ -506,6 +521,16 @@ export function useDownloadManager() {
 		await runJobAction(id, () => (current.paused ? install_job_resume(id) : install_job_pause(id)))
 	}
 
+	async function pauseAll() {
+		const pausable = activeJobs.value.filter((j) => j.canPause && !j.paused)
+		await Promise.all(pausable.map((j) => togglePause(j.id)))
+	}
+
+	async function resumeAll() {
+		const paused = activeJobs.value.filter((j) => j.canPause && j.paused)
+		await Promise.all(paused.map((j) => togglePause(j.id)))
+	}
+
 	async function dismiss(id: string) {
 		const debugExport = debugInfoExports.value.get(id)
 		if (debugExport) {
@@ -574,6 +599,9 @@ export function useDownloadManager() {
 		})
 	}
 
+	const autoPausedByGame = new Set<string>()
+	let autoClearTimeout: ReturnType<typeof setTimeout> | undefined
+
 	watch(() => instanceIds.value.join('\n'), refreshMetadata)
 	watch(
 		() => activeJobs.value.length > 0,
@@ -582,24 +610,61 @@ export function useDownloadManager() {
 			clock = active
 				? setInterval(() => {
 						now.value = performance.now()
+						recordDownloadSpeedSample(rateBytes.value)
 					}, 1000)
 				: undefined
 		},
 		{ immediate: true },
 	)
 
+	watch(
+		() => [completedJobs.value.length, downloadPreferences.value.autoClearCompleted] as const,
+		([count, autoClear]) => {
+			if (autoClearTimeout) clearTimeout(autoClearTimeout)
+			if (autoClear && count > 0) {
+				autoClearTimeout = setTimeout(() => {
+					if (!disposed && downloadPreferences.value.autoClearCompleted) {
+						void clearCompleted()
+					}
+				}, 3000)
+			}
+		},
+	)
+
 	const unlisten = events.on('install_job', applyJobUpdate)
 	const unlistenInstance = events.on('instance', () => {
 		void refreshMetadata()
 	})
+	const unlistenProcess = events.on('process', (event) => {
+		if (!downloadPreferences.value.pauseWhilePlaying) return
+		if (event.event === 'launched') {
+			for (const job of activeJobs.value) {
+				if (job.canPause && !job.paused) {
+					autoPausedByGame.add(job.id)
+					void togglePause(job.id)
+				}
+			}
+		} else if (event.event === 'finished' && autoPausedByGame.size > 0) {
+			const ids = [...autoPausedByGame]
+			autoPausedByGame.clear()
+			for (const id of ids) {
+				if (jobs.value.get(id)?.paused) {
+					void togglePause(id)
+				}
+			}
+		}
+	})
 	onMounted(() => {
+		void ensureDownloadPreferencesLoaded()
 		void refresh()
 	})
 	onScopeDispose(() => {
 		disposed = true
 		unlisten()
 		unlistenInstance()
+		unlistenProcess()
 		if (clock) clearInterval(clock)
+		if (autoClearTimeout) clearTimeout(autoClearTimeout)
 		for (const timeout of copiedTimeouts.values()) clearTimeout(timeout)
 	})
 
@@ -609,9 +674,18 @@ export function useDownloadManager() {
 		completedJobs,
 		initialized,
 		rate,
+		rateBytes,
+		peakRate,
+		avgRate,
+		sessionTotalBytes: downloadSessionTotalBytes,
+		speedHistory: downloadSpeedHistory,
+		preferences: downloadPreferences,
+		updatePreferences: saveDownloadPreferences,
 		retry,
 		cancel,
 		togglePause,
+		pauseAll,
+		resumeAll,
 		dismiss,
 		clearCompleted,
 		copyDetails,

@@ -535,6 +535,13 @@ impl ProcessManager {
             .collect()
     }
 
+    pub fn get_all_with_pids(&self) -> Vec<(ProcessMetadata, Option<u32>)> {
+        self.processes
+            .iter()
+            .map(|x| (x.value().metadata.clone(), x.value().child.id()))
+            .collect()
+    }
+
     pub fn try_wait(
         &self,
         id: Uuid,

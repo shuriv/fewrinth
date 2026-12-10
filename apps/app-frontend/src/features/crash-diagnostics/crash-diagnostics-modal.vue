@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	BugIcon,
 	CheckIcon,
 	ClipboardCopyIcon,
 	CoffeeIcon,
@@ -15,6 +16,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ModBisectModal from '@/features/bisect/mod-bisect-modal.vue'
 import { edit as editInstance, toggle_disable_project } from '@/helpers/instance'
 import { analyze_latest_crash, type CrashAnalysis, type SuspectedMod } from '@/helpers/snapshots'
 import { instanceKeys } from '@/pages/instance/query-options'
@@ -25,6 +27,7 @@ const queryClient = useQueryClient()
 const router = useRouter()
 
 const modal = ref<InstanceType<typeof NewModal> | null>(null)
+const bisectModal = ref<InstanceType<typeof ModBisectModal> | null>(null)
 const loading = ref(false)
 const analysis = ref<CrashAnalysis | null>(null)
 const instanceName = ref('')
@@ -118,6 +121,12 @@ function openLogs() {
 	void router.push(`/instance/${encodeURIComponent(instanceId.value)}/logs`)
 }
 
+function openBisect() {
+	if (!instanceId.value) return
+	modal.value?.hide()
+	void bisectModal.value?.show(instanceId.value, instanceName.value)
+}
+
 function severityIcon(severity: 'error' | 'warning' | 'info') {
 	if (severity === 'error') return IssuesIcon
 	if (severity === 'warning') return TriangleAlertIcon
@@ -184,6 +193,10 @@ const messages = defineMessages({
 	openLogs: {
 		id: 'app.crash-diagnostics.open-logs',
 		defaultMessage: 'Open full logs',
+	},
+	runBisect: {
+		id: 'app.crash-diagnostics.run-bisect',
+		defaultMessage: 'Find crashing mod (Bisect)',
 	},
 	ramUpdatedTitle: {
 		id: 'app.crash-diagnostics.ram-updated.title',
@@ -339,6 +352,10 @@ const messages = defineMessages({
 				</div>
 
 				<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+					<Button type="outlined" @click="openBisect">
+						<BugIcon aria-hidden="true" />
+						{{ formatMessage(messages.runBisect) }}
+					</Button>
 					<Button type="outlined" @click="copyRedactedReport">
 						<CheckIcon v-if="copiedReport" aria-hidden="true" />
 						<ClipboardCopyIcon v-else aria-hidden="true" />
@@ -352,4 +369,5 @@ const messages = defineMessages({
 			</template>
 		</div>
 	</NewModal>
+	<ModBisectModal ref="bisectModal" />
 </template>

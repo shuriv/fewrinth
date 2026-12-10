@@ -149,6 +149,24 @@ function getProjectCardTags(result: Labrinth.Search.v3.ResultSearchProject, disp
 
 	return Array.from(tags)
 }
+function getOriginPlatform(
+	result: Labrinth.Search.v3.ResultSearchProject,
+): 'modrinth' | 'curseforge' | 'both' | undefined {
+	const value = (result as { origin_platform?: 'modrinth' | 'curseforge' | 'both' }).origin_platform
+	return value
+}
+
+function getAuthorLink(result: Labrinth.Search.v3.ResultSearchProject): string | undefined {
+	if (result.project_id.startsWith('cf:')) {
+		return undefined
+	}
+	if (result.organization_id == null) {
+		return `/user/${encodeURIComponent(result.author_id ?? result.author)}`
+	}
+	return ctx.variant === 'web'
+		? `/organization/${result.organization_id}`
+		: `https://modrinth.com/organization/${result.organization_id}`
+}
 </script>
 
 <template>
@@ -163,12 +181,18 @@ function getProjectCardTags(result: Labrinth.Search.v3.ResultSearchProject, disp
 	</template>
 	<SelectedProjectsFloatingBar v-if="ctx.installContext?.value && ctx.variant !== 'web'" />
 
-	<NavTabs
-		v-if="ctx.showProjectTypeTabs.value"
-		:links="ctx.selectableProjectTypes.value"
-		:replace="ctx.variant === 'app'"
-		animate-collapse
-	/>
+	<div
+		v-if="ctx.showProjectTypeTabs.value || $slots['tabs-right']"
+		class="flex flex-wrap items-center justify-between gap-2"
+	>
+		<NavTabs
+			v-if="ctx.showProjectTypeTabs.value"
+			:links="ctx.selectableProjectTypes.value"
+			:replace="ctx.variant === 'app'"
+			animate-collapse
+		/>
+		<slot name="tabs-right" />
+	</div>
 
 	<Input
 		v-model="ctx.query.value"
@@ -367,13 +391,9 @@ function getProjectCardTags(result: Labrinth.Search.v3.ResultSearchProject, disp
 					:icon-url="result.icon_url ?? undefined"
 					:author="{
 						name: result.organization == null ? result.author : result.organization,
-						link:
-							result.organization_id == null
-								? `/user/${encodeURIComponent(result.author_id ?? result.author)}`
-								: ctx.variant === 'web'
-									? `/organization/${result.organization_id}`
-									: `https://modrinth.com/organization/${result.organization_id}`,
+						link: getAuthorLink(result),
 					}"
+					:origin-platform="getOriginPlatform(result)"
 					:date-updated="result.date_modified"
 					:date-published="result.date_created"
 					:displayed-date="

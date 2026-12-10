@@ -60,6 +60,9 @@ export interface InstanceOutdatedItem {
 	projectType: string
 	currentVersion?: string | null
 	updateVersionId: string
+	source: 'modrinth' | 'curseforge'
+	cfProjectId?: number | null
+	cfFileId?: number | null
 }
 
 export interface InstanceOutdatedSummary {

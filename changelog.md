@@ -9,6 +9,29 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.25.0] - 2026-12-10
+
+### Added
+
+- **Unified Modrinth + CurseForge + Both Browse Experience**: CurseForge and combined **Both** modes now render natively inside the exact same Modrinth Browse layout, search bar, cards, sort controls, pagination, and right-hand filter sidebar — with automatic deduplication (`MR + CF` badge) and a compact inline **Modrinth | CurseForge | Оба** pill toggle next to the category tabs (replacing the old top `"источник:"` banner).
+- **Russian News Translation**: News articles in the sidebar are automatically translated to Russian when the Russian locale is active (with local disk caching and graceful offline fallback).
+- **Steam-style Downloads Screen (`/downloads`) & Bandwidth Controls**:
+  - Dedicated Downloads tab in the left rail (plus quick expand button in the top-bar dropdown) with a live throughput SVG chart, current / peak / average speed, and total session transfer counters.
+  - Real global bandwidth throttling (MB/s presets + custom value), configurable max concurrent downloads, **Pause downloads while playing Minecraft**, **Auto-clear completed**, and customizable metric toggles (graph, ETA, bytes, titlebar speed).
+- **Mod Bisect («Поиск виновного мода»)**: binary-search crash finder persisted in `.fewrinth-bisect.json` that splits enabled mods in half, lets you launch Minecraft and mark Crashed / Worked fine, isolates the culprit in ~log2(N) steps, and restores all other mods. Accessible from the instance menu, Crash Diagnostics, Logs, and Maintenance.
+- **Global CurseForge Mod Updater**: the global **Update all instances** tool now checks and updates both Modrinth and CurseForge mods side by side with platform indicator dots.
+- **Smart Config Editor + JVM & Optimization Presets**:
+  - Built-in two-pane `config/` editor (`.toml`, `.json`, `.json5`, `.properties`, `.cfg`, `.yaml`, `.snbt`) with search, `Ctrl+S` saving, automatic `.bak` backup creation, and 1-click revert.
+  - 1-click JVM GC presets (ZGC Generational for Java 21+, Aikar's G1GC, Shenandoah GC, Reset) and 1-click performance mod pack installer (Fabric/Quilt: Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling, ModernFix; Forge/NeoForge: Embeddium, FerriteCore, ModernFix, Entity Culling, ImmediatelyFast).
+- **Server Pack Generator («Экспорт в сервер»)**: inspects `fabric.mod.json`, `quilt.mod.json`, `mods.toml` / `neoforge.mods.toml`, and known client-only heuristics to auto-exclude client-only mods and export a server-ready folder or `.zip` with optional `config/` & world, `eula.txt`, `server.properties`, `start.bat`, `start.sh`, and `SERVER-README.txt`.
+- **Cloud `fewrinth.json` Sync (Subscribe / Pull by URL)**: import instances directly from a remote `fewrinth.json` URL (GitHub Raw, Gist, WebDAV) via the new **From URL** tab in Pack Import, and check diffs (`+added / ~updated / -removed`) or pull updates in 1 click from Maintenance settings.
+- **Worlds Manager Tools + Content Source Filter & CurseForge → Modrinth Migrator**:
+  - Inspect gzipped `level.dat` NBT for every singleplayer world (Seed with 1-click copy, Game Mode, Hardcore badge, Day count, Minecraft version, folder size), export/import worlds as `.zip`, and copy worlds between instances.
+  - Filter installed instance content by origin (`All | Modrinth | CurseForge | Local`) and migrate CurseForge mods to native Modrinth versions in bulk.
+- **Live JVM Resource Monitor + Smart Logs Console**:
+  - Live RAM (`used / allocated GB`) and CPU `%` pill in the top bar for running Minecraft instances, highlighting high RAM usage (>75% amber, >88% red) to warn about GC stutters.
+  - Smart Logs Console with level filter chips (`All | Errors | Warnings | Info | Chat`) and auto-detected mod chips from errors/warnings that jump directly to that mod in the Content tab.
+
 ## [0.24.3] - 2026-12-10
 
 ### Added

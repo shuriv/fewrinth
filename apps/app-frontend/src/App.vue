@@ -3,6 +3,7 @@ import { ModrinthApiError } from '@modrinth/api-client'
 import {
 	ArrowLeftRightIcon,
 	CompassIcon,
+	DownloadIcon,
 	ImageIcon,
 	LogInIcon,
 	LogOutIcon,
@@ -470,6 +471,7 @@ const formatBytes = useFormatBytes()
 
 const messages = defineMessages({
 	warning: { id: 'app.notification.warning', defaultMessage: 'Warning' },
+	downloads: { id: 'app.downloads.title', defaultMessage: 'Downloads' },
 	updateDownloadMissingVersion: {
 		id: 'app.update.download-error.missing-version',
 		defaultMessage: 'Failed to download update: no version available',
@@ -1923,6 +1925,9 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 					</NavButton>
 				</QuickInstanceSwitcher>
 			</suspense>
+			<NavButton v-tooltip.right="formatMessage(messages.downloads)" to="/downloads">
+				<DownloadIcon />
+			</NavButton>
 			<NavButton
 				v-tooltip.right="formatMessage(commonMessages.settingsLabel)"
 				:to="settingsActions.openSettings"

@@ -995,6 +995,401 @@ pub async fn install_modpack(
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurseForgeOutdatedItem {
+    pub name: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub project_type: String,
+    pub project_id: u64,
+    pub current_file_id: u64,
+    pub current_version: Option<String>,
+    pub latest_file_id: u64,
+    pub latest_version: String,
+    pub latest_file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurseForgeMigrationCandidate {
+    pub file_path: String,
+    pub file_name: String,
+    pub project_type: String,
+    pub cf_project_id: String,
+    pub cf_title: String,
+    pub modrinth_project_id: String,
+    pub modrinth_slug: String,
+    pub modrinth_title: String,
+    pub modrinth_icon_url: Option<String>,
+    pub modrinth_version_id: String,
+    pub modrinth_version_number: String,
+    pub confidence: String,
+}
+
+fn folder_to_project_type(rel_path: &str) -> &'static str {
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.starts_with("resourcepacks/") {
+        "resourcepack"
+    } else if lower.starts_with("shaderpacks/") {
+        "shader"
+    } else if lower.starts_with("datapacks/") {
+        "datapack"
+    } else {
+        "mod"
+    }
+}
+
+async fn remove_source_entry(instance_dir: &Path, rel_path: &str) {
+    let mut map = read_sources_file(instance_dir).await;
+    if map.remove(&normalize_source_key(rel_path)).is_some()
+        && let Ok(data) = serde_json::to_vec_pretty(&map)
+    {
+        let _ =
+            fs::write(instance_dir.join(INSTANCE_SOURCES_FILENAME), data).await;
+    }
+}
+
+/// Checks CurseForge-sourced items in an instance for newer compatible files.
+pub async fn check_instance_updates(
+    instance_id: &str,
+) -> Result<Vec<CurseForgeOutdatedItem>> {
+    use futures::{StreamExt, stream};
+
+    let meta = get_instance(instance_id).await?.ok_or_else(|| {
+        ErrorKind::UnmanagedInstanceError(instance_id.to_string())
+    })?;
+    let instance_dir = get_full_path(instance_id).await?;
+    let sources = load_instance_content_sources(instance_id).await?;
+    if sources.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let game_version = meta.applied_content_set.game_version;
+    let loader = meta.applied_content_set.loader.as_str().to_string();
+
+    let mut tracked: Vec<(String, String, u64, u64, ContentOriginRecord)> =
+        Vec::new();
+    for (rel_key, rec) in sources {
+        if rec.source != ContentOriginPlatform::Curseforge {
+            continue;
+        }
+        let Ok(project_id) = rec.project_id.parse::<u64>() else {
+            continue;
+        };
+        let Some(current_file_id) =
+            rec.file_id.as_deref().and_then(|s| s.parse::<u64>().ok())
+        else {
+            continue;
+        };
+
+        // Resolve actual path on disk (enabled or .disabled).
+        let candidate_enabled = instance_dir.join(&rel_key);
+        let candidate_disabled =
+            instance_dir.join(format!("{rel_key}.disabled"));
+        let actual_rel = if candidate_enabled.is_file() {
+            rel_key.clone()
+        } else if candidate_disabled.is_file() {
+            format!("{rel_key}.disabled")
+        } else {
+            continue;
+        };
+
+        let file_name = Path::new(&actual_rel)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| actual_rel.clone());
+        tracked.push((actual_rel, file_name, project_id, current_file_id, rec));
+    }
+
+    let updates: Vec<CurseForgeOutdatedItem> = stream::iter(tracked)
+        .map(|(file_path, file_name, project_id, current_file_id, rec)| {
+            let gv = game_version.clone();
+            let ld = loader.clone();
+            async move {
+                let ptype = folder_to_project_type(&file_path);
+                let loader_opt = (ptype == "mod").then_some(ld);
+                let files =
+                    get_mod_files(project_id, Some(gv), loader_opt, Some(10))
+                        .await
+                        .ok()?;
+                let best = pick_best_file(&files)?;
+                if best.id <= current_file_id {
+                    return None;
+                }
+                let name = rec.title.unwrap_or_else(|| file_name.clone());
+                Some(CurseForgeOutdatedItem {
+                    name,
+                    file_name,
+                    file_path,
+                    project_type: ptype.to_string(),
+                    project_id,
+                    current_file_id,
+                    current_version: rec.version_name,
+                    latest_file_id: best.id,
+                    latest_version: best.display_name.clone(),
+                    latest_file_name: best.file_name.clone(),
+                })
+            }
+        })
+        .buffer_unordered(6)
+        .filter_map(|item| async move { item })
+        .collect()
+        .await;
+
+    Ok(updates)
+}
+
+/// Updates an installed CurseForge file to a newer CurseForge `file_id`, removing
+/// the old file when the filename changes.
+pub async fn update_curseforge_mod(
+    instance_id: &str,
+    old_file_path: &str,
+    project_id: u64,
+    new_file_id: u64,
+    project_type: &str,
+) -> Result<CurseForgeInstallResult> {
+    let instance_dir = get_full_path(instance_id).await?;
+    let was_disabled = old_file_path.ends_with(".disabled");
+
+    let result = install_file(
+        instance_id,
+        project_id,
+        Some(new_file_id),
+        project_type,
+        false,
+    )
+    .await?;
+
+    if result.status == "installed"
+        && let Some(new_rel) = &result.installed_path
+    {
+        if normalize_source_key(old_file_path) != normalize_source_key(new_rel)
+        {
+            let old_full = instance_dir.join(old_file_path);
+            if old_full.is_file() {
+                let _ = fs::remove_file(old_full).await;
+            }
+            remove_source_entry(&instance_dir, old_file_path).await;
+        }
+        if was_disabled {
+            let new_full = instance_dir.join(new_rel);
+            let disabled_full =
+                instance_dir.join(format!("{new_rel}.disabled"));
+            if new_full.is_file() && !disabled_full.exists() {
+                let _ = fs::rename(&new_full, &disabled_full).await;
+            }
+        }
+        let _ = sync_content_files(instance_id).await;
+    }
+
+    Ok(result)
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthSearchResp {
+    #[serde(default)]
+    hits: Vec<ModrinthSearchHit>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthSearchHit {
+    project_id: String,
+    slug: String,
+    title: String,
+    #[serde(default)]
+    icon_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthVersionBrief {
+    id: String,
+    version_number: String,
+}
+
+fn normalize_match_name(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Searches Modrinth for matching versions of CurseForge-sourced content in an instance.
+pub async fn find_modrinth_migrations(
+    instance_id: &str,
+) -> Result<Vec<CurseForgeMigrationCandidate>> {
+    use futures::{StreamExt, stream};
+
+    let meta = get_instance(instance_id).await?.ok_or_else(|| {
+        ErrorKind::UnmanagedInstanceError(instance_id.to_string())
+    })?;
+    let instance_dir = get_full_path(instance_id).await?;
+    let sources = load_instance_content_sources(instance_id).await?;
+    let game_version = meta.applied_content_set.game_version;
+    let loader = meta.applied_content_set.loader.as_str().to_string();
+
+    let mut cf_items: Vec<(String, String, ContentOriginRecord)> = Vec::new();
+    for (rel_key, rec) in sources {
+        if rec.source != ContentOriginPlatform::Curseforge {
+            continue;
+        }
+        let enabled_path = instance_dir.join(&rel_key);
+        let disabled_path = instance_dir.join(format!("{rel_key}.disabled"));
+        let actual_rel = if enabled_path.is_file() {
+            rel_key
+        } else if disabled_path.is_file() {
+            format!("{rel_key}.disabled")
+        } else {
+            continue;
+        };
+        let file_name = Path::new(&actual_rel)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| actual_rel.clone());
+        cf_items.push((actual_rel, file_name, rec));
+    }
+
+    let mut candidates: Vec<CurseForgeMigrationCandidate> =
+        stream::iter(cf_items)
+            .map(|(file_path, file_name, rec)| {
+                let gv = game_version.clone();
+                let ld = loader.clone();
+                async move {
+                    let ptype = folder_to_project_type(&file_path);
+                    let title = rec.title.clone().unwrap_or_else(|| {
+                        file_name
+                            .trim_end_matches(".disabled")
+                            .trim_end_matches(".jar")
+                            .trim_end_matches(".zip")
+                            .to_string()
+                    });
+                    let norm_target = normalize_match_name(&title);
+                    if norm_target.len() < 2 {
+                        return None;
+                    }
+
+                    let mut facets = vec![
+                        format!("[\"project_type:{ptype}\"]"),
+                        format!("[\"versions:{gv}\"]"),
+                    ];
+                    if ptype == "mod" && ld != "vanilla" {
+                        facets.push(format!("[\"categories:{ld}\"]"));
+                    }
+                    let facets_json = format!("[{}]", facets.join(","));
+
+                    let search_resp = SOURCES_CLIENT
+                        .get("https://api.modrinth.com/v2/search")
+                        .query(&[
+                            ("query", title.as_str()),
+                            ("facets", facets_json.as_str()),
+                            ("limit", "5"),
+                        ])
+                        .timeout(Duration::from_secs(15))
+                        .send()
+                        .await
+                        .ok()?
+                        .json::<ModrinthSearchResp>()
+                        .await
+                        .ok()?;
+
+                    let mut best_hit: Option<(ModrinthSearchHit, &str)> = None;
+                    for hit in search_resp.hits {
+                        let norm_hit_title = normalize_match_name(&hit.title);
+                        let norm_hit_slug = normalize_match_name(&hit.slug);
+                        if norm_hit_title == norm_target
+                            || norm_hit_slug == norm_target
+                        {
+                            best_hit = Some((hit, "high"));
+                            break;
+                        }
+                        if best_hit.is_none()
+                            && (norm_hit_title.contains(&norm_target)
+                                || norm_target.contains(&norm_hit_title))
+                        {
+                            best_hit = Some((hit, "medium"));
+                        }
+                    }
+
+                    let (hit, confidence) = best_hit?;
+
+                    let gv_param = format!("[\"{gv}\"]");
+                    let mut ver_query: Vec<(&str, String)> =
+                        vec![("game_versions", gv_param)];
+                    if ptype == "mod" && ld != "vanilla" {
+                        ver_query.push(("loaders", format!("[\"{ld}\"]")));
+                    }
+
+                    let versions = SOURCES_CLIENT
+                        .get(format!(
+                            "https://api.modrinth.com/v2/project/{}/version",
+                            hit.project_id
+                        ))
+                        .query(&ver_query)
+                        .timeout(Duration::from_secs(15))
+                        .send()
+                        .await
+                        .ok()?
+                        .json::<Vec<ModrinthVersionBrief>>()
+                        .await
+                        .ok()?;
+
+                    let version = versions.into_iter().next()?;
+
+                    Some(CurseForgeMigrationCandidate {
+                        file_path,
+                        file_name,
+                        project_type: ptype.to_string(),
+                        cf_project_id: rec.project_id,
+                        cf_title: title,
+                        modrinth_project_id: hit.project_id,
+                        modrinth_slug: hit.slug,
+                        modrinth_title: hit.title,
+                        modrinth_icon_url: hit.icon_url,
+                        modrinth_version_id: version.id,
+                        modrinth_version_number: version.version_number,
+                        confidence: confidence.to_string(),
+                    })
+                }
+            })
+            .buffer_unordered(4)
+            .filter_map(|item| async move { item })
+            .collect()
+            .await;
+
+    candidates.sort_by(|a, b| {
+        b.confidence.cmp(&a.confidence).then_with(|| {
+            a.cf_title.to_lowercase().cmp(&b.cf_title.to_lowercase())
+        })
+    });
+    Ok(candidates)
+}
+
+/// Replaces a CurseForge-installed file with its matching Modrinth version.
+pub async fn migrate_curseforge_mod_to_modrinth(
+    instance_id: &str,
+    old_file_path: &str,
+    modrinth_version_id: &str,
+) -> Result<String> {
+    let instance_dir = get_full_path(instance_id).await?;
+    let new_path = crate::api::instance::add_project_from_version(
+        instance_id,
+        modrinth_version_id,
+        crate::util::fetch::DownloadReason::Standalone,
+        None,
+    )
+    .await?;
+
+    if normalize_source_key(old_file_path) != normalize_source_key(&new_path) {
+        let old_full = instance_dir.join(old_file_path);
+        if old_full.is_file() {
+            let _ = fs::remove_file(old_full).await;
+        }
+    }
+    remove_source_entry(&instance_dir, old_file_path).await;
+    let _ = sync_content_files(instance_id).await;
+    Ok(new_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

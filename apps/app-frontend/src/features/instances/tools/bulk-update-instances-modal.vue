@@ -13,6 +13,7 @@ import { computed, ref } from 'vue'
 
 import { install_bulk_update_content } from '@/helpers/install'
 import { instanceKeys } from '@/pages/instance/query-options'
+import { updateCurseForgeMod } from '@/platform/app-lib/fewrinth/commands'
 import {
 	checkAllInstancesUpdates,
 	type InstanceOutdatedSummary,
@@ -33,7 +34,7 @@ const selectedCount = computed(() => selectedIds.value.size)
 const totalModsToUpdate = computed(() =>
 	summaries.value
 		.filter((item) => selectedIds.value.has(item.instanceId))
-		.reduce((sum, item) => sum + item.updates.length, 0),
+		.reduce((sum, item) => sum + item.items.length, 0),
 )
 
 function toggleInstance(id: string, checked: boolean) {
@@ -65,7 +66,27 @@ async function updateSelected() {
 	try {
 		for (const summary of summaries.value) {
 			if (!selectedIds.value.has(summary.instanceId)) continue
-			await install_bulk_update_content(summary.instanceId, summary.updates)
+			if (summary.updates.length > 0) {
+				await install_bulk_update_content(summary.instanceId, summary.updates)
+			}
+			const cfItems = summary.items.filter(
+				(item) => item.source === 'curseforge' && item.cfProjectId && item.cfFileId,
+			)
+			for (const cf of cfItems) {
+				await updateCurseForgeMod(
+					summary.instanceId,
+					cf.filePath,
+					cf.cfProjectId!,
+					cf.cfFileId!,
+					cf.projectType === 'resourcepack'
+						? 'resourcepack'
+						: cf.projectType === 'shaderpack'
+							? 'shader'
+							: cf.projectType === 'datapack'
+								? 'datapack'
+								: 'mod',
+				)
+			}
 			const nextUpdated = new Set(updatedIds.value)
 			nextUpdated.add(summary.instanceId)
 			updatedIds.value = nextUpdated
@@ -210,8 +231,13 @@ const messages = defineMessages({
 						<span
 							v-for="item in summary.items.slice(0, 8)"
 							:key="item.filePath"
-							class="rounded-lg bg-surface-2 px-2 py-0.5 text-[11px] text-primary"
+							class="inline-flex items-center gap-1 rounded-lg bg-surface-2 px-2 py-0.5 text-[11px] text-primary"
 						>
+							<span
+								class="size-1.5 rounded-full"
+								:class="item.source === 'curseforge' ? 'bg-[#f16436]' : 'bg-[#1bd96a]'"
+								aria-hidden="true"
+							/>
 							{{ item.name }}
 						</span>
 						<span

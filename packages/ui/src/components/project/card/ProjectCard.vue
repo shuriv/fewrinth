@@ -32,8 +32,30 @@
 					<div class="flex flex-col gap-2 w-full">
 						<div class="grid grid-cols-[1fr_auto] gap-4">
 							<div class="flex flex-col gap-1">
-								<div class="flex gap-2 items-center">
+								<div class="flex flex-wrap gap-2 items-center">
 									<ProjectCardTitle :title="title" compact />
+									<span
+										v-if="originPlatform === 'curseforge'"
+										class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#f16436]/40 bg-[#f16436]/15 px-2 py-0.5 text-[11px] font-semibold leading-none text-[#f16436]"
+									>
+										<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+										CurseForge
+									</span>
+									<span
+										v-else-if="originPlatform === 'modrinth'"
+										class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#1bd96a]/35 bg-[#1bd96a]/15 px-2 py-0.5 text-[11px] font-semibold leading-none text-[#1bd96a]"
+									>
+										<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+										Modrinth
+									</span>
+									<span
+										v-else-if="originPlatform === 'both'"
+										class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-surface-5 bg-surface-4 px-2 py-0.5 text-[11px] font-semibold leading-none text-contrast"
+									>
+										<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+										<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+										MR + CF
+									</span>
 									<ProjectCardAuthor v-if="author" :author="author" />
 									<ProjectStatusBadge v-if="status" :status="status" class="text-sm" />
 								</div>
@@ -112,8 +134,30 @@
 				no-shadow
 			/>
 			<div class="flex flex-col gap-2 grid-project-card-list__info">
-				<div class="flex gap-2 items-center">
+				<div class="flex flex-wrap gap-2 items-center">
 					<ProjectCardTitle :title="title" />
+					<span
+						v-if="originPlatform === 'curseforge'"
+						class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#f16436]/40 bg-[#f16436]/15 px-2 py-0.5 text-[11px] font-semibold leading-none text-[#f16436]"
+					>
+						<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+						CurseForge
+					</span>
+					<span
+						v-else-if="originPlatform === 'modrinth'"
+						class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#1bd96a]/35 bg-[#1bd96a]/15 px-2 py-0.5 text-[11px] font-semibold leading-none text-[#1bd96a]"
+					>
+						<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+						Modrinth
+					</span>
+					<span
+						v-else-if="originPlatform === 'both'"
+						class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-surface-5 bg-surface-4 px-2 py-0.5 text-[11px] font-semibold leading-none text-contrast"
+					>
+						<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+						<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+						MR + CF
+					</span>
 					<ProjectCardAuthor v-if="author" :author="author" />
 					<ProjectStatusBadge v-if="status" :status="status" />
 				</div>
@@ -252,6 +296,7 @@ const props = defineProps<{
 	environment?: ProjectCardEnvironmentValue
 	status?: ProjectStatus
 	maxTags?: number
+	originPlatform?: 'modrinth' | 'curseforge' | 'both'
 }>()
 
 const baseCardStyle =

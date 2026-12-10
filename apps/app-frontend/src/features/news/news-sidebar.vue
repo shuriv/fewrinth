@@ -2,11 +2,11 @@
 import { NewspaperIcon } from '@modrinth/assets'
 import { ButtonLink, defineMessages, NewsArticleCard, useVIntl } from '@modrinth/ui'
 import { useQuery } from '@tanstack/vue-query'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 
 import { newsArticlesQueryOptions } from './queries'
 
-const { formatMessage } = useVIntl()
+const { formatMessage, locale } = useVIntl()
 const messages = defineMessages({
 	news: {
 		id: 'app.news.title',
@@ -18,10 +18,12 @@ const messages = defineMessages({
 	},
 })
 
-const { data: news, error } = useQuery({
-	...newsArticlesQueryOptions(),
-	select: (articles) => articles.slice(0, 4),
-})
+const { data: news, error } = useQuery(
+	computed(() => ({
+		...newsArticlesQueryOptions(locale.value),
+		select: (articles) => articles.slice(0, 4),
+	})),
+)
 
 watch(error, (error) => {
 	if (error) console.error('Failed to fetch news articles', error)

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { DropdownIcon } from '@modrinth/assets'
+import { DropdownIcon, ExpandIcon } from '@modrinth/assets'
 import {
 	Button,
 	Collapsible,
 	defineMessages,
+	IconButton,
 	injectPageContext,
 	useFormatNumber,
 	useScrollIndicator,
@@ -11,8 +12,10 @@ import {
 } from '@modrinth/ui'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, ref, useId, useTemplateRef } from 'vue'
+import { useRouter } from 'vue-router'
 
 import DownloadManagerJobRow from './download-manager-job.vue'
+import { downloadPreferences, downloadSpeedHistory } from './download-preferences'
 import type { DownloadManagerJob } from './use-download-manager'
 
 const props = defineProps<{
@@ -21,7 +24,7 @@ const props = defineProps<{
 	completedJobs: DownloadManagerJob[]
 	rate: string
 }>()
-defineEmits<{
+const emit = defineEmits<{
 	retry: [id: string]
 	cancel: [id: string]
 	togglePause: [id: string]
@@ -31,6 +34,7 @@ defineEmits<{
 	open: []
 }>()
 
+const router = useRouter()
 const { formatMessage } = useVIntl()
 const { showAds } = injectPageContext()
 const formatNumber = useFormatNumber()
@@ -46,7 +50,28 @@ const messages = defineMessages({
 	complete: { id: 'app.download-manager.complete', defaultMessage: 'Complete' },
 	empty: { id: 'app.download-manager.no-tasks', defaultMessage: 'No tasks' },
 	rate: { id: 'app.download-manager.estimated-rate', defaultMessage: 'Estimated download speed' },
+	openFullPage: {
+		id: 'app.download-manager.open-full-page',
+		defaultMessage: 'Open detailed downloads & settings',
+	},
 })
+
+const sparklinePoints = computed(() => {
+	const samples = downloadSpeedHistory.value.slice(-30)
+	const max = Math.max(...samples, 1024)
+	return samples
+		.map((val, i) => {
+			const x = (i / Math.max(1, samples.length - 1)) * 320
+			const y = 32 - Math.min(1, val / max) * 28
+			return `${x.toFixed(1)},${y.toFixed(1)}`
+		})
+		.join(' ')
+})
+
+function openDownloadsPage() {
+	emit('open')
+	void router.push('/downloads')
+}
 const panel = useTemplateRef('panel')
 const scrollContainer = useTemplateRef<HTMLElement>('scroll-container')
 const scrollContent = useTemplateRef<HTMLElement>('scroll-content')
@@ -96,6 +121,31 @@ defineExpose({ focus: () => panel.value?.focus() })
 			>
 				{{ rate }}
 			</span>
+			<IconButton
+				v-tooltip="formatMessage(messages.openFullPage)"
+				:label="formatMessage(messages.openFullPage)"
+				type="quiet"
+				size="xs"
+				class="ml-auto"
+				@click="openDownloadsPage"
+			>
+				<ExpandIcon />
+			</IconButton>
+		</div>
+		<div
+			v-if="downloadPreferences.showSpeedGraph && activeJobs.length > 0"
+			class="border-0 border-b border-solid border-surface-5 bg-surface-2/60 px-4 py-2"
+		>
+			<svg viewBox="0 0 320 34" class="h-8 w-full overflow-visible" aria-hidden="true">
+				<polyline
+					:points="sparklinePoints"
+					fill="none"
+					stroke="var(--color-brand)"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+			</svg>
 		</div>
 		<div class="relative min-h-0">
 			<div

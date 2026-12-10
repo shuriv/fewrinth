@@ -174,11 +174,13 @@
 <script setup lang="ts">
 import type { Labrinth, SharedInstances } from '@modrinth/api-client'
 import {
+	BugIcon,
 	ClockIcon,
 	DownloadIcon,
 	ExternalIcon,
 	EyeIcon,
 	EyeOffIcon,
+	FileCodeIcon,
 	FolderOpenIcon,
 	HistoryIcon,
 	LockIcon,
@@ -186,7 +188,9 @@ import {
 	PackageIcon,
 	PlayIcon,
 	ReportIcon,
+	ServerIcon,
 	SettingsIcon,
+	SparklesIcon,
 	StopCircleIcon,
 	TimerIcon,
 	UnknownIcon,
@@ -223,6 +227,22 @@ const messages = defineMessages({
 	exportModpack: {
 		id: 'instance.action.export-modpack',
 		defaultMessage: 'Export modpack',
+	},
+	configEditor: {
+		id: 'instance.action.config-editor',
+		defaultMessage: 'Config editor',
+	},
+	optimizationPresets: {
+		id: 'instance.action.optimization',
+		defaultMessage: 'Optimization & JVM presets',
+	},
+	exportServerPack: {
+		id: 'instance.action.export-server',
+		defaultMessage: 'Export server pack',
+	},
+	modBisect: {
+		id: 'instance.action.mod-bisect',
+		defaultMessage: 'Mod Bisect (find crashing mod)',
 	},
 	backupNow: {
 		id: 'instance.action.backup-now',
@@ -325,6 +345,10 @@ const emit = defineEmits<{
 	openFolder: []
 	backup: []
 	export: []
+	configEditor: []
+	optimize: []
+	exportServer: []
+	bisect: []
 	createShortcut: []
 	toggleHidden: []
 	report: [event?: MouseEvent]
@@ -397,6 +421,32 @@ const moreActions = computed<ButtonMenuOption[]>(() => {
 				icon: PackageIcon,
 				action: () => emit('export'),
 			},
+			{ type: 'divider' },
+			{
+				id: 'config-editor',
+				label: formatMessage(messages.configEditor),
+				icon: FileCodeIcon,
+				action: () => emit('configEditor'),
+			},
+			{
+				id: 'optimization-presets',
+				label: formatMessage(messages.optimizationPresets),
+				icon: SparklesIcon,
+				action: () => emit('optimize'),
+			},
+			{
+				id: 'export-server-pack',
+				label: formatMessage(messages.exportServerPack),
+				icon: ServerIcon,
+				action: () => emit('exportServer'),
+			},
+			{
+				id: 'mod-bisect',
+				label: formatMessage(messages.modBisect),
+				icon: BugIcon,
+				action: () => emit('bisect'),
+			},
+			{ type: 'divider' },
 		)
 	}
 

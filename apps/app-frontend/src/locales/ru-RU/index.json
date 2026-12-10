@@ -464,9 +464,6 @@
   "app.browse.server.installing": {
     "message": "Установка"
   },
-  "app.browse.source.label": {
-    "message": "Источник:"
-  },
   "app.bulk-update.available": {
     "message": "Обновлений: {count}"
   },
@@ -565,54 +562,6 @@
   },
   "app.crash-diagnostics.suspected-mods": {
     "message": "Подозреваемые моды"
-  },
-  "app.curseforge.browse.any-loader": {
-    "message": "Любой загрузчик"
-  },
-  "app.curseforge.browse.any-version": {
-    "message": "Любая версия MC"
-  },
-  "app.curseforge.browse.back-to-instance": {
-    "message": "Назад к «{name}»"
-  },
-  "app.curseforge.browse.by-author": {
-    "message": "от {author}"
-  },
-  "app.curseforge.browse.no-results": {
-    "message": "На CurseForge ничего не найдено по выбранным фильтрам."
-  },
-  "app.curseforge.browse.page-indicator": {
-    "message": "Страница {page} из {total}"
-  },
-  "app.curseforge.browse.quick-install.deps-text": {
-    "message": "{name} и {deps} обязательных зависимостей добавлены в сборку."
-  },
-  "app.curseforge.browse.quick-install.text": {
-    "message": "{name} добавлен в сборку."
-  },
-  "app.curseforge.browse.quick-install.title": {
-    "message": "Установлено с CurseForge"
-  },
-  "app.curseforge.browse.search-placeholder": {
-    "message": "Поиск на CurseForge..."
-  },
-  "app.curseforge.browse.sort.downloads": {
-    "message": "Загрузки"
-  },
-  "app.curseforge.browse.sort.featured": {
-    "message": "Рекомендуемые"
-  },
-  "app.curseforge.browse.sort.name": {
-    "message": "По названию"
-  },
-  "app.curseforge.browse.sort.popularity": {
-    "message": "Популярность"
-  },
-  "app.curseforge.browse.sort.updated": {
-    "message": "Обновлённые"
-  },
-  "app.curseforge.browse.versions": {
-    "message": "Версии"
   },
   "app.curseforge.install-modal.downloading-modpack": {
     "message": "Загрузка модпака CurseForge..."
@@ -5659,5 +5608,434 @@
   },
   "skins.offline.title": {
     "message": "Локальные скины (офлайн)"
+  },
+  "app.browse.source.both": {
+    "message": "Оба"
+  },
+  "app.download-manager.open-full-page": {
+    "message": "Открыть экран загрузок и настройки"
+  },
+  "app.downloads.title": {
+    "message": "Загрузки"
+  },
+  "app.downloads.subtitle": {
+    "message": "График скорости сети, управление очередью и настройка лимитов"
+  },
+  "app.downloads.stat.current": {
+    "message": "Текущая скорость"
+  },
+  "app.downloads.stat.peak": {
+    "message": "Пиковая скорость"
+  },
+  "app.downloads.stat.avg": {
+    "message": "Средняя скорость"
+  },
+  "app.downloads.stat.session-total": {
+    "message": "Загружено за сессию"
+  },
+  "app.downloads.limit.label": {
+    "message": "Лимит скорости (МБ/с)"
+  },
+  "app.downloads.limit.unlimited": {
+    "message": "Без лимита"
+  },
+  "app.downloads.concurrent.label": {
+    "message": "Макс. одновременных загрузок"
+  },
+  "app.downloads.pause-while-playing": {
+    "message": "Ставить загрузки на паузу во время игры"
+  },
+  "app.downloads.auto-clear": {
+    "message": "Автоочистка завершённых загрузок"
+  },
+  "app.downloads.display-options": {
+    "message": "Отображаемые сведения"
+  },
+  "app.downloads.show-graph": {
+    "message": "График скорости"
+  },
+  "app.downloads.show-eta": {
+    "message": "Оставшееся время (ETA)"
+  },
+  "app.downloads.show-bytes": {
+    "message": "Загруженный и общий объём"
+  },
+  "app.downloads.show-titlebar-speed": {
+    "message": "Показывать скорость в верхней панели"
+  },
+  "app.downloads.settings": {
+    "message": "Настройки загрузок"
+  },
+  "app.downloads.pause-all": {
+    "message": "Приостановить все"
+  },
+  "app.downloads.resume-all": {
+    "message": "Возобновить все"
+  },
+  "app.downloads.clear-completed": {
+    "message": "Очистить завершённые"
+  },
+  "app.downloads.section.active": {
+    "message": "Активная очередь"
+  },
+  "app.downloads.section.attention": {
+    "message": "Требуют внимания"
+  },
+  "app.downloads.section.completed": {
+    "message": "Завершённые"
+  },
+  "app.downloads.empty.title": {
+    "message": "Нет активных загрузок"
+  },
+  "app.downloads.empty.description": {
+    "message": "При установке сборок, модов, обновлений или версий Minecraft здесь появятся подробный прогресс и график скорости."
+  },
+  "app.downloads.settings.saved": {
+    "message": "Настройки загрузок сохранены"
+  },
+  "app.bisect.header": {
+    "message": "Поиск виновного мода — {name}"
+  },
+  "app.bisect.intro.title": {
+    "message": "Автоматический поиск мода, вызывающего краш"
+  },
+  "app.bisect.intro.description": {
+    "message": "Бинарный поиск делит включённые моды пополам, даёт запустить игру и находит виновный мод за ~log2(N) шагов. По завершении все остальные моды безопасно восстанавливаются."
+  },
+  "app.bisect.start": {
+    "message": "Начать поиск (Bisect)"
+  },
+  "app.bisect.step-label": {
+    "message": "Шаг {step} · осталось подозреваемых: {suspects} (~{remaining} шагов)"
+  },
+  "app.bisect.testing-heading": {
+    "message": "Включено для текущей проверки ({count}):"
+  },
+  "app.bisect.launch": {
+    "message": "Запустить Minecraft для проверки"
+  },
+  "app.bisect.crashed": {
+    "message": "Всё ещё крашит / баг есть"
+  },
+  "app.bisect.good": {
+    "message": "Запустилось нормально"
+  },
+  "app.bisect.cancel": {
+    "message": "Отменить и вернуть все моды"
+  },
+  "app.bisect.culprit-title": {
+    "message": "Виновный мод найден!"
+  },
+  "app.bisect.culprit-desc": {
+    "message": "Все остальные моды восстановлены. Выберите действие:"
+  },
+  "app.bisect.finish-keep-disabled": {
+    "message": "Оставить виновный отключённым и завершить"
+  },
+  "app.bisect.finish-restore-all": {
+    "message": "Включить все моды обратно и завершить"
+  },
+  "app.bisect.launched.title": {
+    "message": "Minecraft запущен"
+  },
+  "app.bisect.launched.text": {
+    "message": "Проверьте, воспроизводится ли ошибка, затем нажмите нужную кнопку."
+  },
+  "app.bisect.finished.title": {
+    "message": "Поиск завершён"
+  },
+  "app.bisect.finished.keep-disabled": {
+    "message": "Все моды восстановлены, {mod} оставлен отключённым."
+  },
+  "app.bisect.finished.restored": {
+    "message": "Все изначально включённые моды восстановлены."
+  },
+  "app.bisect.cancelled.title": {
+    "message": "Поиск отменён — все моды восстановлены"
+  },
+  "app.config-editor.header": {
+    "message": "Редактор конфигов — {name}"
+  },
+  "app.config-editor.search": {
+    "message": "Поиск файлов конфигурации..."
+  },
+  "app.config-editor.empty": {
+    "message": "В папке config/ не найдено текстовых конфигов. Запустите сборку хотя бы один раз."
+  },
+  "app.config-editor.select": {
+    "message": "Выберите файл конфигурации слева для редактирования."
+  },
+  "app.config-editor.backup-badge": {
+    "message": ".bak"
+  },
+  "app.config-editor.save": {
+    "message": "Сохранить (Ctrl+S)"
+  },
+  "app.config-editor.revert": {
+    "message": "Откатить (.bak)"
+  },
+  "app.config-editor.unsaved": {
+    "message": "Изменено"
+  },
+  "app.config-editor.saved": {
+    "message": "Конфиг сохранён (резервная копия .bak создана)"
+  },
+  "app.config-editor.reverted": {
+    "message": "Конфиг восстановлен из резервной копии"
+  },
+  "app.config-editor.lines": {
+    "message": "Строк: {count}"
+  },
+  "app.optimization.header": {
+    "message": "Оптимизация и JVM-пресеты — {name}"
+  },
+  "app.optimization.jvm.title": {
+    "message": "Пресеты сборщика мусора JVM"
+  },
+  "app.optimization.jvm.description": {
+    "message": "Примените проверенные флаги JVM для снижения фризов и микролагов."
+  },
+  "app.optimization.apply": {
+    "message": "Применить"
+  },
+  "app.optimization.applied": {
+    "message": "Применено"
+  },
+  "app.optimization.mods.title": {
+    "message": "Набор модов оптимизации в 1 клик ({loader} {version})"
+  },
+  "app.optimization.mods.vanilla": {
+    "message": "Для установки модов оптимизации выберите загрузчик Fabric, NeoForge, Forge или Quilt."
+  },
+  "app.optimization.mods.installed": {
+    "message": "Установлен"
+  },
+  "app.optimization.mods.install": {
+    "message": "Установить выбранные моды ({count})"
+  },
+  "app.optimization.jvm.applied-toast": {
+    "message": "Пресет JVM применён"
+  },
+  "app.optimization.mods.installed-toast": {
+    "message": "Моды оптимизации установлены"
+  },
+  "app.optimization.mods.installed-text": {
+    "message": "Установлено модов оптимизации: {count}."
+  },
+  "app.server-export.header": {
+    "message": "Экспорт в сервер — {name}"
+  },
+  "app.server-export.summary": {
+    "message": "Выбрано {included} из {total} модов · клиентских исключено автоматически: {clientOnly}"
+  },
+  "app.server-export.client-only": {
+    "message": "Только клиент"
+  },
+  "app.server-export.server-ok": {
+    "message": "Сервер"
+  },
+  "app.server-export.include-configs": {
+    "message": "Включить папку config/"
+  },
+  "app.server-export.include-world": {
+    "message": "Включить мир (необязательно)"
+  },
+  "app.server-export.no-world": {
+    "message": "Не включать мир"
+  },
+  "app.server-export.as-zip": {
+    "message": "Экспортировать в .zip архив (если снято — в папку)"
+  },
+  "app.server-export.accept-eula": {
+    "message": "Создать eula.txt с eula=true"
+  },
+  "app.server-export.ram": {
+    "message": "ОЗУ (ГБ)"
+  },
+  "app.server-export.port": {
+    "message": "Порт"
+  },
+  "app.server-export.motd": {
+    "message": "Описание (MOTD)"
+  },
+  "app.server-export.button": {
+    "message": "Экспортировать сервер"
+  },
+  "app.server-export.done.title": {
+    "message": "Серверная сборка экспортирована"
+  },
+  "app.server-export.done.text": {
+    "message": "Экспортировано модов: {mods}, конфигов: {configs}, а также start.bat и start.sh."
+  },
+  "app.world-tools.header": {
+    "message": "Менеджер миров — {name}"
+  },
+  "app.world-tools.import-zip": {
+    "message": "Импорт мира (.zip)"
+  },
+  "app.world-tools.empty": {
+    "message": "Одиночных миров пока нет. Вы можете импортировать мир из .zip выше."
+  },
+  "app.world-tools.seed": {
+    "message": "Сид"
+  },
+  "app.world-tools.copy-seed": {
+    "message": "Скопировать сид"
+  },
+  "app.world-tools.days": {
+    "message": "День {days}"
+  },
+  "app.world-tools.hardcore": {
+    "message": "Хардкор"
+  },
+  "app.world-tools.export-zip": {
+    "message": "Экспорт .zip"
+  },
+  "app.world-tools.copy-target": {
+    "message": "Копировать мир в сборку:"
+  },
+  "app.world-tools.copy-to-instance": {
+    "message": "Копировать в сборку"
+  },
+  "app.world-tools.seed-copied": {
+    "message": "Сид мира скопирован"
+  },
+  "app.world-tools.exported": {
+    "message": "Мир экспортирован в .zip"
+  },
+  "app.world-tools.imported": {
+    "message": "Мир импортирован"
+  },
+  "app.world-tools.copied-title": {
+    "message": "Мир скопирован"
+  },
+  "app.world-tools.copied-text": {
+    "message": "Мир «{world}» скопирован в сборку {target}."
+  },
+  "app.cf-migrate.header": {
+    "message": "Миграция модов CurseForge → Modrinth"
+  },
+  "app.cf-migrate.scanning": {
+    "message": "Ищем совместимые аналоги на Modrinth..."
+  },
+  "app.cf-migrate.empty": {
+    "message": "Подходящих версий на Modrinth для ваших модов CurseForge не найдено."
+  },
+  "app.cf-migrate.high": {
+    "message": "Точное совпадение"
+  },
+  "app.cf-migrate.medium": {
+    "message": "Похожее совпадение"
+  },
+  "app.cf-migrate.migrated": {
+    "message": "Перенесён"
+  },
+  "app.cf-migrate.button": {
+    "message": "Перенести выбранные ({count})"
+  },
+  "app.cf-migrate.done.title": {
+    "message": "Миграция завершена"
+  },
+  "app.cf-migrate.done.text": {
+    "message": "Заменено файлов CurseForge на версии с Modrinth: {count}."
+  },
+  "app.fewrinth-pack.import.tab-file": {
+    "message": "Из файла"
+  },
+  "app.fewrinth-pack.import.tab-url": {
+    "message": "По ссылке (URL)"
+  },
+  "app.fewrinth-pack.import.url-label": {
+    "message": "Ссылка на fewrinth.json"
+  },
+  "app.fewrinth-pack.import.url-placeholder": {
+    "message": "https://raw.githubusercontent.com/.../fewrinth.json"
+  },
+  "app.fewrinth-pack.import.url-hint": {
+    "message": "Созданная сборка будет привязана к этой ссылке — вы сможете обновлять её в 1 клик."
+  },
+  "app.crash-diagnostics.run-bisect": {
+    "message": "Найти виновный мод (Bisect)"
+  },
+  "instance.settings.tabs.maintenance.bisect": {
+    "message": "Поиск виновного (Bisect)"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.title": {
+    "message": "Облачная синхронизация fewrinth.json (URL)"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.placeholder": {
+    "message": "https://raw.githubusercontent.com/.../fewrinth.json"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.save": {
+    "message": "Сохранить URL"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.check": {
+    "message": "Проверить"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.pull": {
+    "message": "Синхронизировать"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.saved": {
+    "message": "Ссылка синхронизации сохранена"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.pulled": {
+    "message": "Сборка синхронизирована с удалённым манифестом"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.diff": {
+    "message": "+{added} добавлено · ~{updated} обновлено · -{removed} удалено"
+  },
+  "instance.settings.tabs.maintenance.cloud-sync.up-to-date": {
+    "message": "Сборка полностью соответствует удалённому манифесту."
+  },
+  "instance.action.config-editor": {
+    "message": "Редактор конфигов"
+  },
+  "instance.action.optimization": {
+    "message": "Оптимизация и JVM-пресеты"
+  },
+  "instance.action.export-server": {
+    "message": "Экспорт в сервер"
+  },
+  "instance.action.mod-bisect": {
+    "message": "Поиск виновного мода (Bisect)"
+  },
+  "app.instance.worlds.tools": {
+    "message": "Менеджер миров (Сид / ZIP)"
+  },
+  "app.instance.content.source-filter.all": {
+    "message": "Все"
+  },
+  "app.instance.content.source-filter.local": {
+    "message": "Локальные"
+  },
+  "app.instance.content.migrate-cf": {
+    "message": "Мигрировать CurseForge → Modrinth"
+  },
+  "app.action-bar.ram-tooltip": {
+    "message": "Память JVM: {used} / {max} МБ · ЦП: {cpu}%"
+  },
+  "app.action-bar.ram-high-warning": {
+    "message": "Высокая нагрузка ОЗУ ({pct}%) — возможны фризы GC!"
+  },
+  "app.instance.logs.mod-bisect": {
+    "message": "Поиск виновного (Bisect)"
+  },
+  "app.instance.logs.filter.all": {
+    "message": "Все"
+  },
+  "app.instance.logs.filter.error": {
+    "message": "Ошибки"
+  },
+  "app.instance.logs.filter.warn": {
+    "message": "Предупр."
+  },
+  "app.instance.logs.filter.info": {
+    "message": "Инфо"
+  },
+  "app.instance.logs.filter.chat": {
+    "message": "Чат"
+  },
+  "app.instance.logs.detected-mods": {
+    "message": "Моды в ошибках и предупреждениях:"
   }
 }

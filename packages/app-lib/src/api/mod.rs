@@ -1,5 +1,6 @@
 //! API for interacting with Theseus
 pub mod analytics;
+pub mod bisect;
 pub mod cache;
 pub mod crash_diagnostics;
 pub mod curseforge;
@@ -18,13 +19,16 @@ pub mod mr_auth;
 pub mod onboarding_checklist;
 pub mod pack;
 pub mod process;
+pub mod process_monitor;
 pub mod reports;
 pub mod server_address;
+pub mod server_export;
 pub mod settings;
 pub mod snapshots;
 pub mod tags;
 pub mod upload;
 pub mod users;
+pub mod world_tools;
 pub mod worlds;
 
 pub mod data {

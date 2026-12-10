@@ -898,3 +898,730 @@ pub async fn manifest_import_pack(
         overrides_copied,
     })
 }
+
+const DOWNLOAD_SETTINGS_FILENAME: &str = "download_settings.json";
+const REMOTE_MANIFEST_FILENAME: &str = ".fewrinth-remote.json";
+const MAX_CONFIG_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const CONFIG_ALLOWED_EXTENSIONS: &[&str] = &[
+    "toml",
+    "json",
+    "json5",
+    "properties",
+    "cfg",
+    "conf",
+    "yaml",
+    "yml",
+    "txt",
+    "ini",
+    "snbt",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadPreferences {
+    /// Global bandwidth limit in MB/s (`0.0` = unlimited).
+    pub bandwidth_limit_mbps: f64,
+    pub pause_while_playing: bool,
+    pub auto_clear_completed: bool,
+    pub show_speed_in_titlebar: bool,
+    pub show_speed_graph: bool,
+    pub show_eta: bool,
+    pub show_bytes: bool,
+}
+
+impl Default for DownloadPreferences {
+    fn default() -> Self {
+        Self {
+            bandwidth_limit_mbps: 0.0,
+            pause_while_playing: false,
+            auto_clear_completed: false,
+            show_speed_in_titlebar: true,
+            show_speed_graph: true,
+            show_eta: true,
+            show_bytes: true,
+        }
+    }
+}
+
+fn download_prefs_path(config_dir: &Path) -> PathBuf {
+    config_dir.join(DOWNLOAD_SETTINGS_FILENAME)
+}
+
+fn apply_bandwidth_limit(prefs: &DownloadPreferences) {
+    let mbps = if prefs.bandwidth_limit_mbps.is_finite()
+        && prefs.bandwidth_limit_mbps > 0.0
+    {
+        prefs.bandwidth_limit_mbps.min(10_000.0)
+    } else {
+        0.0
+    };
+    let bps = (mbps * 1024.0 * 1024.0) as u64;
+    crate::util::fetch::set_download_bandwidth_limit_bps(bps);
+}
+
+/// Loads saved download preferences synchronously at startup to arm the bandwidth cap.
+pub fn init_download_preferences_from_dir(config_dir: &Path) {
+    let path = download_prefs_path(config_dir);
+    if let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(prefs) = serde_json::from_str::<DownloadPreferences>(&raw)
+    {
+        apply_bandwidth_limit(&prefs);
+    }
+}
+
+pub async fn get_download_preferences() -> Result<DownloadPreferences> {
+    let state = State::get().await?;
+    let path = download_prefs_path(&state.directories.config_dir);
+    let prefs = match fs::read_to_string(path).await {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+        Err(_) => DownloadPreferences::default(),
+    };
+    apply_bandwidth_limit(&prefs);
+    Ok(prefs)
+}
+
+pub async fn set_download_preferences(
+    mut prefs: DownloadPreferences,
+) -> Result<DownloadPreferences> {
+    if !prefs.bandwidth_limit_mbps.is_finite()
+        || prefs.bandwidth_limit_mbps < 0.0
+    {
+        prefs.bandwidth_limit_mbps = 0.0;
+    }
+    let state = State::get().await?;
+    let path = download_prefs_path(&state.directories.config_dir);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).await?;
+    }
+    let data = serde_json::to_vec_pretty(&prefs)?;
+    fs::write(path, data).await?;
+    apply_bandwidth_limit(&prefs);
+    Ok(prefs)
+}
+
+/// Translates short UI/news strings into `target_lang` (e.g. `"ru"`) with disk caching.
+pub async fn translate_texts(
+    texts: Vec<String>,
+    target_lang: String,
+) -> Result<Vec<String>> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lang: String = target_lang
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("en")
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+
+    if lang.is_empty() || lang == "en" {
+        return Ok(texts);
+    }
+
+    let state = State::get().await?;
+    let cache_path = state
+        .directories
+        .caches_dir()
+        .join(format!("news_translations_{lang}.json"));
+    let mut cache: std::collections::HashMap<String, String> =
+        match fs::read_to_string(&cache_path).await {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Err(_) => std::collections::HashMap::new(),
+        };
+
+    let missing: Vec<String> = texts
+        .iter()
+        .filter(|t| !t.trim().is_empty() && !cache.contains_key(*t))
+        .cloned()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    let mut dirty = false;
+    if !missing.is_empty() {
+        let lang_ref = lang.clone();
+        let fetched: Vec<(String, Option<String>)> = stream::iter(missing)
+            .map(|original| {
+                let tl = lang_ref.clone();
+                async move {
+                    let translated =
+                        translate_single_text(&original, &tl).await;
+                    (original, translated)
+                }
+            })
+            .buffer_unordered(4)
+            .collect()
+            .await;
+
+        for (original, translated) in fetched {
+            if let Some(value) = translated
+                && !value.trim().is_empty()
+            {
+                cache.insert(original, value);
+                dirty = true;
+            }
+        }
+    }
+
+    if dirty {
+        if cache.len() > 2000 {
+            let excess = cache.len() - 1500;
+            let keys: Vec<String> =
+                cache.keys().take(excess).cloned().collect();
+            for k in keys {
+                cache.remove(&k);
+            }
+        }
+        if let Some(parent) = cache_path.parent() {
+            let _ = fs::create_dir_all(parent).await;
+        }
+        if let Ok(bytes) = serde_json::to_vec(&cache) {
+            let _ = fs::write(&cache_path, bytes).await;
+        }
+    }
+
+    Ok(texts
+        .into_iter()
+        .map(|text| cache.get(&text).cloned().unwrap_or(text))
+        .collect())
+}
+
+async fn translate_single_text(
+    text: &str,
+    target_lang: &str,
+) -> Option<String> {
+    let resp = SOURCES_CLIENT
+        .get("https://translate.googleapis.com/translate_a/single")
+        .query(&[
+            ("client", "gtx"),
+            ("sl", "en"),
+            ("tl", target_lang),
+            ("dt", "t"),
+            ("q", text),
+        ])
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: serde_json::Value = resp.json().await.ok()?;
+    let segments = val.get(0)?.as_array()?;
+    let mut out = String::new();
+    for seg in segments {
+        if let Some(part) = seg.get(0).and_then(|v| v.as_str()) {
+            out.push_str(part);
+        }
+    }
+    if out.trim().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigFileEntry {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub modified: Option<i64>,
+    pub has_backup: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigFileContent {
+    pub path: String,
+    pub content: String,
+    pub size: u64,
+    pub has_backup: bool,
+}
+
+fn validate_config_rel_path(
+    rel_path: &str,
+) -> Result<SafeRelativeUtf8UnixPathBuf> {
+    let safe =
+        SafeRelativeUtf8UnixPathBuf::try_from(rel_path.replace('\\', "/"))
+            .map_err(|err| {
+                ErrorKind::InputError(format!("Unsafe config path: {err}"))
+            })?;
+    if !safe.as_str().starts_with("config/") || safe.as_str().ends_with(".bak")
+    {
+        return Err(ErrorKind::InputError(format!(
+            "Path '{rel_path}' is outside the editable config/ directory"
+        ))
+        .into());
+    }
+    Ok(safe)
+}
+
+fn backup_path_for(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
+
+pub async fn config_list_files(
+    instance_id: &str,
+) -> Result<Vec<ConfigFileEntry>> {
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let config_dir = instance_dir.join("config");
+    if !config_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let mut entries_out = Vec::new();
+    let mut walker = async_walkdir::WalkDir::new(&config_dir);
+    while let Some(Ok(entry)) = walker.next().await {
+        if entries_out.len() >= 1000 {
+            break;
+        }
+        let Ok(ft) = entry.file_type().await else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !CONFIG_ALLOWED_EXTENSIONS.contains(&ext.as_str()) {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(&instance_dir) else {
+            continue;
+        };
+        let meta = entry.metadata().await.ok();
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        if size > MAX_CONFIG_FILE_BYTES {
+            continue;
+        }
+        let modified = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64);
+        let rel_unix = rel.to_string_lossy().replace('\\', "/");
+        let name = rel_unix
+            .strip_prefix("config/")
+            .unwrap_or(&rel_unix)
+            .to_string();
+        let has_backup = backup_path_for(&path).is_file();
+
+        entries_out.push(ConfigFileEntry {
+            path: rel_unix,
+            name,
+            size,
+            modified,
+            has_backup,
+        });
+    }
+
+    entries_out
+        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(entries_out)
+}
+
+pub async fn config_read_file(
+    instance_id: &str,
+    rel_path: &str,
+) -> Result<ConfigFileContent> {
+    let safe = validate_config_rel_path(rel_path)?;
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let full = instance_dir.join(safe.as_str());
+    let meta = fs::metadata(&full).await?;
+    if meta.len() > MAX_CONFIG_FILE_BYTES {
+        return Err(ErrorKind::InputError(
+            "Config file is larger than 2 MB limit".to_string(),
+        )
+        .into());
+    }
+    let bytes = fs::read(&full).await?;
+    let content = String::from_utf8(bytes).map_err(|_| {
+        ErrorKind::InputError("Config file is not valid UTF-8 text".to_string())
+    })?;
+    Ok(ConfigFileContent {
+        path: safe.as_str().to_string(),
+        size: content.len() as u64,
+        has_backup: backup_path_for(&full).is_file(),
+        content,
+    })
+}
+
+pub async fn config_save_file(
+    instance_id: &str,
+    rel_path: &str,
+    content: String,
+) -> Result<ConfigFileContent> {
+    let safe = validate_config_rel_path(rel_path)?;
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let full = instance_dir.join(safe.as_str());
+    let backup = backup_path_for(&full);
+    if full.is_file() && !backup.exists() {
+        let _ = fs::copy(&full, &backup).await;
+    }
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent).await?;
+    }
+    fs::write(&full, content.as_bytes()).await?;
+    Ok(ConfigFileContent {
+        path: safe.as_str().to_string(),
+        size: content.len() as u64,
+        has_backup: backup.is_file(),
+        content,
+    })
+}
+
+pub async fn config_revert_file(
+    instance_id: &str,
+    rel_path: &str,
+) -> Result<ConfigFileContent> {
+    let safe = validate_config_rel_path(rel_path)?;
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let full = instance_dir.join(safe.as_str());
+    let backup = backup_path_for(&full);
+    if !backup.is_file() {
+        return Err(ErrorKind::InputError(
+            "No backup file exists for this config".to_string(),
+        )
+        .into());
+    }
+    let bytes = fs::read(&backup).await?;
+    fs::write(&full, &bytes).await?;
+    let _ = fs::remove_file(&backup).await;
+    let content = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(ConfigFileContent {
+        path: safe.as_str().to_string(),
+        size: content.len() as u64,
+        has_backup: false,
+        content,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteManifestConfig {
+    pub url: String,
+    #[serde(default)]
+    pub auto_check: bool,
+    #[serde(default)]
+    pub last_checked: Option<i64>,
+    #[serde(default)]
+    pub last_synced: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteManifestDiff {
+    pub url: String,
+    pub remote_name: Option<String>,
+    pub game_version: Option<String>,
+    pub loader: Option<String>,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub updated: Vec<String>,
+    pub unchanged_count: usize,
+    pub total_remote_files: usize,
+}
+
+fn validate_remote_url(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err(ErrorKind::InputError(
+            "Remote manifest URL must start with https:// or http://"
+                .to_string(),
+        )
+        .into());
+    }
+    Ok(trimmed.to_string())
+}
+
+async fn load_remote_config(
+    instance_dir: &Path,
+) -> Option<RemoteManifestConfig> {
+    let raw = fs::read_to_string(instance_dir.join(REMOTE_MANIFEST_FILENAME))
+        .await
+        .ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+async fn save_remote_config(
+    instance_dir: &Path,
+    cfg: &RemoteManifestConfig,
+) -> Result<()> {
+    let data = serde_json::to_vec_pretty(cfg)?;
+    fs::write(instance_dir.join(REMOTE_MANIFEST_FILENAME), data).await?;
+    Ok(())
+}
+
+async fn fetch_remote_manifest(url: &str) -> Result<FewrinthManifest> {
+    let resp = SOURCES_CLIENT
+        .get(url)
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await
+        .map_err(|err| {
+            ErrorKind::InputError(format!(
+                "Failed to fetch remote manifest: {err}"
+            ))
+        })?;
+    if !resp.status().is_success() {
+        return Err(ErrorKind::InputError(format!(
+            "Remote manifest URL returned HTTP {}",
+            resp.status().as_u16()
+        ))
+        .into());
+    }
+    let bytes = resp.bytes().await.map_err(|err| {
+        ErrorKind::InputError(format!("Failed to read remote manifest: {err}"))
+    })?;
+    let mut manifest: FewrinthManifest = serde_json::from_slice(&bytes)
+        .map_err(|err| {
+            ErrorKind::ManifestError(format!(
+                "Remote URL does not contain a valid fewrinth.json: {err}"
+            ))
+        })?;
+    manifest.normalize();
+    manifest.validate()?;
+    Ok(manifest)
+}
+
+pub async fn manifest_get_remote(
+    instance_id: &str,
+) -> Result<Option<RemoteManifestConfig>> {
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    Ok(load_remote_config(&instance_dir).await)
+}
+
+pub async fn manifest_set_remote(
+    instance_id: &str,
+    url: Option<String>,
+    auto_check: bool,
+) -> Result<Option<RemoteManifestConfig>> {
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let path = instance_dir.join(REMOTE_MANIFEST_FILENAME);
+    let cleaned = url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    match cleaned {
+        Some(raw_url) => {
+            let valid_url = validate_remote_url(&raw_url)?;
+            let prev = load_remote_config(&instance_dir).await;
+            let cfg = RemoteManifestConfig {
+                url: valid_url,
+                auto_check,
+                last_checked: prev.as_ref().and_then(|p| p.last_checked),
+                last_synced: prev.as_ref().and_then(|p| p.last_synced),
+            };
+            save_remote_config(&instance_dir, &cfg).await?;
+            Ok(Some(cfg))
+        }
+        None => {
+            if path.exists() {
+                let _ = fs::remove_file(path).await;
+            }
+            Ok(None)
+        }
+    }
+}
+
+pub async fn manifest_check_remote_update(
+    instance_id: &str,
+    url_override: Option<String>,
+) -> Result<RemoteManifestDiff> {
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let existing_cfg = load_remote_config(&instance_dir).await;
+    let url =
+        match url_override
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            Some(u) => validate_remote_url(&u)?,
+            None => existing_cfg.as_ref().map(|c| c.url.clone()).ok_or_else(
+                || {
+                    ErrorKind::InputError(
+                    "No remote fewrinth.json URL configured for this instance"
+                        .to_string(),
+                )
+                },
+            )?,
+        };
+
+    let remote = fetch_remote_manifest(&url).await?;
+    let local = match FewrinthManifest::load(&instance_dir).await? {
+        Some(m) => m,
+        None => manifest_generate_for_instance(instance_id, false).await?.0,
+    };
+
+    let local_map: BTreeMap<String, &ManifestFile> = local
+        .files
+        .iter()
+        .map(|f| (canonical_path_key(&f.path).to_ascii_lowercase(), f))
+        .collect();
+    let remote_map: BTreeMap<String, &ManifestFile> = remote
+        .files
+        .iter()
+        .map(|f| (canonical_path_key(&f.path).to_ascii_lowercase(), f))
+        .collect();
+
+    let mut added = Vec::new();
+    let mut updated = Vec::new();
+    let mut removed = Vec::new();
+    let mut unchanged_count = 0usize;
+
+    for (key, rfile) in &remote_map {
+        match local_map.get(key) {
+            None => added.push(rfile.path.as_str().to_string()),
+            Some(lfile) => {
+                let same_sha512 =
+                    rfile.sha512.is_some() && rfile.sha512 == lfile.sha512;
+                let same_sha1 =
+                    rfile.sha1.is_some() && rfile.sha1 == lfile.sha1;
+                let same_size = rfile.sha512.is_none()
+                    && rfile.sha1.is_none()
+                    && rfile.file_size == lfile.file_size;
+                if same_sha512 || same_sha1 || same_size {
+                    unchanged_count += 1;
+                } else {
+                    updated.push(rfile.path.as_str().to_string());
+                }
+            }
+        }
+    }
+
+    for (key, lfile) in &local_map {
+        if !remote_map.contains_key(key) {
+            removed.push(lfile.path.as_str().to_string());
+        }
+    }
+
+    if let Some(mut cfg) = existing_cfg {
+        cfg.last_checked = Some(chrono::Utc::now().timestamp());
+        let _ = save_remote_config(&instance_dir, &cfg).await;
+    }
+
+    Ok(RemoteManifestDiff {
+        url,
+        remote_name: remote.name,
+        game_version: remote.game_version,
+        loader: remote.loader.map(|l| l.as_str().to_string()),
+        added,
+        removed,
+        updated,
+        unchanged_count,
+        total_remote_files: remote.files.len(),
+    })
+}
+
+pub async fn manifest_pull_remote(
+    instance_id: &str,
+    url_override: Option<String>,
+    overwrite_non_cas: bool,
+    cancel: Option<&CancellationToken>,
+    on_event: impl Fn(ApplyEvent),
+) -> Result<ApplyReport> {
+    let instance_dir = instance::get_full_path(instance_id).await?;
+    let existing_cfg = load_remote_config(&instance_dir).await;
+    let url =
+        match url_override
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            Some(u) => validate_remote_url(&u)?,
+            None => existing_cfg.as_ref().map(|c| c.url.clone()).ok_or_else(
+                || {
+                    ErrorKind::InputError(
+                    "No remote fewrinth.json URL configured for this instance"
+                        .to_string(),
+                )
+                },
+            )?,
+        };
+
+    let remote = fetch_remote_manifest(&url).await?;
+    let previous = FewrinthManifest::load(&instance_dir).await.ok().flatten();
+
+    // Remove CAS-managed files that were explicitly dropped from the previous manifest.
+    if let Some(prev_manifest) = previous {
+        let remote_keys: HashSet<String> = remote
+            .files
+            .iter()
+            .map(|f| canonical_path_key(&f.path).to_ascii_lowercase())
+            .collect();
+        for old_file in prev_manifest.files {
+            if !old_file.uses_cas() {
+                continue;
+            }
+            let key = canonical_path_key(&old_file.path).to_ascii_lowercase();
+            if !remote_keys.contains(&key) {
+                let target = instance_dir.join(old_file.path.as_str());
+                if target.is_file() {
+                    let _ = fs::remove_file(target).await;
+                }
+            }
+        }
+    }
+
+    remote.save(&instance_dir).await?;
+
+    let report = manifest_sync_for_instance(
+        instance_id,
+        SyncOptions {
+            overwrite_non_cas,
+            ..Default::default()
+        },
+        cancel,
+        on_event,
+    )
+    .await?;
+
+    let now = chrono::Utc::now().timestamp();
+    let cfg = RemoteManifestConfig {
+        url,
+        auto_check: existing_cfg.map(|c| c.auto_check).unwrap_or(false),
+        last_checked: Some(now),
+        last_synced: Some(now),
+    };
+    let _ = save_remote_config(&instance_dir, &cfg).await;
+
+    Ok(report)
+}
+
+pub async fn manifest_import_from_url(
+    url: String,
+    instance_name: Option<String>,
+    cancel: Option<&CancellationToken>,
+    on_event: impl Fn(ApplyEvent),
+) -> Result<ManifestImportResult> {
+    let valid_url = validate_remote_url(&url)?;
+    let manifest = fetch_remote_manifest(&valid_url).await?;
+    let json = manifest.to_json_string()?;
+
+    let tmp_dir = tempfile::tempdir()?;
+    let tmp_path = tmp_dir.path().join("fewrinth.json");
+    fs::write(&tmp_path, json.as_bytes()).await?;
+
+    let result =
+        manifest_import_pack(&tmp_path, instance_name, cancel, on_event)
+            .await?;
+
+    if let Ok(instance_dir) = instance::get_full_path(&result.instance_id).await
+    {
+        let now = chrono::Utc::now().timestamp();
+        let cfg = RemoteManifestConfig {
+            url: valid_url,
+            auto_check: true,
+            last_checked: Some(now),
+            last_synced: Some(now),
+        };
+        let _ = save_remote_config(&instance_dir, &cfg).await;
+    }
+
+    Ok(result)
+}

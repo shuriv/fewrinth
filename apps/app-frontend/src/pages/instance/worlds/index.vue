@@ -19,6 +19,7 @@
 		@confirm="proceedRemoveWorld"
 	/>
 	<DesyncServerModal ref="desyncServerModal" @confirm="confirmDesyncServer" />
+	<WorldToolsModal ref="worldToolsModal" @changed="refreshAllWorlds" />
 	<ReadyTransition :pending="worldsReadyPending">
 		<div v-if="dedupedWorlds.length > 0" class="flex flex-col gap-2">
 			<div class="flex flex-wrap items-center gap-2">
@@ -35,7 +36,15 @@
 						formatMessage(messages.searchWorldsPlaceholder, { count: dedupedWorlds.length })
 					"
 				/>
-				<div class="flex gap-2">
+				<div class="flex flex-wrap gap-2">
+					<Button
+						type="outlined"
+						size="lg"
+						@click="worldToolsModal?.show(instance.id, instance.name)"
+					>
+						<FileArchiveIcon class="size-5" />
+						{{ formatMessage(messages.worldTools) }}
+					</Button>
 					<Button type="outlined" size="lg" @click="addServerModal?.show()">
 						<PlusIcon class="size-5" />
 						{{ formatMessage(messages.addServer) }}
@@ -111,6 +120,14 @@
 			:description="formatMessage(messages.noWorldsDescription)"
 		>
 			<template #actions>
+				<Button
+					type="outlined"
+					size="lg"
+					@click="worldToolsModal?.show(instance.id, instance.name)"
+				>
+					<FileArchiveIcon class="size-5" />
+					{{ formatMessage(messages.worldTools) }}
+				</Button>
 				<Button type="outlined" size="lg" @click="addServerModal?.show()">
 					<PlusIcon class="size-5" />
 					{{ formatMessage(messages.addServer) }}
@@ -124,7 +141,7 @@
 	</ReadyTransition>
 </template>
 <script setup lang="ts">
-import { CompassIcon, PlusIcon, RefreshCwIcon, SearchIcon } from '@modrinth/assets'
+import { CompassIcon, FileArchiveIcon, PlusIcon, RefreshCwIcon, SearchIcon } from '@modrinth/assets'
 import { Button } from '@modrinth/ui'
 import {
 	commonMessages,
@@ -153,6 +170,7 @@ import EditWorldModal from '@/components/ui/world/modal/EditSingleplayerWorldMod
 import WorldItem from '@/components/ui/world/WorldItem.vue'
 import { useAppEvent } from '@/composables/use-app-event'
 import { handleSevereError } from '@/composables/use-error.js'
+import WorldToolsModal from '@/features/worlds/world-tools-modal.vue'
 import { get_project, get_project_v3 } from '@/helpers/cache.js'
 import { set_synced_option } from '@/helpers/instance'
 import { get_game_versions } from '@/helpers/tags'
@@ -230,6 +248,10 @@ const messages = defineMessages({
 		id: 'app.instance.worlds.refreshing',
 		defaultMessage: 'Refreshing...',
 	},
+	worldTools: {
+		id: 'app.instance.worlds.tools',
+		defaultMessage: 'World tools (Seed / ZIP)',
+	},
 })
 
 const { formatMessage } = useVIntl()
@@ -243,6 +265,7 @@ const editServerModal = ref<InstanceType<typeof EditServerModal>>()
 const editWorldModal = ref<InstanceType<typeof EditWorldModal>>()
 const removeWorldModal = ref<InstanceType<typeof ConfirmRemoveWorldModal>>()
 const desyncServerModal = ref<InstanceType<typeof DesyncServerModal>>()
+const worldToolsModal = ref<InstanceType<typeof WorldToolsModal>>()
 
 const worldToRemove = ref<World | null>(null)
 

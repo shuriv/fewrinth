@@ -1,7 +1,80 @@
 <template>
 	<ReadyTransition :pending="loading">
+		<div
+			v-if="mergedProjects.length > 0 && (sourceCounts.curseforge > 0 || sourceCounts.local > 0)"
+			class="mb-3 flex flex-wrap items-center justify-between gap-2"
+		>
+			<div
+				class="inline-flex flex-wrap items-center gap-1 rounded-full border border-solid border-surface-5 bg-surface-3 p-1"
+			>
+				<button
+					type="button"
+					class="cursor-pointer rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+					:class="
+						sourceFilter === 'all'
+							? 'bg-brand-highlight text-brand'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="sourceFilter = 'all'"
+				>
+					{{ formatMessage(messages.filterAll) }} ({{ sourceCounts.all }})
+				</button>
+				<button
+					v-if="sourceCounts.modrinth > 0"
+					type="button"
+					class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+					:class="
+						sourceFilter === 'modrinth'
+							? 'bg-[#1bd96a]/15 text-[#1bd96a]'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="sourceFilter = 'modrinth'"
+				>
+					<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+					Modrinth ({{ sourceCounts.modrinth }})
+				</button>
+				<button
+					v-if="sourceCounts.curseforge > 0"
+					type="button"
+					class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+					:class="
+						sourceFilter === 'curseforge'
+							? 'bg-[#f16436]/15 text-[#f16436]'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="sourceFilter = 'curseforge'"
+				>
+					<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+					CurseForge ({{ sourceCounts.curseforge }})
+				</button>
+				<button
+					v-if="sourceCounts.local > 0"
+					type="button"
+					class="cursor-pointer rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+					:class="
+						sourceFilter === 'local'
+							? 'bg-surface-5 text-contrast'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="sourceFilter = 'local'"
+				>
+					{{ formatMessage(messages.filterLocal) }} ({{ sourceCounts.local }})
+				</button>
+			</div>
+
+			<Button
+				v-if="sourceCounts.curseforge > 0 && !isContentLocked"
+				size="sm"
+				type="outlined"
+				@click="cfMigrateModal?.show(instance.id)"
+			>
+				<ArrowLeftRightIcon aria-hidden="true" />
+				{{ formatMessage(messages.migrateCfToModrinth) }}
+			</Button>
+		</div>
 		<ContentPageLayout :highlighted-item-id="highlightedItemId">
 			<template #modals>
+				<CfMigrateModal ref="cfMigrateModal" @migrated="refreshContentState('must_revalidate')" />
 				<SyncedContentModal ref="syncedContentModal" />
 				<UnknownFileWarningModal
 					ref="unknownFileWarningModal"
@@ -93,8 +166,15 @@
 
 <script setup lang="ts">
 import type { Labrinth } from '@modrinth/api-client'
-import { ClipboardCopyIcon, FolderOpenIcon, LockIcon, LockOpenIcon } from '@modrinth/assets'
 import {
+	ArrowLeftRightIcon,
+	ClipboardCopyIcon,
+	FolderOpenIcon,
+	LockIcon,
+	LockOpenIcon,
+} from '@modrinth/assets'
+import {
+	Button,
 	type ButtonMenuOption,
 	commonMessages,
 	ConfirmDisableModal,
@@ -133,6 +213,7 @@ import { useManagedContentPolicy } from '@/composables/instances/use-managed-con
 import { useSyncedPackActions } from '@/composables/instances/use-synced-pack-actions'
 import { useAppEvent } from '@/composables/use-app-event'
 import { useAppSettings } from '@/composables/use-app-settings.ts'
+import CfMigrateModal from '@/features/curseforge/cf-migrate-modal.vue'
 import { linkedModpackContentCountsQueryOptions } from '@/features/instances/queries'
 import { enableInstanceSandbox } from '@/features/sandbox/enable-instance-sandbox'
 import { useOfferSandbox } from '@/features/sandbox/use-offer-sandbox'
@@ -211,6 +292,18 @@ const messages = defineMessages({
 	contentTypeProject: {
 		id: 'app.instance.mods.content-type-project',
 		defaultMessage: 'project',
+	},
+	filterAll: {
+		id: 'app.instance.content.source-filter.all',
+		defaultMessage: 'All',
+	},
+	filterLocal: {
+		id: 'app.instance.content.source-filter.local',
+		defaultMessage: 'Local',
+	},
+	migrateCfToModrinth: {
+		id: 'app.instance.content.migrate-cf',
+		defaultMessage: 'Migrate CurseForge → Modrinth',
 	},
 })
 
@@ -1741,8 +1834,41 @@ function contentVersionLabel(item: ContentItem): string {
 	return formatMessage(commonMessages.unknownLabel)
 }
 
+const cfMigrateModal = ref<InstanceType<typeof CfMigrateModal> | null>(null)
+const sourceFilter = ref<'all' | 'modrinth' | 'curseforge' | 'local'>('all')
+
+function itemOriginKind(item: ContentItem): 'modrinth' | 'curseforge' | 'local' {
+	const origin = findContentOrigin(item)
+	if (origin?.source === 'curseforge') return 'curseforge'
+	if (item.project?.id) return 'modrinth'
+	return 'local'
+}
+
+const sourceCounts = computed(() => {
+	let modrinth = 0
+	let curseforge = 0
+	let local = 0
+	for (const item of mergedProjects.value) {
+		const kind = itemOriginKind(item)
+		if (kind === 'curseforge') curseforge++
+		else if (kind === 'modrinth') modrinth++
+		else local++
+	}
+	return {
+		all: mergedProjects.value.length,
+		modrinth,
+		curseforge,
+		local,
+	}
+})
+
+const filteredMergedProjects = computed<ContentItem[]>(() => {
+	if (sourceFilter.value === 'all') return mergedProjects.value
+	return mergedProjects.value.filter((item) => itemOriginKind(item) === sourceFilter.value)
+})
+
 provideContentManager({
-	items: mergedProjects,
+	items: filteredMergedProjects,
 	loading,
 	error: ref(null),
 	managedContent,

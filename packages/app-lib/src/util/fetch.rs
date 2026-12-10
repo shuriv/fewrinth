@@ -20,6 +20,7 @@ use std::future::Future;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::Semaphore;
@@ -58,6 +59,48 @@ impl DownloadMeta {
 pub struct IoSemaphore(pub Semaphore);
 #[derive(Debug)]
 pub struct FetchSemaphore(pub Semaphore);
+
+static DOWNLOAD_BANDWIDTH_LIMIT_BPS: AtomicU64 = AtomicU64::new(0);
+static BANDWIDTH_NEXT_READY: LazyLock<tokio::sync::Mutex<Instant>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(Instant::now()));
+
+/// Sets the global download speed limit in bytes per second (`0` = unlimited).
+pub fn set_download_bandwidth_limit_bps(bytes_per_sec: u64) {
+    DOWNLOAD_BANDWIDTH_LIMIT_BPS.store(bytes_per_sec, Ordering::Relaxed);
+}
+
+/// Sleeps as needed so aggregate streaming downloads stay near the configured bandwidth cap.
+pub async fn throttle_download_bytes(bytes_len: usize) {
+    if bytes_len == 0 {
+        return;
+    }
+    let limit = DOWNLOAD_BANDWIDTH_LIMIT_BPS.load(Ordering::Relaxed);
+    if limit == 0 {
+        return;
+    }
+
+    let delay = Duration::from_secs_f64(bytes_len as f64 / limit as f64);
+    let sleep_until = {
+        let mut next_ready = BANDWIDTH_NEXT_READY.lock().await;
+        let now = Instant::now();
+        let base = if *next_ready > now { *next_ready } else { now };
+        let scheduled = base + delay;
+        // Clamp backlog so resuming from a temporary pause never stalls for minutes.
+        let max_future = now + Duration::from_secs(2);
+        let clamped = if scheduled > max_future {
+            max_future
+        } else {
+            scheduled
+        };
+        *next_ready = clamped;
+        clamped
+    };
+
+    let now = Instant::now();
+    if sleep_until > now {
+        tokio::time::sleep(sleep_until - now).await;
+    }
+}
 
 struct FetchFence {
     inner: Mutex<HashMap<&'static str, FenceInner>>,
@@ -587,6 +630,7 @@ async fn read_file_response(
         crate::install::control::download_step(stream.next()).await?
     {
         let chunk = chunk?;
+        throttle_download_bytes(chunk.len()).await;
         file.write_all(&chunk).await?;
         hasher.update(&chunk);
         size += chunk.len() as u64;
@@ -656,6 +700,7 @@ async fn read_memory_response(
         let chunk = chunk.with_context(|| {
             format!("failed to read response body from {url}")
         })?;
+        throttle_download_bytes(chunk.len()).await;
         bytes.extend_from_slice(&chunk);
         if let Some((bar, total)) = loading_bar
             && total_size > 0

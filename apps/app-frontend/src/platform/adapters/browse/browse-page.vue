@@ -50,7 +50,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useAppEvent } from '@/composables/use-app-event'
 import { useAppSettings } from '@/composables/use-app-settings.ts'
-import CurseForgeBrowsePanel from '@/features/curseforge/curseforge-browse-panel.vue'
+import CurseForgeInstallModal from '@/features/curseforge/curseforge-install-modal.vue'
 import { get_project, get_search_results_v3, get_version_many } from '@/helpers/cache.js'
 import {
 	get_installed_project_ids as getInstalledProjectIds,
@@ -66,6 +66,12 @@ import {
 	instanceKeys,
 	instanceLinkedProjectQueryOptions,
 } from '@/pages/instance/query-options'
+import {
+	type CurseForgeModSummary,
+	getInstanceContentSources,
+	installCurseForgeFile,
+	searchCurseForge,
+} from '@/platform/app-lib/fewrinth/commands'
 import { injectContentInstall } from '@/providers/content-install'
 import { injectServerInstall } from '@/providers/server-install'
 import { type BreadcrumbDefinition, injectBreadcrumbManager } from '@/shared/breadcrumbs'
@@ -74,7 +80,7 @@ import { useCachedServerIcon } from '@/shared/composables/use-cached-server-icon
 import { provideServerInstallContent, useServerInstallContent } from './server-install-content'
 import { useAppServerBrowse } from './use-app-server-browse'
 
-const { handleError } = injectNotificationManager()
+const { handleError, addNotification } = injectNotificationManager()
 const { formatMessage } = useVIntl()
 const { installingServerProjects, playServerProject, showAddServerToInstanceModal } =
 	injectServerInstall()
@@ -179,6 +185,8 @@ const linkedInstanceProjectQuery = useQuery(
 	})),
 )
 const installedProjectIds: Ref<string[] | null> = ref(null)
+const installedCfProjectIds = ref<Set<number>>(new Set())
+const cfInstallModal = ref<InstanceType<typeof CurseForgeInstallModal> | null>(null)
 const instanceHideInstalled = ref(route.query.ai === 'true')
 const newlyInstalled = ref<string[]>([])
 const hiddenInstanceProjectIds = ref<Set<string>>(new Set())
@@ -362,14 +370,27 @@ async function refreshInstalledProjectIds() {
 	}
 
 	const targetInstanceId = route.query.i as string
-	const ids = await queryClient
-		.fetchQuery({
-			networkMode: 'always' as const,
-			queryKey: instanceKeys.installedProjectIds(targetInstanceId, 'content'),
-			queryFn: () => getInstalledProjectIds(targetInstanceId),
-			staleTime: 0,
-		})
-		.catch(handleError)
+	const [ids, cfSources] = await Promise.all([
+		queryClient
+			.fetchQuery({
+				networkMode: 'always' as const,
+				queryKey: instanceKeys.installedProjectIds(targetInstanceId, 'content'),
+				queryFn: () => getInstalledProjectIds(targetInstanceId),
+				staleTime: 0,
+			})
+			.catch(handleError),
+		getInstanceContentSources(targetInstanceId).catch(() => ({})),
+	])
+	if (cfSources) {
+		const cfIds = new Set<number>()
+		for (const rec of Object.values(cfSources)) {
+			if (rec.source === 'curseforge') {
+				const parsed = Number(rec.projectId)
+				if (Number.isFinite(parsed) && parsed > 0) cfIds.add(parsed)
+			}
+		}
+		installedCfProjectIds.value = cfIds
+	}
 	if (!ids) return
 
 	debugLog('installedProjectIds loaded', { count: ids.length })
@@ -670,33 +691,46 @@ const messages = defineMessages({
 		id: 'search.filter.locked.instance.sync',
 		defaultMessage: 'Sync with instance',
 	},
-	sourceLabel: {
-		id: 'app.browse.source.label',
-		defaultMessage: 'Source:',
+	sourceBoth: {
+		id: 'app.browse.source.both',
+		defaultMessage: 'Both',
+	},
+	cfInstalledTitle: {
+		id: 'app.curseforge.install.success.title',
+		defaultMessage: 'Installed from CurseForge',
+	},
+	cfInstalledText: {
+		id: 'app.curseforge.install.success.text',
+		defaultMessage: '{name} was added to the instance.',
 	},
 })
 
-const projectType = ref<ProjectType>(route.params.projectType as ProjectType)
-const browseSource = computed<'modrinth' | 'curseforge'>(() =>
-	!isServerContext.value && projectType.value !== 'server' && route.query.source === 'curseforge'
-		? 'curseforge'
-		: 'modrinth',
-)
-const showSourceSwitcher = computed(() => !isServerContext.value && projectType.value !== 'server')
-const releaseGameVersions = computed(() =>
-	(availableGameVersions.value ?? [])
-		.filter((v) => v.version_type === 'release')
-		.map((v) => v.version),
-)
+type BrowseSource = 'modrinth' | 'curseforge' | 'both'
+type ExtendedSearchProject = Labrinth.Search.v3.ResultSearchProject & {
+	installed?: boolean
+	installing?: boolean
+	origin_platform?: 'modrinth' | 'curseforge' | 'both'
+	cf_mod?: CurseForgeModSummary
+}
 
-function setBrowseSource(next: 'modrinth' | 'curseforge') {
+const projectType = ref<ProjectType>(route.params.projectType as ProjectType)
+const browseSource = computed<BrowseSource>(() => {
+	if (isServerContext.value || projectType.value === 'server') return 'modrinth'
+	if (route.query.source === 'curseforge') return 'curseforge'
+	if (route.query.source === 'both') return 'both'
+	return 'modrinth'
+})
+const showSourceSwitcher = computed(() => !isServerContext.value && projectType.value !== 'server')
+
+function setBrowseSource(next: BrowseSource) {
 	if (browseSource.value === next) return
 	const nextQuery = { ...route.query }
-	if (next === 'curseforge') {
-		nextQuery.source = 'curseforge'
-	} else {
+	if (next === 'modrinth') {
 		delete nextQuery.source
+	} else {
+		nextQuery.source = next
 	}
+	delete nextQuery.page
 	void router.replace({ path: route.path, query: nextQuery })
 }
 
@@ -791,6 +825,7 @@ const selectableProjectTypes = computed(() => {
 	if (route.query.ai) params.ai = route.query.ai
 	if (route.query.from) params.from = route.query.from
 	if (route.query.sid) params.sid = route.query.sid
+	if (route.query.source) params.source = route.query.source
 	if (effectiveServerWorldId.value) params.wid = effectiveServerWorldId.value
 	if (showServerEnvironment.value && serverEnvironment.value) params.env = serverEnvironment.value
 
@@ -1018,6 +1053,18 @@ async function chooseFilterMatchingInstallVersion(
 	return { versionId: plan.versionId }
 }
 
+function openCurseForgeModal(result: ExtendedSearchProject) {
+	if (!result.cf_mod) return
+	void cfInstallModal.value?.show(result.cf_mod, projectType.value, instance.value?.id ?? null)
+}
+
+function onCurseForgeInstalled(cfProjectId: number) {
+	const next = new Set(installedCfProjectIds.value)
+	next.add(cfProjectId)
+	installedCfProjectIds.value = next
+	onSearchResultInstalled(`cf:${cfProjectId}`)
+}
+
 function getCardActions(
 	result: Labrinth.Search.v3.ResultSearchProject,
 	currentProjectType: string,
@@ -1026,10 +1073,73 @@ function getCardActions(
 		return getServerCardActions(result)
 	}
 
-	const projectResult = result as Labrinth.Search.v3.ResultSearchProject & {
-		installed?: boolean
-		installing?: boolean
+	const projectResult = result as ExtendedSearchProject
+
+	if (projectResult.project_id.startsWith('cf:') && projectResult.cf_mod) {
+		const cfMod = projectResult.cf_mod
+		const isCfInstalled =
+			installedCfProjectIds.value.has(cfMod.id) ||
+			allInstalledIds.value.has(projectResult.project_id)
+		const isCfInstalling = installingProjectIds.value.has(projectResult.project_id)
+		const isModpack = currentProjectType === 'modpack'
+		const showAsCfInstalled = isCfInstalled && !isModpack
+		const shouldUseInstallIcon = !!instance.value || isModpack
+
+		return [
+			{
+				key: 'install',
+				label: formatMessage(
+					isCfInstalling
+						? messages.installingToServer
+						: showAsCfInstalled
+							? commonMessages.installedLabel
+							: shouldUseInstallIcon
+								? commonMessages.installButton
+								: messages.addToAnInstance,
+				),
+				icon: isCfInstalling ? SpinnerIcon : showAsCfInstalled ? CheckIcon : PlusIcon,
+				iconClass: isCfInstalling ? 'animate-spin' : undefined,
+				disabled: showAsCfInstalled || isCfInstalling,
+				color: 'brand',
+				type: 'outlined',
+				onClick: async () => {
+					if (!instance.value || isModpack) {
+						void cfInstallModal.value?.show(cfMod, currentProjectType, instance.value?.id ?? null)
+						return
+					}
+					setProjectInstalling(projectResult.project_id, true)
+					try {
+						const res = await installCurseForgeFile(
+							instance.value.id,
+							cfMod.id,
+							currentProjectType,
+							null,
+							true,
+						)
+						if (res.status === 'manual_required') {
+							void cfInstallModal.value?.show(cfMod, currentProjectType, instance.value.id)
+							return
+						}
+						onCurseForgeInstalled(cfMod.id)
+						await queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+						addNotification({
+							type: 'success',
+							title: formatMessage(messages.cfInstalledTitle),
+							text: formatMessage(messages.cfInstalledText, { name: cfMod.name }),
+						})
+						if (res.manualDependencies.length > 0) {
+							void cfInstallModal.value?.show(cfMod, currentProjectType, instance.value.id)
+						}
+					} catch (err) {
+						handleError(err as Error)
+					} finally {
+						setProjectInstalling(projectResult.project_id, false)
+					}
+				},
+			},
+		]
 	}
+
 	const isInstalled =
 		projectResult.installed ||
 		allInstalledIds.value.has(projectResult.project_id || '') ||
@@ -1215,21 +1325,213 @@ function onSearchResultsInstalled(ids: string[]) {
 	newlyInstalled.value = Array.from(new Set([...newlyInstalled.value, ...ids]))
 }
 
+function normalizeCompareTitle(value: string): string {
+	return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function mapSortToCurseForge(sortName?: string): string {
+	switch (sortName) {
+		case 'downloads':
+			return 'downloads'
+		case 'updated':
+			return 'updated'
+		case 'newest':
+			return 'newest'
+		case 'follows':
+			return 'featured'
+		default:
+			return 'popularity'
+	}
+}
+
+function extractActiveCfFilters() {
+	const overridden = new Set(searchState.overriddenProvidedFilterTypes.value)
+	const effective = [
+		...combinedProvidedFilters.value.filter((f) => !f.negative && !overridden.has(f.type)),
+		...searchState.currentFilters.value.filter((f) => !f.negative),
+	]
+	const gv = effective.find((f) => f.type === 'game_version')?.option ?? null
+	const loader = effective.find((f) => f.type === 'mod_loader')?.option ?? null
+	return { gameVersion: gv, loader }
+}
+
+function mapCurseForgeModToProject(
+	mod: CurseForgeModSummary,
+	ptype: string,
+	origin: 'curseforge' | 'both',
+	loaderHint?: string | null,
+): ExtendedSearchProject {
+	return {
+		project_id: `cf:${mod.id}`,
+		project_types: [ptype],
+		slug: mod.slug || String(mod.id),
+		author: mod.authors[0] ?? 'CurseForge',
+		author_id: String(mod.id),
+		name: mod.name,
+		title: mod.name,
+		summary: mod.summary,
+		categories: mod.categories,
+		display_categories: mod.categories.slice(0, 4),
+		versions: [],
+		downloads: mod.downloadCount,
+		follows: undefined as unknown as number,
+		icon_url: mod.iconUrl ?? undefined,
+		date_created: mod.dateModified,
+		date_modified: mod.dateModified,
+		latest_version: '',
+		license: '',
+		client_side: 'unknown',
+		server_side: 'unknown',
+		gallery: [],
+		featured_gallery: null,
+		color: null,
+		loaders: loaderHint ? [loaderHint] : [],
+		installed: installedCfProjectIds.value.has(mod.id),
+		origin_platform: origin,
+		cf_mod: mod,
+	} as unknown as ExtendedSearchProject
+}
+
 async function search(requestParams: string) {
 	debugLog('searching v3', requestParams)
 	const isServer = projectType.value === 'server'
+	const source = browseSource.value
 
-	const rawResults = await queryClient.fetchQuery({
-		networkMode: 'always' as const,
-		queryKey: ['search', 'v3', requestParams],
-		queryFn: () =>
-			get_search_results_v3(requestParams, 'must_revalidate') as Promise<{
-				result: Labrinth.Search.v3.SearchResults & {
-					hits: (Labrinth.Search.v3.ResultSearchProject & { installed?: boolean })[]
+	const fetchModrinth = async () => {
+		const rawResults = await queryClient.fetchQuery({
+			networkMode: 'always' as const,
+			queryKey: ['search', 'v3', requestParams],
+			queryFn: () =>
+				get_search_results_v3(requestParams, 'must_revalidate') as Promise<{
+					result: Labrinth.Search.v3.SearchResults & {
+						hits: ExtendedSearchProject[]
+					}
+				} | null>,
+			staleTime: 30_000,
+		})
+		if (!rawResults) return null
+		for (const hit of rawResults.result.hits) {
+			for (const identifier of [hit.project_id, hit.slug]) {
+				if (identifier) {
+					queryClient.setQueryData(['projects', 'summary', identifier], hit)
 				}
-			} | null>,
-		staleTime: 30_000,
-	})
+			}
+		}
+		return rawResults
+	}
+
+	const fetchCurseForge = async (pageSizeOverride?: number) => {
+		const { gameVersion, loader } = extractActiveCfFilters()
+		const pageSize = pageSizeOverride ?? searchState.maxResults.value
+		const index = Math.max(0, (searchState.currentPage.value - 1) * pageSize)
+		const cfParams = {
+			projectType: projectType.value,
+			query: searchState.query.value.trim() || null,
+			gameVersion,
+			loader: projectType.value === 'mod' || projectType.value === 'modpack' ? loader : null,
+			sort: mapSortToCurseForge(searchState.effectiveCurrentSortType.value.name),
+			index,
+			pageSize,
+		}
+		const resp = await queryClient.fetchQuery({
+			networkMode: 'always' as const,
+			queryKey: ['search', 'curseforge', cfParams],
+			queryFn: () => searchCurseForge(cfParams),
+			staleTime: 30_000,
+		})
+		return { resp, loader }
+	}
+
+	if (!isServer && source === 'curseforge') {
+		const { resp, loader } = await fetchCurseForge()
+		const hits = resp.hits.map((mod) =>
+			mapCurseForgeModToProject(mod, projectType.value, 'curseforge', loader),
+		)
+		return {
+			projectHits: hits,
+			serverHits: [],
+			total_hits: Math.min(resp.totalCount, 10000),
+			per_page: resp.pageSize || searchState.maxResults.value,
+		}
+	}
+
+	if (!isServer && source === 'both') {
+		const halfSize = Math.max(5, Math.ceil(searchState.maxResults.value / 2))
+		const [mrSettled, cfSettled] = await Promise.allSettled([
+			fetchModrinth(),
+			fetchCurseForge(halfSize),
+		])
+		const mrResult = mrSettled.status === 'fulfilled' ? mrSettled.value : null
+		const cfResult = cfSettled.status === 'fulfilled' ? cfSettled.value : null
+
+		const installedIds =
+			isServerContext.value && projectType.value !== 'modpack'
+				? serverContentProjectIds.value
+				: new Set([...newlyInstalled.value, ...(installedProjectIds.value ?? [])])
+
+		const mrHits: ExtendedSearchProject[] = (mrResult?.result.hits ?? []).map((hit) => ({
+			...hit,
+			installed:
+				instance.value || isServerContext.value || projectType.value === 'modpack'
+					? installedIds.has(hit.project_id)
+					: false,
+			origin_platform: 'modrinth' as const,
+		}))
+
+		const mrByKey = new Map<string, ExtendedSearchProject>()
+		for (const hit of mrHits) {
+			const nameKey = normalizeCompareTitle(hit.name || hit.title || '')
+			const slugKey = normalizeCompareTitle(hit.slug || '')
+			if (nameKey) mrByKey.set(nameKey, hit)
+			if (slugKey) mrByKey.set(slugKey, hit)
+		}
+
+		const uniqueCfHits: ExtendedSearchProject[] = []
+		if (cfResult) {
+			for (const mod of cfResult.resp.hits) {
+				const nameKey = normalizeCompareTitle(mod.name)
+				const slugKey = normalizeCompareTitle(mod.slug)
+				const existing = (nameKey && mrByKey.get(nameKey)) || (slugKey && mrByKey.get(slugKey))
+				if (existing) {
+					existing.origin_platform = 'both'
+					existing.cf_mod = mod
+				} else {
+					uniqueCfHits.push(
+						mapCurseForgeModToProject(mod, projectType.value, 'curseforge', cfResult.loader),
+					)
+				}
+			}
+		}
+
+		// Interleave Modrinth and unique CurseForge hits or sort by selected criterion.
+		const merged: ExtendedSearchProject[] = []
+		const sortName = searchState.effectiveCurrentSortType.value.name
+		if (sortName === 'downloads') {
+			merged.push(...mrHits, ...uniqueCfHits)
+			merged.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0))
+		} else if (sortName === 'updated' || sortName === 'newest') {
+			merged.push(...mrHits, ...uniqueCfHits)
+			merged.sort((a, b) => (b.date_modified ?? '').localeCompare(a.date_modified ?? ''))
+		} else {
+			const maxLen = Math.max(mrHits.length, uniqueCfHits.length)
+			for (let i = 0; i < maxLen; i++) {
+				if (i < mrHits.length) merged.push(mrHits[i])
+				if (i < uniqueCfHits.length) merged.push(uniqueCfHits[i])
+			}
+		}
+
+		return {
+			projectHits: merged.slice(0, searchState.maxResults.value),
+			serverHits: [],
+			total_hits: Math.max(
+				mrResult?.result.total_hits ?? 0,
+				Math.min(cfResult?.resp.totalCount ?? 0, 10000),
+			),
+			per_page: searchState.maxResults.value,
+		}
+	}
+
+	const rawResults = await fetchModrinth()
 
 	if (!rawResults) {
 		return {
@@ -1237,14 +1539,6 @@ async function search(requestParams: string) {
 			serverHits: [],
 			total_hits: 0,
 			per_page: 20,
-		}
-	}
-
-	for (const hit of rawResults.result.hits) {
-		for (const identifier of [hit.project_id, hit.slug]) {
-			if (identifier) {
-				queryClient.setQueryData(['projects', 'summary', identifier], hit)
-			}
 		}
 	}
 
@@ -1260,7 +1554,7 @@ async function search(requestParams: string) {
 	}
 
 	const hits = rawResults.result.hits.map((hit) => {
-		const mapped: Labrinth.Search.v3.ResultSearchProject & { installed?: boolean } = {
+		const mapped: ExtendedSearchProject = {
 			...hit,
 		}
 
@@ -1317,8 +1611,14 @@ const searchState = useBrowseSearch({
 		ai: instanceHideInstalled.value ? 'true' : undefined,
 		shi: serverHideInstalled.value ? 'true' : undefined,
 		env: (showServerEnvironment.value && serverEnvironment.value) || undefined,
-		source: browseSource.value === 'curseforge' ? 'curseforge' : undefined,
+		source: browseSource.value !== 'modrinth' ? browseSource.value : undefined,
 	}),
+})
+
+watch(browseSource, () => {
+	if (!browseRouteActive.value) return
+	searchState.setPage(1)
+	void searchState.refreshSearch()
 })
 
 watch(
@@ -1437,18 +1737,23 @@ provideBrowseManager({
 	...searchState,
 	advancedFiltersCollapsed,
 	dismissedPhotosensitivityFilterWarning,
-	getProjectLink: (result: Labrinth.Search.v3.ResultSearchProject) => ({
-		path: `/project/${result.project_id ?? result.slug}`,
-		query: {
-			...getProjectBrowseQuery(),
-			...getProjectVersionFilterQuery({
-				contentType: projectType.value,
-				selectedFilters: searchState.currentFilters.value,
-				providedFilters: combinedProvidedFilters.value,
-				overriddenProvidedFilterTypes: searchState.overriddenProvidedFilterTypes.value,
-			}),
-		},
-	}),
+	getProjectLink: (result: Labrinth.Search.v3.ResultSearchProject) => {
+		if (result.project_id?.startsWith('cf:')) {
+			return () => openCurseForgeModal(result as ExtendedSearchProject)
+		}
+		return {
+			path: `/project/${result.project_id ?? result.slug}`,
+			query: {
+				...getProjectBrowseQuery(),
+				...getProjectVersionFilterQuery({
+					contentType: projectType.value,
+					selectedFilters: searchState.currentFilters.value,
+					providedFilters: combinedProvidedFilters.value,
+					overriddenProvidedFilterTypes: searchState.overriddenProvidedFilterTypes.value,
+				}),
+			},
+		}
+	},
 	getServerProjectLink: (result: Labrinth.Search.v3.ResultSearchProject) => ({
 		path: `/project/${result.slug ?? result.project_id}`,
 		query: getProjectBrowseQuery(),
@@ -1517,57 +1822,69 @@ provideBrowseManager({
 
 <template>
 	<div class="flex flex-col gap-3 p-6">
-		<div
-			v-if="showSourceSwitcher"
-			class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-solid border-surface-5 bg-surface-3 px-4 py-2.5"
-		>
-			<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
-				{{ formatMessage(messages.sourceLabel) }}
-			</span>
-			<div class="flex items-center gap-1.5 rounded-xl bg-surface-2 p-1">
-				<button
-					type="button"
-					class="inline-flex cursor-pointer items-center gap-2 rounded-lg border-0 px-3.5 py-1.5 text-sm font-semibold transition-colors"
-					:class="
-						browseSource === 'modrinth'
-							? 'bg-[#1bd96a]/15 text-[#1bd96a]'
-							: 'bg-transparent text-secondary hover:text-contrast'
-					"
-					@click="setBrowseSource('modrinth')"
+		<BrowsePageLayout>
+			<template v-if="showSourceSwitcher" #tabs-right>
+				<div
+					role="radiogroup"
+					class="inline-flex items-center gap-0.5 rounded-full border border-solid border-surface-5 bg-surface-3 p-1"
 				>
-					<span class="size-2 rounded-full bg-[#1bd96a]" aria-hidden="true" />
-					Modrinth
-				</button>
-				<button
-					type="button"
-					class="inline-flex cursor-pointer items-center gap-2 rounded-lg border-0 px-3.5 py-1.5 text-sm font-semibold transition-colors"
-					:class="
-						browseSource === 'curseforge'
-							? 'bg-[#f16436]/15 text-[#f16436]'
-							: 'bg-transparent text-secondary hover:text-contrast'
-					"
-					@click="setBrowseSource('curseforge')"
-				>
-					<span class="size-2 rounded-full bg-[#f16436]" aria-hidden="true" />
-					CurseForge
-				</button>
-			</div>
-		</div>
-
-		<CurseForgeBrowsePanel
-			v-if="browseSource === 'curseforge'"
-			:project-type="projectType"
-			:instance="instance"
-			:game-versions="releaseGameVersions"
-			:selectable-project-types="selectableProjectTypes"
-		/>
-		<BrowsePageLayout v-else>
+					<button
+						type="button"
+						role="radio"
+						:aria-checked="browseSource === 'modrinth'"
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+						:class="
+							browseSource === 'modrinth'
+								? 'bg-[#1bd96a]/15 text-[#1bd96a]'
+								: 'bg-transparent text-secondary hover:text-contrast'
+						"
+						@click="setBrowseSource('modrinth')"
+					>
+						<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+						Modrinth
+					</button>
+					<button
+						type="button"
+						role="radio"
+						:aria-checked="browseSource === 'curseforge'"
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+						:class="
+							browseSource === 'curseforge'
+								? 'bg-[#f16436]/15 text-[#f16436]'
+								: 'bg-transparent text-secondary hover:text-contrast'
+						"
+						@click="setBrowseSource('curseforge')"
+					>
+						<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+						CurseForge
+					</button>
+					<button
+						type="button"
+						role="radio"
+						:aria-checked="browseSource === 'both'"
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors"
+						:class="
+							browseSource === 'both'
+								? 'bg-brand-highlight text-brand'
+								: 'bg-transparent text-secondary hover:text-contrast'
+						"
+						@click="setBrowseSource('both')"
+					>
+						<span class="flex items-center gap-0.5" aria-hidden="true">
+							<span class="size-1.5 rounded-full bg-[#1bd96a]" />
+							<span class="size-1.5 rounded-full bg-[#f16436]" />
+						</span>
+						{{ formatMessage(messages.sourceBoth) }}
+					</button>
+				</div>
+			</template>
 			<template #after>
 				<ContextMenu ref="contextMenuRef" :label="formatMessage(messages.projectActionsLabel)">
 					<template #open_link="{ option }">
 						<GlobeIcon /> {{ option.label }} <ExternalIcon />
 					</template>
 				</ContextMenu>
+				<CurseForgeInstallModal ref="cfInstallModal" @installed="onCurseForgeInstalled" />
 			</template>
 		</BrowsePageLayout>
 		<CreationFlowModal
@@ -1583,7 +1900,7 @@ provideBrowseManager({
 			@browse-modpacks="() => {}"
 			@create="handleServerModpackFlowCreate"
 		/>
-		<Teleport v-if="browseRouteActive && browseSource === 'modrinth'" to="#sidebar-teleport-target">
+		<Teleport v-if="browseRouteActive" to="#sidebar-teleport-target">
 			<BrowseSidebar />
 		</Teleport>
 	</div>

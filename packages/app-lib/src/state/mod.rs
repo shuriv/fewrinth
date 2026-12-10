@@ -337,6 +337,9 @@ impl State {
 
         let directories =
             DirectoryInfo::init(settings.custom_dir, &app_identifier).await?;
+        crate::api::fewrinth::init_download_preferences_from_dir(
+            &directories.config_dir,
+        );
         let content_store = content_store::ContentStore::new(
             &directories,
             pool.clone(),

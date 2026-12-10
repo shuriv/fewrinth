@@ -30,6 +30,17 @@
 					>
 						{{ selectedProcess.instance.name }}
 					</router-link>
+					<span
+						v-if="selectedProcessMetric"
+						v-tooltip="selectedProcessMetricTooltip"
+						class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+						:class="selectedProcessMetricClass"
+					>
+						{{ formatRamGb(selectedProcessMetric.memoryMb) }}/{{
+							formatRamGb(selectedProcessMetric.allocatedMaxMb)
+						}}
+						GB · {{ Math.round(selectedProcessMetric.cpuPercent) }}%
+					</span>
 					<FloatingMenu
 						v-if="currentProcesses.length > 1"
 						placement="bottom"
@@ -155,6 +166,10 @@ import { get_all as getRunningProcesses, kill as killProcess } from '@/helpers/p
 import type { LoadingBar } from '@/helpers/state'
 import { progress_bars_list } from '@/helpers/state'
 import type { GameInstance } from '@/helpers/types'
+import {
+	getRunningProcessesMetrics,
+	type ProcessResourceMetric,
+} from '@/platform/app-lib/fewrinth/commands'
 
 const { addNotification, handleError } = injectNotificationManager()
 const popupNotificationManager = injectPopupNotificationManager()
@@ -236,6 +251,14 @@ const messages = defineMessages({
 		id: 'app.action-bar.process-crashed.body',
 		defaultMessage: 'Minecraft exited with code {code}. Check the instance logs for details.',
 	},
+	ramUsageTooltip: {
+		id: 'app.action-bar.ram-tooltip',
+		defaultMessage: 'Live JVM memory ({used} / {max} MB) & CPU ({cpu}%)',
+	},
+	ramHighWarning: {
+		id: 'app.action-bar.ram-high-warning',
+		defaultMessage: 'High memory usage ({pct}%) — GC stutters possible!',
+	},
 })
 
 const downloadState = computed(() => popupNotificationManager.getDownloadState())
@@ -259,6 +282,71 @@ function toggleDownloadNotifications(): void {
 
 const currentProcesses = ref<RunningProcess[]>([])
 const selectedProcess = ref<RunningProcess | undefined>()
+const processMetrics = ref<Map<string, ProcessResourceMetric>>(new Map())
+let metricsTimer: ReturnType<typeof setInterval> | null = null
+
+const selectedProcessMetric = computed(() => {
+	const sel = selectedProcess.value
+	if (!sel) return null
+	return processMetrics.value.get(sel.uuid) ?? null
+})
+
+const selectedProcessRamPercent = computed(() => {
+	const m = selectedProcessMetric.value
+	if (!m || m.allocatedMaxMb <= 0) return 0
+	return Math.round((m.memoryMb / m.allocatedMaxMb) * 100)
+})
+
+const selectedProcessMetricClass = computed(() => {
+	const pct = selectedProcessRamPercent.value
+	if (pct >= 88) return 'bg-highlight-red text-brand-red'
+	if (pct >= 75) return 'bg-orange/20 text-orange'
+	return 'bg-surface-4 text-primary'
+})
+
+const selectedProcessMetricTooltip = computed(() => {
+	const m = selectedProcessMetric.value
+	if (!m) return ''
+	const base = formatMessage(messages.ramUsageTooltip, {
+		used: m.memoryMb,
+		max: m.allocatedMaxMb,
+		cpu: Math.round(m.cpuPercent),
+	})
+	if (selectedProcessRamPercent.value >= 85) {
+		return `${base} — ${formatMessage(messages.ramHighWarning, { pct: selectedProcessRamPercent.value })}`
+	}
+	return base
+})
+
+function formatRamGb(mb: number): string {
+	return (mb / 1024).toFixed(1)
+}
+
+async function pollMetrics() {
+	if (currentProcesses.value.length === 0) {
+		processMetrics.value = new Map()
+		return
+	}
+	try {
+		const list = await getRunningProcessesMetrics()
+		processMetrics.value = new Map(list.map((m) => [m.uuid, m]))
+	} catch {
+		// best-effort polling
+	}
+}
+
+function syncMetricsPolling() {
+	if (currentProcesses.value.length > 0 && !metricsTimer) {
+		void pollMetrics()
+		metricsTimer = setInterval(() => {
+			void pollMetrics()
+		}, 3000)
+	} else if (currentProcesses.value.length === 0 && metricsTimer) {
+		clearInterval(metricsTimer)
+		metricsTimer = null
+		processMetrics.value = new Map()
+	}
+}
 
 const refresh = async () => {
 	const processes = ((await getRunningProcesses().catch((error) => {
@@ -286,6 +374,7 @@ const refresh = async () => {
 	if (!selectedProcess.value || !currentProcesses.value.includes(selectedProcess.value)) {
 		selectedProcess.value = currentProcesses.value[0]
 	}
+	syncMetricsPolling()
 }
 
 await refresh()
@@ -533,6 +622,10 @@ function selectProcess(process: RunningProcess) {
 }
 
 onBeforeUnmount(() => {
+	if (metricsTimer) {
+		clearInterval(metricsTimer)
+		metricsTimer = null
+	}
 	removeNotification()
 	dismissed.value = false
 	window.removeEventListener('offline', handleOffline)
