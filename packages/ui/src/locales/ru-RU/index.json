@@ -410,6 +410,18 @@
   "content.card.frozen": {
     "defaultMessage": "Этот проект заблокирован на его текущей версии до разморозки."
   },
+  "content.card.origin.curseforge-tooltip": {
+    "defaultMessage": "Скачано с CurseForge"
+  },
+  "content.card.origin.local": {
+    "defaultMessage": "Локальный"
+  },
+  "content.card.origin.local-tooltip": {
+    "defaultMessage": "Локальный файл (не привязан к Modrinth или CurseForge)"
+  },
+  "content.card.origin.modrinth-tooltip": {
+    "defaultMessage": "Скачано с Modrinth"
+  },
   "content.card.override-file": {
     "defaultMessage": "Файл переопределения"
   },

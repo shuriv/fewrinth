@@ -1,6 +1,6 @@
 [package]
 name = "theseus_gui"
-version = "0.24.2"
+version = "0.24.3"
 edition.workspace = true
 description = "Fewrinth is a desktop application for managing your Minecraft mods"
 license = "GPL-3.0-only"
@@ -64,7 +64,10 @@ tauri-plugin-updater = { workspace = true, optional = true }
 [target."cfg(windows)".dependencies.windows]
 workspace = true
 features = [
+  "Win32_Foundation",
   "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_HiDpi",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ]

@@ -152,3 +152,159 @@ export function importPackWithManifest(
 export function cancelManifestOperation(opId: string): Promise<boolean> {
 	return invoke('plugin:fewrinth|manifest_cancel_operation', { opId })
 }
+
+export type ContentOriginPlatform = 'modrinth' | 'curseforge' | 'local'
+
+export interface ContentOriginRecord {
+	source: ContentOriginPlatform
+	projectId: string
+	fileId?: string | null
+	title?: string | null
+	author?: string | null
+	iconUrl?: string | null
+	webUrl?: string | null
+	versionName?: string | null
+}
+
+export interface CurseForgeSearchParams {
+	projectType: string
+	query?: string | null
+	gameVersion?: string | null
+	loader?: string | null
+	sort?: string | null
+	index?: number | null
+	pageSize?: number | null
+}
+
+export interface CurseForgeModSummary {
+	id: number
+	slug: string
+	name: string
+	summary: string
+	authors: string[]
+	iconUrl?: string | null
+	downloadCount: number
+	dateModified: string
+	websiteUrl?: string | null
+	categories: string[]
+	classId?: number | null
+}
+
+export interface CurseForgeSearchResponse {
+	hits: CurseForgeModSummary[]
+	index: number
+	pageSize: number
+	totalCount: number
+}
+
+export interface CurseForgeDependency {
+	modId: number
+	relationType: number
+}
+
+export interface CurseForgeFileSummary {
+	id: number
+	modId: number
+	displayName: string
+	fileName: string
+	fileLength: number
+	fileDate: string
+	releaseType: number
+	downloadUrl?: string | null
+	gameVersions: string[]
+	sha1?: string | null
+	dependencies: CurseForgeDependency[]
+}
+
+export interface CurseForgeManualFile {
+	projectId: number
+	fileId: number
+	title: string
+	fileName: string
+	downloadPageUrl: string
+}
+
+export interface CurseForgeInstallResult {
+	status: 'installed' | 'manual_required'
+	installedPath?: string | null
+	fileName: string
+	projectId: number
+	fileId: number
+	manualUrl?: string | null
+	dependenciesInstalled: string[]
+	manualDependencies: CurseForgeManualFile[]
+}
+
+export interface CurseForgeModpackInstallResult {
+	status: 'installed' | 'manual_required'
+	manualUrl?: string | null
+	importResult?: ManifestImportResult | null
+}
+
+export function searchCurseForge(
+	params: CurseForgeSearchParams,
+): Promise<CurseForgeSearchResponse> {
+	return invoke('plugin:fewrinth|curseforge_search', { params })
+}
+
+export function getCurseForgeFiles(
+	projectId: number,
+	gameVersion?: string | null,
+	loader?: string | null,
+	pageSize = 25,
+): Promise<CurseForgeFileSummary[]> {
+	return invoke('plugin:fewrinth|curseforge_get_files', {
+		projectId,
+		gameVersion: gameVersion || null,
+		loader: loader || null,
+		pageSize,
+	})
+}
+
+export function installCurseForgeFile(
+	instanceId: string,
+	projectId: number,
+	projectType: string,
+	fileId?: number | null,
+	installDependencies = true,
+): Promise<CurseForgeInstallResult> {
+	return invoke('plugin:fewrinth|curseforge_install_file', {
+		instanceId,
+		projectId,
+		fileId: fileId ?? null,
+		projectType,
+		installDependencies,
+	})
+}
+
+export function installCurseForgeModpack(
+	projectId: number,
+	opId: string,
+	onEvent: (event: ManifestApplyEvent) => void,
+	fileId?: number | null,
+	instanceName?: string | null,
+): Promise<CurseForgeModpackInstallResult> {
+	const channel = new Channel<ManifestApplyEvent>()
+	channel.onmessage = onEvent
+	return invoke('plugin:fewrinth|curseforge_install_modpack', {
+		projectId,
+		fileId: fileId ?? null,
+		instanceName: instanceName?.trim() || null,
+		opId,
+		onEvent: channel,
+	})
+}
+
+export function getInstanceContentSources(
+	instanceId: string,
+): Promise<Record<string, ContentOriginRecord>> {
+	return invoke('plugin:fewrinth|instance_content_sources', { instanceId })
+}
+
+export function getCurseForgeApiKeyStatus(): Promise<boolean> {
+	return invoke('plugin:fewrinth|curseforge_get_api_key_status')
+}
+
+export function setCurseForgeApiKey(key?: string | null): Promise<boolean> {
+	return invoke('plugin:fewrinth|curseforge_set_api_key', { key: key?.trim() || null })
+}

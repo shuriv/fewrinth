@@ -488,6 +488,13 @@ fn main() {
                         "manifest_sync_for_instance",
                         "manifest_import_pack",
                         "manifest_cancel_operation",
+                        "curseforge_search",
+                        "curseforge_get_files",
+                        "curseforge_install_file",
+                        "curseforge_install_modpack",
+                        "instance_content_sources",
+                        "curseforge_get_api_key_status",
+                        "curseforge_set_api_key",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,

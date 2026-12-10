@@ -157,6 +157,10 @@ import { get as getSettings, set as setSettings } from '@/helpers/settings'
 import { set_synced_pack_enabled, syncedPackKeys } from '@/helpers/synced-packs'
 import type { CacheBehaviour } from '@/helpers/types'
 import { highlightModInInstance } from '@/helpers/utils.js'
+import {
+	type ContentOriginRecord,
+	getInstanceContentSources,
+} from '@/platform/app-lib/fewrinth/commands'
 import { injectContentInstall } from '@/providers/content-install'
 
 import { injectInstancePage } from '../instance-context'
@@ -1653,14 +1657,53 @@ async function handleContentFreeze(item: ContentItem, frozen: boolean) {
 	}
 }
 
+const contentOriginMap = ref<Record<string, ContentOriginRecord>>({})
+
+function normalizeContentOriginKey(rawPath: string) {
+	return rawPath
+		.replace(/\\/g, '/')
+		.replace(/^\/+/, '')
+		.replace(/\.disabled$/i, '')
+		.toLowerCase()
+}
+
+function findContentOrigin(item: ContentItem): ContentOriginRecord | undefined {
+	const map = contentOriginMap.value
+	if (item.file_path) {
+		const byPath = map[normalizeContentOriginKey(item.file_path)]
+		if (byPath) return byPath
+	}
+	const cleanFile = item.file_name.replace(/\.disabled$/i, '').toLowerCase()
+	const folderMap: Record<string, string> = {
+		mod: 'mods',
+		resourcepack: 'resourcepacks',
+		shaderpack: 'shaderpacks',
+		shader: 'shaderpacks',
+		datapack: 'datapacks',
+	}
+	const folder = folderMap[item.project_type] ?? 'mods'
+	return map[`${folder}/${cleanFile}`]
+}
+
+async function refreshContentOrigins(instanceId: string) {
+	try {
+		contentOriginMap.value = await getInstanceContentSources(instanceId)
+	} catch {
+		contentOriginMap.value = {}
+	}
+}
+
 async function initProjects(cacheBehaviour?: CacheBehaviour, staleTime = 0) {
 	if (!instance.value) return
 
-	const contentData = await queryClient.fetchQuery({
-		...instanceContentQueryOptions(instance.value.id),
-		queryFn: () => loadInstanceContentData(instance.value.id, cacheBehaviour, handleError),
-		staleTime,
-	})
+	const [contentData] = await Promise.all([
+		queryClient.fetchQuery({
+			...instanceContentQueryOptions(instance.value.id),
+			queryFn: () => loadInstanceContentData(instance.value.id, cacheBehaviour, handleError),
+			staleTime,
+		}),
+		refreshContentOrigins(instance.value.id),
+	])
 	applyContentData(contentData)
 }
 
@@ -1759,45 +1802,67 @@ provideContentManager({
 	getOverflowOptions,
 	shareItems: handleShareItems,
 	getItemId: getContentItemId,
-	mapToTableItem: (item: ContentItem) => ({
-		id: getContentItemId(item),
-		project: item.project ?? {
-			id: item.file_name,
-			slug: null,
-			title: item.embedded_metadata?.name ?? item.file_name.replace('.disabled', ''),
-			icon_url: item.embedded_metadata?.icon_url ?? null,
-		},
-		projectLink: item.project?.id
-			? { path: `/project/${item.project.id}`, query: { i: instancePage.instanceId.value } }
-			: undefined,
-		version: item.version ?? {
-			id: item.file_name,
-			version_number: contentVersionLabel(item),
-			file_name: item.file_name,
-		},
-		versionLink:
-			item.project?.id && item.version?.id
+	mapToTableItem: (item: ContentItem) => {
+		const origin = findContentOrigin(item)
+		const isCurseForge = origin?.source === 'curseforge'
+		const isModrinth = !isCurseForge && !!item.project?.id
+		const originPlatform = isCurseForge ? 'curseforge' : isModrinth ? 'modrinth' : 'local'
+
+		return {
+			id: getContentItemId(item),
+			project: item.project ?? {
+				id: item.file_name,
+				slug: null,
+				title:
+					(isCurseForge ? origin?.title : null) ??
+					item.embedded_metadata?.name ??
+					item.file_name.replace('.disabled', ''),
+				icon_url:
+					(isCurseForge ? origin?.iconUrl : null) ?? item.embedded_metadata?.icon_url ?? null,
+			},
+			projectLink: item.project?.id
+				? { path: `/project/${item.project.id}`, query: { i: instancePage.instanceId.value } }
+				: isCurseForge && origin?.webUrl
+					? origin.webUrl
+					: undefined,
+			version: item.version ?? {
+				id: item.file_name,
+				version_number: (isCurseForge ? origin?.versionName : null) ?? contentVersionLabel(item),
+				file_name: item.file_name,
+			},
+			versionLink:
+				item.project?.id && item.version?.id
+					? {
+							path: `/project/${item.project.id}/version/${item.version.id}`,
+							query: { i: instancePage.instanceId.value },
+						}
+					: undefined,
+			owner: item.owner
 				? {
-						path: `/project/${item.project.id}/version/${item.version.id}`,
-						query: { i: instancePage.instanceId.value },
+						...item.owner,
+						link: contentOwnerLink(item.owner),
 					}
-				: undefined,
-		owner: item.owner
-			? {
-					...item.owner,
-					link: contentOwnerLink(item.owner),
-				}
-			: undefined,
-		external: item.external ?? !item.project,
-		enabled: canMutateContent(item) ? item.enabled : undefined,
-		synced: !!item.synced_pack,
-		syncUpdatePending: item.synced_pack?.update_pending,
-		locked: item.locked,
-		installing: item.installing,
-		hideDelete: !canDeleteContent(item),
-		hideSwitchVersion: !canChangeContentVersion(item) || !item.project?.id || !item.version?.id,
-		hasUpdate: canUpdateProject(item) && !item.locked,
-	}),
+				: isCurseForge && origin?.author
+					? {
+							id: origin.projectId,
+							name: origin.author,
+							type: 'user' as const,
+							link: origin.webUrl ?? undefined,
+						}
+					: undefined,
+			external: !isCurseForge && (item.external ?? !item.project),
+			originPlatform,
+			originUrl: isCurseForge ? (origin?.webUrl ?? undefined) : undefined,
+			enabled: canMutateContent(item) ? item.enabled : undefined,
+			synced: !!item.synced_pack,
+			syncUpdatePending: item.synced_pack?.update_pending,
+			locked: item.locked,
+			installing: item.installing,
+			hideDelete: !canDeleteContent(item),
+			hideSwitchVersion: !canChangeContentVersion(item) || !item.project?.id || !item.version?.id,
+			hasUpdate: canUpdateProject(item) && !item.locked,
+		}
+	},
 	showSharedContentFilter,
 	filterPersistKey: instance.value.id,
 	searchQueryParam: 'q',

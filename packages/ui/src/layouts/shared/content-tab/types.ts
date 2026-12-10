@@ -32,6 +32,8 @@ export interface ContentSource {
 export type ClientWarningType = 'retained' | 'depends' | 'environment'
 export type ContentWarningType = ClientWarningType | 'server-only' | 'unknown-environment'
 
+export type ContentOriginPlatform = 'modrinth' | 'curseforge' | 'local'
+
 export type ContentSourceKind =
 	| 'local'
 	| 'modrinth_modpack'
@@ -102,6 +104,8 @@ export interface ContentCardTableItem {
 	overflowOptions?: ButtonMenuOption[]
 	enabledFor?: ContentEnabledForState
 	embeddedIcon?: ContentCardEmbeddedIcon
+	originPlatform?: ContentOriginPlatform
+	originUrl?: string
 }
 
 export type ContentCardTableSortColumn = 'project' | 'version'

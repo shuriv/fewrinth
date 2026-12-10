@@ -34,6 +34,7 @@ import type {
 	ContentCardProject,
 	ContentCardVersion,
 	ContentEnabledForState,
+	ContentOriginPlatform,
 	ContentOwner,
 	ContentSide,
 	ContentSource,
@@ -73,6 +74,22 @@ const messages = defineMessages({
 		defaultMessage:
 			'Some synced copies are waiting for changes. An instance may be running, have a frozen or incompatible version, or already contain its own copy.',
 	},
+	originLocal: {
+		id: 'content.card.origin.local',
+		defaultMessage: 'Local',
+	},
+	originModrinthTooltip: {
+		id: 'content.card.origin.modrinth-tooltip',
+		defaultMessage: 'Downloaded from Modrinth',
+	},
+	originCurseForgeTooltip: {
+		id: 'content.card.origin.curseforge-tooltip',
+		defaultMessage: 'Downloaded from CurseForge',
+	},
+	originLocalTooltip: {
+		id: 'content.card.origin.local-tooltip',
+		defaultMessage: 'Local file (not linked to Modrinth or CurseForge)',
+	},
 })
 
 interface Props {
@@ -111,6 +128,8 @@ interface Props {
 	enabledForColumn?: boolean
 	enabledFor?: ContentEnabledForState
 	embeddedIcon?: ContentCardEmbeddedIcon
+	originPlatform?: ContentOriginPlatform
+	originUrl?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -148,6 +167,8 @@ const props = withDefaults(defineProps<Props>(), {
 	enabledForColumn: false,
 	enabledFor: undefined,
 	embeddedIcon: undefined,
+	originPlatform: undefined,
+	originUrl: undefined,
 })
 
 const stacked = computed(() => props.tableLayout === 'stacked' || props.tableLayout === 'narrow')
@@ -290,6 +311,32 @@ const installTooltip = computed(() => {
 							<span v-if="projectTypeIcon" class="sr-only">{{ projectTypeLabel }}: </span>
 							<span class="min-w-0 truncate">{{ projectTitle }}</span>
 						</AutoLink>
+						<AutoLink
+							v-if="originPlatform === 'curseforge'"
+							v-tooltip="formatMessage(messages.originCurseForgeTooltip)"
+							:to="originUrl"
+							:target="originUrl ? '_blank' : undefined"
+							class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#f16436]/40 bg-[#f16436]/15 px-2 py-0.5 text-[11px] font-semibold leading-4 text-[#f16436] no-underline"
+							:class="{ 'hover:bg-[#f16436]/25': originUrl }"
+						>
+							<span class="size-1.5 rounded-full bg-[#f16436]" aria-hidden="true" />
+							CurseForge
+						</AutoLink>
+						<span
+							v-else-if="originPlatform === 'modrinth'"
+							v-tooltip="formatMessage(messages.originModrinthTooltip)"
+							class="inline-flex shrink-0 items-center gap-1 rounded-full border border-solid border-[#1bd96a]/35 bg-[#1bd96a]/15 px-2 py-0.5 text-[11px] font-semibold leading-4 text-[#1bd96a]"
+						>
+							<span class="size-1.5 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+							Modrinth
+						</span>
+						<span
+							v-else-if="originPlatform === 'local'"
+							v-tooltip="formatMessage(messages.originLocalTooltip)"
+							class="inline-flex shrink-0 items-center rounded-full border border-solid border-surface-5 bg-surface-4 px-2 py-0.5 text-[11px] font-medium leading-4 text-secondary"
+						>
+							{{ formatMessage(messages.originLocal) }}
+						</span>
 						<slot name="title-badges" />
 						<span
 							v-if="synced && hideActions"

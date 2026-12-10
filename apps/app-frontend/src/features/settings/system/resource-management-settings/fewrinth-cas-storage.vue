@@ -8,12 +8,14 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import {
 	getCasUsageSummary,
+	getCurseForgeApiKeyStatus,
 	indexAllInstancesIntoCas,
 	runCasGc,
+	setCurseForgeApiKey,
 } from '@/platform/app-lib/fewrinth/commands'
 
 const { formatMessage } = useVIntl()
@@ -70,6 +72,29 @@ const gcMutation = useMutation({
 const busy = computed(
 	() => loading.value || indexMutation.isPending.value || gcMutation.isPending.value,
 )
+
+const cfKeyQueryKey = ['fewrinth', 'curseforge-api-key'] as const
+const cfApiKeyInput = ref('')
+const { data: cfKeyConfigured } = useQuery({
+	queryKey: cfKeyQueryKey,
+	networkMode: 'always',
+	queryFn: () => getCurseForgeApiKeyStatus(),
+})
+
+const saveCfKeyMutation = useMutation({
+	networkMode: 'always',
+	mutationFn: (key: string | null) => setCurseForgeApiKey(key),
+	onSuccess: (configured) => {
+		queryClient.setQueryData(cfKeyQueryKey, configured)
+		cfApiKeyInput.value = ''
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.cfKeySavedTitle),
+			text: formatMessage(configured ? messages.cfKeySavedCustom : messages.cfKeySavedDefault),
+		})
+	},
+	onError: handleError,
+})
 
 const messages = defineMessages({
 	title: {
@@ -136,6 +161,47 @@ const messages = defineMessages({
 	gcNothing: {
 		id: 'app.settings.cas.gc-success.nothing',
 		defaultMessage: 'No unused CAS objects to remove.',
+	},
+	cfTitle: {
+		id: 'app.settings.curseforge.title',
+		defaultMessage: 'CurseForge integration',
+	},
+	cfDescription: {
+		id: 'app.settings.curseforge.description',
+		defaultMessage:
+			'CurseForge browsing and downloads work out of the box via the public proxy. You can optionally enter your own CurseForge Core API key to talk directly to api.curseforge.com.',
+	},
+	cfKeyPlaceholder: {
+		id: 'app.settings.curseforge.placeholder',
+		defaultMessage: 'Optional CurseForge API key ($2a$10$...)',
+	},
+	cfKeyStatusCustom: {
+		id: 'app.settings.curseforge.status.custom',
+		defaultMessage: 'Using custom CurseForge API key',
+	},
+	cfKeyStatusDefault: {
+		id: 'app.settings.curseforge.status.default',
+		defaultMessage: 'Using built-in CurseForge proxy (no key required)',
+	},
+	cfKeySave: {
+		id: 'app.settings.curseforge.save',
+		defaultMessage: 'Save key',
+	},
+	cfKeyClear: {
+		id: 'app.settings.curseforge.clear',
+		defaultMessage: 'Reset to default',
+	},
+	cfKeySavedTitle: {
+		id: 'app.settings.curseforge.saved.title',
+		defaultMessage: 'CurseForge API updated',
+	},
+	cfKeySavedCustom: {
+		id: 'app.settings.curseforge.saved.custom',
+		defaultMessage: 'Fewrinth will now use your custom CurseForge API key.',
+	},
+	cfKeySavedDefault: {
+		id: 'app.settings.curseforge.saved.default',
+		defaultMessage: 'Reverted to the built-in CurseForge proxy.',
 	},
 })
 </script>
@@ -240,6 +306,59 @@ const messages = defineMessages({
 					formatMessage(gcMutation.isPending.value ? messages.gcRunningButton : messages.gcButton)
 				}}
 			</Button>
+		</div>
+
+		<div
+			class="flex flex-col gap-3 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-4"
+		>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<span class="text-sm font-semibold text-contrast">
+					{{ formatMessage(messages.cfTitle) }}
+				</span>
+				<span
+					class="rounded-full px-2.5 py-0.5 text-xs font-medium"
+					:class="
+						cfKeyConfigured ? 'bg-[#f16436]/15 text-[#f16436]' : 'bg-surface-4 text-secondary'
+					"
+				>
+					{{
+						formatMessage(
+							cfKeyConfigured ? messages.cfKeyStatusCustom : messages.cfKeyStatusDefault,
+						)
+					}}
+				</span>
+			</div>
+			<p class="m-0 text-xs text-secondary">
+				{{ formatMessage(messages.cfDescription) }}
+			</p>
+			<div class="flex flex-wrap items-center gap-2">
+				<input
+					v-model="cfApiKeyInput"
+					type="password"
+					autocomplete="off"
+					spellcheck="false"
+					:placeholder="formatMessage(messages.cfKeyPlaceholder)"
+					class="min-w-[220px] flex-1 rounded-xl border border-solid border-surface-5 bg-surface-2 px-3 py-1.5 text-sm text-contrast outline-none focus:border-brand"
+				/>
+				<Button
+					size="sm"
+					type="colored"
+					color="brand"
+					:disabled="!cfApiKeyInput.trim() || saveCfKeyMutation.isPending.value"
+					@click="saveCfKeyMutation.mutate(cfApiKeyInput.trim())"
+				>
+					{{ formatMessage(messages.cfKeySave) }}
+				</Button>
+				<Button
+					v-if="cfKeyConfigured"
+					size="sm"
+					type="outlined"
+					:disabled="saveCfKeyMutation.isPending.value"
+					@click="saveCfKeyMutation.mutate(null)"
+				>
+					{{ formatMessage(messages.cfKeyClear) }}
+				</Button>
+			</div>
 		</div>
 
 		<hr class="m-0 w-full border-0 border-t border-solid border-surface-5" />

@@ -236,19 +236,24 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SWP_NOZORDER, SetWindowPos,
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::HiDpi::{
+            GetDpiForWindow, GetSystemMetricsForDpi,
         };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+            SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+            SetWindowPos, WM_SETICON,
+        };
+        use windows::core::PCWSTR;
 
-        // Refresh the hidden window's frame before window-state measures its client area.
+        // Refresh the hidden window's frame and set DPI-exact native taskbar/titlebar icons
+        // directly from the embedded multi-resolution Win32 icon resource (ID 32512).
         builder = builder.plugin(
             tauri::plugin::Builder::<_, ()>::new("window-frame")
                 .on_window_ready(|window| {
-                    if window.label() != "main" {
-                        return;
-                    }
-
                     let hwnd = match window.hwnd() {
                         Ok(hwnd) => hwnd,
                         Err(e) => {
@@ -256,6 +261,57 @@ fn main() {
                             return;
                         }
                     };
+
+                    unsafe {
+                        if let Ok(hmodule) = GetModuleHandleW(None) {
+                            let dpi = match GetDpiForWindow(hwnd) {
+                                0 => 96,
+                                d => d,
+                            };
+                            let big_w = GetSystemMetricsForDpi(SM_CXICON, dpi);
+                            let big_h = GetSystemMetricsForDpi(SM_CYICON, dpi);
+                            let small_w =
+                                GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+                            let small_h =
+                                GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+                            let icon_id = PCWSTR(32512usize as *const u16);
+
+                            if let Ok(big_icon) = LoadImageW(
+                                Some(hmodule.into()),
+                                icon_id,
+                                IMAGE_ICON,
+                                big_w,
+                                big_h,
+                                LR_DEFAULTCOLOR,
+                            ) {
+                                SendMessageW(
+                                    hwnd,
+                                    WM_SETICON,
+                                    Some(WPARAM(ICON_BIG as usize)),
+                                    Some(LPARAM(big_icon.0 as isize)),
+                                );
+                            }
+                            if let Ok(small_icon) = LoadImageW(
+                                Some(hmodule.into()),
+                                icon_id,
+                                IMAGE_ICON,
+                                small_w,
+                                small_h,
+                                LR_DEFAULTCOLOR,
+                            ) {
+                                SendMessageW(
+                                    hwnd,
+                                    WM_SETICON,
+                                    Some(WPARAM(ICON_SMALL as usize)),
+                                    Some(LPARAM(small_icon.0 as isize)),
+                                );
+                            }
+                        }
+                    }
+
+                    if window.label() != "main" {
+                        return;
+                    }
 
                     if let Err(e) = unsafe {
                         SetWindowPos(

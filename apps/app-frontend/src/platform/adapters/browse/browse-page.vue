@@ -50,6 +50,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useAppEvent } from '@/composables/use-app-event'
 import { useAppSettings } from '@/composables/use-app-settings.ts'
+import CurseForgeBrowsePanel from '@/features/curseforge/curseforge-browse-panel.vue'
 import { get_project, get_search_results_v3, get_version_many } from '@/helpers/cache.js'
 import {
 	get_installed_project_ids as getInstalledProjectIds,
@@ -669,9 +670,35 @@ const messages = defineMessages({
 		id: 'search.filter.locked.instance.sync',
 		defaultMessage: 'Sync with instance',
 	},
+	sourceLabel: {
+		id: 'app.browse.source.label',
+		defaultMessage: 'Source:',
+	},
 })
 
 const projectType = ref<ProjectType>(route.params.projectType as ProjectType)
+const browseSource = computed<'modrinth' | 'curseforge'>(() =>
+	!isServerContext.value && projectType.value !== 'server' && route.query.source === 'curseforge'
+		? 'curseforge'
+		: 'modrinth',
+)
+const showSourceSwitcher = computed(() => !isServerContext.value && projectType.value !== 'server')
+const releaseGameVersions = computed(() =>
+	(availableGameVersions.value ?? [])
+		.filter((v) => v.version_type === 'release')
+		.map((v) => v.version),
+)
+
+function setBrowseSource(next: 'modrinth' | 'curseforge') {
+	if (browseSource.value === next) return
+	const nextQuery = { ...route.query }
+	if (next === 'curseforge') {
+		nextQuery.source = 'curseforge'
+	} else {
+		delete nextQuery.source
+	}
+	void router.replace({ path: route.path, query: nextQuery })
+}
 
 function resetInstanceContext() {
 	debugLog('instance context removed, resetting')
@@ -1283,13 +1310,14 @@ const searchState = useBrowseSearch({
 	providedFilters: combinedProvidedFilters,
 	environmentOverride: serverEnvironmentOverride,
 	search,
-	persistentQueryParams: ['i', 'ai', 'shi', 'env', 'sid', 'wid', 'from'],
+	persistentQueryParams: ['i', 'ai', 'shi', 'env', 'sid', 'wid', 'from', 'source'],
 	getExtraQueryParams: () => ({
 		sid: serverIdQuery.value || undefined,
 		wid: effectiveServerWorldId.value || undefined,
 		ai: instanceHideInstalled.value ? 'true' : undefined,
 		shi: serverHideInstalled.value ? 'true' : undefined,
 		env: (showServerEnvironment.value && serverEnvironment.value) || undefined,
+		source: browseSource.value === 'curseforge' ? 'curseforge' : undefined,
 	}),
 })
 
@@ -1488,8 +1516,52 @@ provideBrowseManager({
 </script>
 
 <template>
-	<div class="flex flex-col gap-2 p-6">
-		<BrowsePageLayout>
+	<div class="flex flex-col gap-3 p-6">
+		<div
+			v-if="showSourceSwitcher"
+			class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-solid border-surface-5 bg-surface-3 px-4 py-2.5"
+		>
+			<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
+				{{ formatMessage(messages.sourceLabel) }}
+			</span>
+			<div class="flex items-center gap-1.5 rounded-xl bg-surface-2 p-1">
+				<button
+					type="button"
+					class="inline-flex cursor-pointer items-center gap-2 rounded-lg border-0 px-3.5 py-1.5 text-sm font-semibold transition-colors"
+					:class="
+						browseSource === 'modrinth'
+							? 'bg-[#1bd96a]/15 text-[#1bd96a]'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="setBrowseSource('modrinth')"
+				>
+					<span class="size-2 rounded-full bg-[#1bd96a]" aria-hidden="true" />
+					Modrinth
+				</button>
+				<button
+					type="button"
+					class="inline-flex cursor-pointer items-center gap-2 rounded-lg border-0 px-3.5 py-1.5 text-sm font-semibold transition-colors"
+					:class="
+						browseSource === 'curseforge'
+							? 'bg-[#f16436]/15 text-[#f16436]'
+							: 'bg-transparent text-secondary hover:text-contrast'
+					"
+					@click="setBrowseSource('curseforge')"
+				>
+					<span class="size-2 rounded-full bg-[#f16436]" aria-hidden="true" />
+					CurseForge
+				</button>
+			</div>
+		</div>
+
+		<CurseForgeBrowsePanel
+			v-if="browseSource === 'curseforge'"
+			:project-type="projectType"
+			:instance="instance"
+			:game-versions="releaseGameVersions"
+			:selectable-project-types="selectableProjectTypes"
+		/>
+		<BrowsePageLayout v-else>
 			<template #after>
 				<ContextMenu ref="contextMenuRef" :label="formatMessage(messages.projectActionsLabel)">
 					<template #open_link="{ option }">
@@ -1511,7 +1583,7 @@ provideBrowseManager({
 			@browse-modpacks="() => {}"
 			@create="handleServerModpackFlowCreate"
 		/>
-		<Teleport v-if="browseRouteActive" to="#sidebar-teleport-target">
+		<Teleport v-if="browseRouteActive && browseSource === 'modrinth'" to="#sidebar-teleport-target">
 			<BrowseSidebar />
 		</Teleport>
 	</div>

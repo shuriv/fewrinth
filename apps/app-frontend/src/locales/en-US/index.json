@@ -464,6 +464,9 @@
   "app.browse.server.installing": {
     "message": "Installing"
   },
+  "app.browse.source.label": {
+    "message": "Source:"
+  },
   "app.bulk-update.available": {
     "message": "{count} update(s)"
   },
@@ -562,6 +565,120 @@
   },
   "app.crash-diagnostics.suspected-mods": {
     "message": "Suspected mods"
+  },
+  "app.curseforge.browse.any-loader": {
+    "message": "Any loader"
+  },
+  "app.curseforge.browse.any-version": {
+    "message": "Any MC version"
+  },
+  "app.curseforge.browse.back-to-instance": {
+    "message": "Back to {name}"
+  },
+  "app.curseforge.browse.by-author": {
+    "message": "by {author}"
+  },
+  "app.curseforge.browse.no-results": {
+    "message": "No CurseForge projects matched your filters."
+  },
+  "app.curseforge.browse.page-indicator": {
+    "message": "Page {page} of {total}"
+  },
+  "app.curseforge.browse.quick-install.deps-text": {
+    "message": "{name} and {deps} required dependency(ies) were added."
+  },
+  "app.curseforge.browse.quick-install.text": {
+    "message": "{name} was added to the instance."
+  },
+  "app.curseforge.browse.quick-install.title": {
+    "message": "Installed from CurseForge"
+  },
+  "app.curseforge.browse.search-placeholder": {
+    "message": "Search CurseForge..."
+  },
+  "app.curseforge.browse.sort.downloads": {
+    "message": "Downloads"
+  },
+  "app.curseforge.browse.sort.featured": {
+    "message": "Featured"
+  },
+  "app.curseforge.browse.sort.name": {
+    "message": "Name"
+  },
+  "app.curseforge.browse.sort.popularity": {
+    "message": "Popularity"
+  },
+  "app.curseforge.browse.sort.updated": {
+    "message": "Last updated"
+  },
+  "app.curseforge.browse.versions": {
+    "message": "Versions"
+  },
+  "app.curseforge.install-modal.downloading-modpack": {
+    "message": "Downloading CurseForge modpack..."
+  },
+  "app.curseforge.install-modal.header": {
+    "message": "Install from CurseForge"
+  },
+  "app.curseforge.install-modal.install": {
+    "message": "Install"
+  },
+  "app.curseforge.install-modal.install-deps": {
+    "message": "Automatically install required CurseForge dependencies"
+  },
+  "app.curseforge.install-modal.installing": {
+    "message": "Installing..."
+  },
+  "app.curseforge.install-modal.instance-name": {
+    "message": "New instance name"
+  },
+  "app.curseforge.install-modal.manual-body": {
+    "message": "This CurseForge author disabled third-party CDN downloads. Open the file page in your browser and drop the downloaded file into the instance folder."
+  },
+  "app.curseforge.install-modal.manual-deps": {
+    "message": "Some required dependencies need manual download:"
+  },
+  "app.curseforge.install-modal.manual-title": {
+    "message": "Author restricted direct downloads"
+  },
+  "app.curseforge.install-modal.modpack-blocked": {
+    "message": "Download author-restricted mods in your browser (Fewrinth watches Downloads):"
+  },
+  "app.curseforge.install-modal.no-files": {
+    "message": "No compatible files found on CurseForge."
+  },
+  "app.curseforge.install-modal.no-instances": {
+    "message": "Create an instance first to install mods or packs."
+  },
+  "app.curseforge.install-modal.open-all": {
+    "message": "Open all remaining"
+  },
+  "app.curseforge.install-modal.open-file": {
+    "message": "Open CurseForge download page"
+  },
+  "app.curseforge.install-modal.select-instance": {
+    "message": "Select an instance..."
+  },
+  "app.curseforge.install-modal.target-instance": {
+    "message": "Target instance"
+  },
+  "app.curseforge.install-modal.version": {
+    "message": "File / version"
+  },
+  "app.curseforge.install.modpack.text": {
+    "message": "Created instance \"{name}\"."
+  },
+  "app.curseforge.install.modpack.title": {
+    "message": "CurseForge modpack installed"
+  },
+  "app.curseforge.install.success.deps-text": {
+    "message": "{name} and {deps} required dependency(ies) were added."
+  },
+  "app.curseforge.install.success.text": {
+    "message": "{name} was added to the instance."
+  },
+  "app.curseforge.install.success.title": {
+    "message": "Installed from CurseForge"
   },
   "app.debug-export.canceling": {
     "message": "Canceling export…"
@@ -2281,6 +2398,36 @@
   },
   "app.settings.cas.unreferenced": {
     "message": "Unused in CAS"
+  },
+  "app.settings.curseforge.clear": {
+    "message": "Reset to default"
+  },
+  "app.settings.curseforge.description": {
+    "message": "CurseForge browsing and downloads work out of the box via the public proxy. You can optionally enter your own CurseForge Core API key to talk directly to api.curseforge.com."
+  },
+  "app.settings.curseforge.placeholder": {
+    "message": "Optional CurseForge API key ($2a$10$...)"
+  },
+  "app.settings.curseforge.save": {
+    "message": "Save key"
+  },
+  "app.settings.curseforge.saved.custom": {
+    "message": "Fewrinth will now use your custom CurseForge API key."
+  },
+  "app.settings.curseforge.saved.default": {
+    "message": "Reverted to the built-in CurseForge proxy."
+  },
+  "app.settings.curseforge.saved.title": {
+    "message": "CurseForge API updated"
+  },
+  "app.settings.curseforge.status.custom": {
+    "message": "Using custom CurseForge API key"
+  },
+  "app.settings.curseforge.status.default": {
+    "message": "Using built-in CurseForge proxy (no key required)"
+  },
+  "app.settings.curseforge.title": {
+    "message": "CurseForge integration"
   },
   "app.settings.default-instance-options.environment-variables.description": {
     "message": "Environment variables set when launching an instance."

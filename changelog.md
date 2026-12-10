@@ -9,6 +9,18 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.24.3] - 2026-12-10
+
+### Added
+
+- **Direct CurseForge integration in Browse**: switch between **Modrinth** and **CurseForge** directly on the Discover / Add Content page for Mods, Modpacks, Resource Packs, Data Packs, and Shaders, with MC version / loader filters, sort options, version picker, 1-click install, automatic required dependency installation, CurseForge modpack installation, and manual download fallback for author-restricted mods.
+- **Mod source badges in instance Content list**: displays clear **Modrinth**, **CurseForge** (clickable to open the project page), and **Local** badges right next to every installed item, enriched with CurseForge icons, titles, and authors persisted in `.fewrinth-sources.json` (and `fewrinth.json`).
+- **Optional CurseForge API key setting**: works out of the box via `api.curse.tools` with zero setup, plus an optional field in **Settings → Resources** to use a personal CurseForge Core API key directly against `api.curseforge.com`.
+
+### Fixed
+
+- **Fixed blurry Windows taskbar icon**: reordered `apps/app/icons/icon.ico` largest-first (`256×256` at index 0) so Tauri v2's `CachedIcon::new_ico` no longer decodes the `16×16` frame for `default_window_icon`, tightened the vector feather framing for sharp small-size legibility, and wired native Win32 DPI-exact `LoadImageW(32512)` + `WM_SETICON` (`ICON_BIG` & `ICON_SMALL`) in `apps/app/src/main.rs`.
+
 ## [0.24.2] - 2026-12-10
 
 ### Added
