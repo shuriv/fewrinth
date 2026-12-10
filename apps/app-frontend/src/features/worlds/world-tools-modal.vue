@@ -206,7 +206,26 @@ const messages = defineMessages({
 		id: 'app.world-tools.copied-text',
 		defaultMessage: 'Copied "{world}" to {target}.',
 	},
+	gamemodeSurvival: { id: 'app.world-tools.gamemode.survival', defaultMessage: 'Survival' },
+	gamemodeCreative: { id: 'app.world-tools.gamemode.creative', defaultMessage: 'Creative' },
+	gamemodeAdventure: { id: 'app.world-tools.gamemode.adventure', defaultMessage: 'Adventure' },
+	gamemodeSpectator: { id: 'app.world-tools.gamemode.spectator', defaultMessage: 'Spectator' },
 })
+
+function formatGameMode(mode: string): string {
+	switch (mode.toLowerCase()) {
+		case 'survival':
+			return formatMessage(messages.gamemodeSurvival)
+		case 'creative':
+			return formatMessage(messages.gamemodeCreative)
+		case 'adventure':
+			return formatMessage(messages.gamemodeAdventure)
+		case 'spectator':
+			return formatMessage(messages.gamemodeSpectator)
+		default:
+			return mode
+	}
+}
 </script>
 
 <template>
@@ -262,10 +281,8 @@ const messages = defineMessages({
 						<div class="flex min-w-0 flex-col gap-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-bold text-contrast">{{ world.levelName }}</span>
-								<span
-									class="rounded-full bg-surface-4 px-2 py-0.5 text-[11px] capitalize text-primary"
-								>
-									{{ world.gameMode }}
+								<span class="rounded-full bg-surface-4 px-2 py-0.5 text-[11px] text-primary">
+									{{ formatGameMode(world.gameMode) }}
 								</span>
 								<span
 									v-if="world.hardcore"

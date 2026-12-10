@@ -118,6 +118,7 @@ import type { Skin } from '@/helpers/skins'
 import { get_available_skins } from '@/helpers/skins'
 import { renderSkinHead } from '@/platform/app-lib/skins/commands'
 
+import type { MinecraftCredential } from './context'
 import LoginModal from './login-modal.vue'
 
 const { formatMessage } = useVIntl()
@@ -126,15 +127,6 @@ const { handleError } = injectNotificationManager()
 const emit = defineEmits<{
 	change: []
 }>()
-
-type MinecraftCredential = {
-	access_token?: string
-	refresh_token?: string
-	profile: {
-		id: string
-		name: string
-	}
-}
 
 const accounts: Ref<MinecraftCredential[]> = ref([])
 const loginDisabled = ref(false)
@@ -193,16 +185,6 @@ async function setEquippedSkin(skin: Skin) {
 function setLoginDisabled(value: boolean) {
 	loginDisabled.value = value
 }
-
-defineExpose({
-	refreshValues,
-	setEquippedSkin,
-	setLoginDisabled,
-	login,
-	loginDisabled,
-})
-
-await refreshValues()
 
 const selectedAccount = computed(() =>
 	accounts.value.find((account) => account.profile.id === defaultUser.value),
@@ -297,6 +279,21 @@ useAppEvent('process', async (e) => {
 	}
 })
 
+defineExpose({
+	accounts,
+	selectedAccount,
+	selectedAccountLabel,
+	avatarUrl,
+	getAccountAvatarUrl,
+	setAccount,
+	logout,
+	refreshValues,
+	setEquippedSkin,
+	setLoginDisabled,
+	login,
+	loginDisabled,
+})
+
 const messages = defineMessages({
 	notSignedIn: {
 		id: 'minecraft-account.not-signed-in',
@@ -331,4 +328,6 @@ const messages = defineMessages({
 		defaultMessage: 'Sign in to Minecraft',
 	},
 })
+
+await refreshValues()
 </script>

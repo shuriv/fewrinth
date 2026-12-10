@@ -437,7 +437,7 @@ onUnmounted(() => {
 <template>
 	<Accordion
 		v-if="loading || jumpBackInItems.length > 0"
-		open-by-default
+		:open-by-default="false"
 		button-class="group mt-1 mb-3 flex w-fit cursor-pointer items-center border-0 bg-transparent p-0 text-left"
 	>
 		<template #title>

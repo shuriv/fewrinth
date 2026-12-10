@@ -19,7 +19,7 @@
 			<Button
 				type="quiet"
 				class="!w-9 !rounded-full !p-0"
-				aria-label="Open image in new tab"
+				:aria-label="formatMessage(messages.openInNewTab)"
 				@click="openUrl(item.src)"
 			>
 				<ExternalIcon aria-hidden="true" />
@@ -30,11 +30,30 @@
 
 <script setup>
 import { CalendarIcon, ExternalIcon } from '@modrinth/assets'
-import { Button, Card, ImageViewerEditor, useFormatDateTime } from '@modrinth/ui'
+import {
+	Button,
+	Card,
+	defineMessages,
+	ImageViewerEditor,
+	useFormatDateTime,
+	useVIntl,
+} from '@modrinth/ui'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, ref } from 'vue'
 
 import placeholderBanner from '@/assets/placeholder-banner.svg?url'
+
+const { formatMessage } = useVIntl()
+const messages = defineMessages({
+	openInNewTab: {
+		id: 'app.project.gallery.open-in-new-tab',
+		defaultMessage: 'Open image in new tab',
+	},
+	galleryImageAlt: {
+		id: 'app.project.gallery.image-alt',
+		defaultMessage: 'Gallery image',
+	},
+})
 
 const MC_SERVER_BANNER_NAME = '__mc_server_banner__'
 
@@ -60,7 +79,7 @@ const galleryViewerItems = computed(() =>
 	filteredGallery.value.map((image) => ({
 		id: image.url,
 		src: image.raw_url ?? placeholderBanner,
-		alt: image.title || 'Gallery image',
+		alt: image.title || formatMessage(messages.galleryImageAlt),
 		title: image.title,
 		description: image.description,
 	})),

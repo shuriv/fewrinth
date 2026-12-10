@@ -1028,7 +1028,13 @@ pub async fn translate_texts(
         .join(format!("news_translations_{lang}.json"));
     let mut cache: std::collections::HashMap<String, String> =
         match fs::read_to_string(&cache_path).await {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Ok(raw) => serde_json::from_str::<
+                std::collections::HashMap<String, String>,
+            >(&raw)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, v)| is_valid_translation_value(v))
+            .collect(),
             Err(_) => std::collections::HashMap::new(),
         };
 
@@ -1052,13 +1058,13 @@ pub async fn translate_texts(
                     (original, translated)
                 }
             })
-            .buffer_unordered(4)
+            .buffer_unordered(2)
             .collect()
             .await;
 
         for (original, translated) in fetched {
             if let Some(value) = translated
-                && !value.trim().is_empty()
+                && is_valid_translation_value(&value)
             {
                 cache.insert(original, value);
                 dirty = true;
@@ -1089,12 +1095,95 @@ pub async fn translate_texts(
         .collect())
 }
 
-async fn translate_single_text(
+fn is_valid_translation_value(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let upper = trimmed.to_ascii_uppercase();
+    !(upper.contains("MYMEMORY WARNING")
+        || upper.contains("PLEASE SELECT TWO DISTINCT LANGUAGES")
+        || upper.contains("QUERY LENGTH LIMIT")
+        || upper.contains("INVALID LANGUAGE PAIR"))
+}
+
+fn decode_basic_html_entities(input: &str) -> String {
+    input
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+}
+
+fn parse_mymemory_response(val: &serde_json::Value) -> Option<String> {
+    let status_ok = match val.get("responseStatus") {
+        Some(serde_json::Value::Number(n)) => n.as_u64() == Some(200),
+        Some(serde_json::Value::String(s)) => s.trim() == "200",
+        _ => false,
+    };
+    if !status_ok {
+        return None;
+    }
+    let raw = val
+        .get("responseData")
+        .and_then(|d| d.get("translatedText"))
+        .and_then(|v| v.as_str())?;
+    let decoded = decode_basic_html_entities(raw.trim());
+    if is_valid_translation_value(&decoded) {
+        Some(decoded)
+    } else {
+        None
+    }
+}
+
+fn parse_google_translate_response(val: &serde_json::Value) -> Option<String> {
+    let segments = val.get(0)?.as_array()?;
+    let mut out = String::new();
+    for seg in segments {
+        if let Some(part) = seg.get(0).and_then(|v| v.as_str()) {
+            out.push_str(part);
+        }
+    }
+    let trimmed = out.trim();
+    if is_valid_translation_value(trimmed) {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+async fn translate_via_mymemory(
     text: &str,
     target_lang: &str,
 ) -> Option<String> {
+    if text.len() > 480 {
+        return None;
+    }
+    let langpair = format!("en|{target_lang}");
+    let resp = SOURCES_CLIENT
+        .get("https://api.mymemory.translated.net/get")
+        .query(&[("q", text), ("langpair", langpair.as_str())])
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: serde_json::Value = resp.json().await.ok()?;
+    parse_mymemory_response(&val)
+}
+
+async fn translate_via_google(text: &str, target_lang: &str) -> Option<String> {
     let resp = SOURCES_CLIENT
         .get("https://translate.googleapis.com/translate_a/single")
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        )
         .query(&[
             ("client", "gtx"),
             ("sl", "en"),
@@ -1110,18 +1199,17 @@ async fn translate_single_text(
         return None;
     }
     let val: serde_json::Value = resp.json().await.ok()?;
-    let segments = val.get(0)?.as_array()?;
-    let mut out = String::new();
-    for seg in segments {
-        if let Some(part) = seg.get(0).and_then(|v| v.as_str()) {
-            out.push_str(part);
-        }
+    parse_google_translate_response(&val)
+}
+
+async fn translate_single_text(
+    text: &str,
+    target_lang: &str,
+) -> Option<String> {
+    if let Some(translated) = translate_via_mymemory(text, target_lang).await {
+        return Some(translated);
     }
-    if out.trim().is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    translate_via_google(text, target_lang).await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1624,4 +1712,62 @@ pub async fn manifest_import_from_url(
     }
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_mymemory_numeric_and_string_status() {
+        let numeric = serde_json::json!({
+            "responseStatus": 200,
+            "responseData": {
+                "translatedText": "Песочница: более безопасный способ &amp; защита"
+            }
+        });
+        assert_eq!(
+            parse_mymemory_response(&numeric).as_deref(),
+            Some("Песочница: более безопасный способ & защита")
+        );
+
+        let string_status = serde_json::json!({
+            "responseStatus": "200",
+            "responseData": { "translatedText": "Привет" }
+        });
+        assert_eq!(
+            parse_mymemory_response(&string_status).as_deref(),
+            Some("Привет")
+        );
+    }
+
+    #[test]
+    fn rejects_mymemory_warnings_and_errors() {
+        let warning = serde_json::json!({
+            "responseStatus": 200,
+            "responseData": {
+                "translatedText": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"
+            }
+        });
+        assert_eq!(parse_mymemory_response(&warning), None);
+
+        let forbidden = serde_json::json!({
+            "responseStatus": 403,
+            "responseData": { "translatedText": "Something" }
+        });
+        assert_eq!(parse_mymemory_response(&forbidden), None);
+    }
+
+    #[test]
+    fn parses_google_translate_segments() {
+        let payload = serde_json::json!([
+            [["Привет, ", "Hello, "], ["мир!", "world!"]],
+            null,
+            "en"
+        ]);
+        assert_eq!(
+            parse_google_translate_response(&payload).as_deref(),
+            Some("Привет, мир!")
+        );
+    }
 }

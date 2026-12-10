@@ -36,10 +36,13 @@
 						class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
 						:class="selectedProcessMetricClass"
 					>
-						{{ formatRamGb(selectedProcessMetric.memoryMb) }}/{{
-							formatRamGb(selectedProcessMetric.allocatedMaxMb)
+						{{
+							formatMessage(messages.ramMetricBadge, {
+								used: formatRamGb(selectedProcessMetric.memoryMb),
+								max: formatRamGb(selectedProcessMetric.allocatedMaxMb),
+								cpu: Math.round(selectedProcessMetric.cpuPercent),
+							})
 						}}
-						GB · {{ Math.round(selectedProcessMetric.cpuPercent) }}%
 					</span>
 					<FloatingMenu
 						v-if="currentProcesses.length > 1"
@@ -258,6 +261,10 @@ const messages = defineMessages({
 	ramHighWarning: {
 		id: 'app.action-bar.ram-high-warning',
 		defaultMessage: 'High memory usage ({pct}%) — GC stutters possible!',
+	},
+	ramMetricBadge: {
+		id: 'app.action-bar.ram-badge',
+		defaultMessage: '{used}/{max} GB · {cpu}%',
 	},
 })
 

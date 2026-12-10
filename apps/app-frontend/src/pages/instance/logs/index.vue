@@ -104,6 +104,12 @@ const messages = defineMessages({
 		id: 'app.instance.logs.detected-mods',
 		defaultMessage: 'Mods mentioned in errors/warnings:',
 	},
+	liveLog: { id: 'app.instance.logs.live-log', defaultMessage: 'Live Log' },
+	unknownLog: { id: 'app.instance.logs.unknown', defaultMessage: 'Unknown' },
+	cannotDeleteLatest: {
+		id: 'app.instance.logs.cannot-delete-latest',
+		defaultMessage: 'Cannot delete latest.log while the instance is running',
+	},
 })
 
 function openCrashDiagnostics() {
@@ -157,7 +163,7 @@ await consoleHydrationQuery.suspense()
 
 function buildLogList(rawLogs) {
 	return [
-		{ name: 'Live Log', live: true },
+		{ name: formatMessage(messages.liveLog), live: true },
 		...rawLogs
 			.filter(
 				(log) =>
@@ -169,7 +175,7 @@ function buildLogList(rawLogs) {
 			)
 			.map((log) => ({
 				...log,
-				name: log.filename || 'Unknown',
+				name: log.filename || formatMessage(messages.unknownLog),
 			})),
 	]
 }
@@ -361,7 +367,7 @@ provideConsoleManager({
 	},
 	onDelete: deleteSelectedLog,
 	deleteDisabled,
-	deleteDisabledTooltip: 'Cannot delete latest.log while the instance is running',
+	deleteDisabledTooltip: computed(() => formatMessage(messages.cannotDeleteLatest)),
 	shareDisabled: instancePage.offline,
 	emptyStateType: 'instance',
 	crashAnalysis,

@@ -8,7 +8,7 @@
 				:aria-pressed="modelValue.length === 0"
 				@click="modelValue = []"
 			>
-				<slot name="all"> All </slot>
+				<slot name="all">{{ formatMessage(messages.all) }}</slot>
 			</button>
 			<button
 				v-for="option in options"
@@ -26,6 +26,16 @@
 
 <script setup lang="ts">
 import { FilterIcon } from '@modrinth/assets'
+
+import { defineMessages, useVIntl } from '../../composables/i18n'
+
+const { formatMessage } = useVIntl()
+const messages = defineMessages({
+	all: {
+		id: 'filter.pills.all',
+		defaultMessage: 'All',
+	},
+})
 
 export interface FilterPillOption {
 	id: string

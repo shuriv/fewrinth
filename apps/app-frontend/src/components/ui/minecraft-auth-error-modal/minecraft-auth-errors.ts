@@ -145,3 +145,134 @@ export const minecraftAuthErrors: Record<string, MinecraftAuthError> = {
 		],
 	},
 }
+
+const networkErrorRu: MinecraftAuthError = {
+	whatHappened:
+		'Fewrinth не смог подключиться к серверам Microsoft, Xbox или Minecraft. Обычно это связано с сетью, DNS, прокси, VPN, файлом hosts, брандмауэром или антивирусом.',
+	stepsToFix: [
+		'Перезапустите Fewrinth и попробуйте войти снова',
+		'Проверьте подключение к интернету',
+		'Разрешите Fewrinth в брандмауэре, антивирусе, прокси, VPN и проверьте файл hosts',
+		'Попробуйте другую сеть или временно отключите/переключите VPN',
+	],
+}
+
+const minecraftAuthErrorsRu: Record<string, MinecraftAuthError> = {
+	minecraft_auth_token_expired: {
+		whatHappened:
+			'Сохранённый токен входа Microsoft истёк или был отозван, поэтому Fewrinth не может обновить сессию Minecraft.',
+		stepsToFix: [
+			'Удалите этот аккаунт Minecraft из Fewrinth',
+			'Войдите в аккаунт заново',
+			'После успешного входа запустите Minecraft ещё раз',
+		],
+	},
+	minecraft_auth_clock_out_of_sync: {
+		whatHappened:
+			'Службы Xbox отклонили ответ авторизации. Чаще всего причина в неточном системном времени или часовом поясе.',
+		stepsToFix: [
+			'Откройте системные настройки даты и времени',
+			'Включите автоматическую синхронизацию времени и часового пояса',
+			'Синхронизируйте часы вручную и перезапустите Fewrinth',
+			'Попробуйте войти снова',
+		],
+	},
+	minecraft_auth_rate_limited: {
+		whatHappened:
+			'Microsoft или Minecraft временно ограничили вход из-за слишком большого количества попыток.',
+		stepsToFix: [
+			'Подождите около часа перед следующей попыткой',
+			'Перезапустите Fewrinth и попробуйте войти снова',
+		],
+	},
+	minecraft_auth_service_unavailable: {
+		whatHappened:
+			'Сервер авторизации Minecraft сейчас возвращает ошибку, поэтому Fewrinth не может завершить вход.',
+		stepsToFix: [
+			'Подождите несколько минут и попробуйте войти снова',
+			'Проверьте <a href="https://support.xbox.com/xbox-live-status">статус служб Xbox</a>',
+			'Проверьте вход в официальном лаунчере Minecraft',
+		],
+	},
+	minecraft_auth_no_profile: {
+		whatHappened:
+			'Службы Minecraft не вернули профиль Java Edition для этого аккаунта. Возможно, игра куплена на другом аккаунте Microsoft или профиль ещё не создан.',
+		stepsToFix: [
+			'Войдите в <a href="https://www.minecraft.net/en-us/download">официальный лаунчер Minecraft</a> и запустите Java Edition один раз',
+			'Убедитесь, что используете аккаунт Microsoft, на котором куплен Minecraft',
+			'Попробуйте снова войти в Fewrinth (или используйте Ely.by / офлайн-аккаунт)',
+		],
+	},
+	minecraft_auth_network: networkErrorRu,
+	minecraft_auth_connection_refused: networkErrorRu,
+	minecraft_auth_age_verification: {
+		whatHappened: 'Для этого аккаунта Minecraft / Xbox Live требуется подтверждение возраста.',
+		stepsToFix: [
+			'Перейдите на <a href="https://www.minecraft.net/en-us/login">страницу входа Minecraft</a> и войдите',
+			'Пройдите подтверждение возраста по инструкции',
+			'После завершения попробуйте войти снова',
+		],
+	},
+	minecraft_auth_no_xbox_profile: {
+		whatHappened: 'У этого аккаунта не настроен профиль Xbox или не куплен Minecraft.',
+		stepsToFix: [
+			'Убедитесь, что Minecraft куплен на этом аккаунте',
+			'Войдите на <a href="https://www.minecraft.net/en-us/login">minecraft.net</a> и завершите настройку профиля Xbox',
+			'Попробуйте войти в Fewrinth снова',
+		],
+	},
+	minecraft_auth_region_unavailable: {
+		whatHappened: 'Службы Xbox Live недоступны в вашем регионе, поэтому вход заблокирован.',
+		stepsToFix: [
+			'Проверьте региональную доступность Xbox Live или используйте аккаунт Ely.by / офлайн-профиль',
+		],
+	},
+	minecraft_auth_adult_verification: {
+		whatHappened: 'Для этого аккаунта требуется подтверждение личности в Xbox.',
+		stepsToFix: [
+			'Перейдите на <a href="https://www.xbox.com">Xbox</a>, войдите и пройдите подтверждение',
+			'После завершения попробуйте войти снова',
+		],
+	},
+	minecraft_auth_underage: {
+		whatHappened: 'Аккаунт несовершеннолетнего не добавлен в семейную группу Microsoft.',
+		stepsToFix: [
+			'Добавьте аккаунт в семейную группу Microsoft и разрешите вход в игры',
+			'После настройки попробуйте войти снова',
+		],
+	},
+	minecraft_auth_banned: {
+		whatHappened: 'Этот аккаунт заблокирован за нарушение правил сообщества Xbox.',
+		stepsToFix: [
+			'Проверьте подробности на <a href="https://support.xbox.com">сайте поддержки Xbox</a>',
+		],
+	},
+	minecraft_auth_restricted: {
+		whatHappened: 'На этом аккаунте ограничена сетевая игра.',
+		stepsToFix: [
+			'Разрешите сетевую игру в настройках <a href="https://account.microsoft.com/family/">Microsoft Family</a>',
+			'После изменения настроек попробуйте войти снова',
+		],
+	},
+	minecraft_auth_terms_not_accepted: {
+		whatHappened: 'На этом аккаунте не принято пользовательское соглашение Xbox.',
+		stepsToFix: [
+			'Войдите на <a href="https://www.xbox.com">xbox.com</a> и примите соглашение',
+			'Попробуйте войти в Fewrinth снова',
+		],
+	},
+	minecraft_auth_xsts_rejected: {
+		whatHappened: 'Службы Xbox отклонили запрос на авторизацию этого аккаунта для Minecraft.',
+		stepsToFix: [
+			'Войдите в <a href="https://www.minecraft.net/en-us/download">официальный лаунчер Minecraft</a> и выполните все подсказки',
+			'Попробуйте войти в Fewrinth снова',
+		],
+	},
+}
+
+export function getMinecraftAuthError(code: string, locale?: string): MinecraftAuthError | null {
+	if (locale?.toLowerCase().startsWith('ru')) {
+		return minecraftAuthErrorsRu[code] ?? minecraftAuthErrors[code] ?? null
+	}
+	return minecraftAuthErrors[code] ?? null
+}

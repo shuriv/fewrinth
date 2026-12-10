@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ChevronLeftIcon, ChevronRightIcon, RightArrowIcon } from '@modrinth/assets'
+import {
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	PanelRightCloseIcon,
+	PanelRightOpenIcon,
+} from '@modrinth/assets'
 import { defineMessages, IconButton, useVIntl } from '@modrinth/ui'
 import { useRouter } from 'vue-router'
 
@@ -25,7 +30,8 @@ const { formatMessage } = useVIntl()
 const messages = defineMessages({
 	goBack: { id: 'app.navigation.go-back', defaultMessage: 'Go back' },
 	goForward: { id: 'app.navigation.go-forward', defaultMessage: 'Go forward' },
-	nextImage: { id: 'app.navigation.next-image', defaultMessage: 'Next image' },
+	hideSidebar: { id: 'app.sidebar.hide', defaultMessage: 'Hide sidebar' },
+	showSidebar: { id: 'app.sidebar.show', defaultMessage: 'Show sidebar' },
 })
 </script>
 
@@ -65,21 +71,25 @@ const messages = defineMessages({
 			<Breadcrumbs />
 		</div>
 		<section data-tauri-drag-region class="flex shrink-0 ml-auto items-center">
-			<IconButton
-				v-if="showSidebarToggle"
-				:type="sidebarToggled ? 'base' : 'quiet'"
-				:label="formatMessage(messages.nextImage)"
-				class="mr-3 transition-transform"
-				:class="{ 'rotate-180': !sidebarToggled }"
-				@click="emit('toggle-sidebar')"
-			>
-				<RightArrowIcon />
-			</IconButton>
-			<div class="flex mr-3">
+			<div class="flex mr-2">
 				<Suspense>
 					<AppActionBar />
 				</Suspense>
 			</div>
+			<IconButton
+				v-if="showSidebarToggle"
+				v-tooltip.bottom="
+					formatMessage(sidebarToggled ? messages.hideSidebar : messages.showSidebar)
+				"
+				type="quiet"
+				size="sm"
+				:label="formatMessage(sidebarToggled ? messages.hideSidebar : messages.showSidebar)"
+				class="mr-2"
+				@click="emit('toggle-sidebar')"
+			>
+				<PanelRightCloseIcon v-if="sidebarToggled" />
+				<PanelRightOpenIcon v-else />
+			</IconButton>
 			<WindowControls />
 		</section>
 	</div>

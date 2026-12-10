@@ -295,7 +295,7 @@ const messages = defineMessages({
 							{{ diff.leftLoader }} · {{ diff.leftGameVersion }}
 						</span>
 					</div>
-					<span class="hidden text-secondary md:inline">vs</span>
+					<span class="hidden text-secondary md:inline">↔</span>
 					<div class="flex min-w-0 items-center justify-between gap-2">
 						<span class="truncate font-semibold text-contrast">{{ diff.rightName }}</span>
 						<span

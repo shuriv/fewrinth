@@ -79,7 +79,13 @@ const instanceOptions = computed(() =>
 
 const fileOptions = computed(() =>
 	files.value.map((file) => {
-		const tag = file.releaseType === 1 ? 'Release' : file.releaseType === 2 ? 'Beta' : 'Alpha'
+		const tag = formatMessage(
+			file.releaseType === 1
+				? messages.releaseTag
+				: file.releaseType === 2
+					? messages.betaTag
+					: messages.alphaTag,
+		)
 		const sizeText = file.fileLength ? ` · ${formatBytes(file.fileLength, 1)}` : ''
 		return {
 			value: String(file.id),
@@ -360,6 +366,9 @@ const messages = defineMessages({
 		id: 'app.curseforge.install.modpack.text',
 		defaultMessage: 'Created instance "{name}".',
 	},
+	releaseTag: { id: 'app.curseforge.release-type.release', defaultMessage: 'Release' },
+	betaTag: { id: 'app.curseforge.release-type.beta', defaultMessage: 'Beta' },
+	alphaTag: { id: 'app.curseforge.release-type.alpha', defaultMessage: 'Alpha' },
 })
 </script>
 

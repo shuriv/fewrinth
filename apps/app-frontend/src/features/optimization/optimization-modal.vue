@@ -23,22 +23,29 @@ const queryClient = useQueryClient()
 
 interface JvmPreset {
 	id: string
-	name: string
-	description: string
+	nameKey: 'presetZgcName' | 'presetAikarName' | 'presetShenandoahName' | 'presetDefaultName'
+	descKey: 'presetZgcDesc' | 'presetAikarDesc' | 'presetShenandoahDesc' | 'presetDefaultDesc'
 	args: string[]
 }
 
 interface PerfModDef {
 	projectId: string
 	name: string
-	role: string
+	roleKey:
+		| 'roleSodium'
+		| 'roleLithium'
+		| 'roleFerriteCore'
+		| 'roleImmediatelyFast'
+		| 'roleEntityCulling'
+		| 'roleModernFix'
+		| 'roleEmbeddium'
 }
 
 const JVM_PRESETS: JvmPreset[] = [
 	{
 		id: 'zgc',
-		name: 'ZGC Generational (Java 21+)',
-		description: 'Sub-millisecond GC pauses — best for Minecraft 1.20.5+ on Java 21+.',
+		nameKey: 'presetZgcName',
+		descKey: 'presetZgcDesc',
 		args: [
 			'-XX:+UseZGC',
 			'-XX:+ZGenerational',
@@ -48,8 +55,8 @@ const JVM_PRESETS: JvmPreset[] = [
 	},
 	{
 		id: 'aikar',
-		name: "Aikar's G1GC",
-		description: 'Battle-tested low-stutter G1GC tuning for modded packs (Java 17/21).',
+		nameKey: 'presetAikarName',
+		descKey: 'presetAikarDesc',
 		args: [
 			'-XX:+UseG1GC',
 			'-XX:+ParallelRefProcEnabled',
@@ -73,33 +80,33 @@ const JVM_PRESETS: JvmPreset[] = [
 	},
 	{
 		id: 'shenandoah',
-		name: 'Shenandoah GC',
-		description: 'Low-latency concurrent garbage collector for large modpacks.',
+		nameKey: 'presetShenandoahName',
+		descKey: 'presetShenandoahDesc',
 		args: ['-XX:+UseShenandoahGC', '-XX:ShenandoahGCMode=iu', '-XX:+AlwaysPreTouch'],
 	},
 	{
 		id: 'default',
-		name: 'Default (Reset flags)',
-		description: 'Clears custom instance JVM launch arguments.',
+		nameKey: 'presetDefaultName',
+		descKey: 'presetDefaultDesc',
 		args: [],
 	},
 ]
 
 const FABRIC_PERF_MODS: PerfModDef[] = [
-	{ projectId: 'AANobbMI', name: 'Sodium', role: 'Modern rendering engine (+2-4x FPS)' },
-	{ projectId: 'gvQqBUqZ', name: 'Lithium', role: 'Game physics, AI & chunk tick optimization' },
-	{ projectId: 'uXXizFIs', name: 'FerriteCore', role: 'Cuts RAM usage by 30–50%' },
-	{ projectId: '5ZwdcRci', name: 'ImmediatelyFast', role: 'Optimizes HUD, entities & particles' },
-	{ projectId: 'NNAgCjsB', name: 'Entity Culling', role: 'Skips rendering hidden entities' },
-	{ projectId: 'nmDcB62a', name: 'ModernFix', role: 'Faster startup & memory fixes' },
+	{ projectId: 'AANobbMI', name: 'Sodium', roleKey: 'roleSodium' },
+	{ projectId: 'gvQqBUqZ', name: 'Lithium', roleKey: 'roleLithium' },
+	{ projectId: 'uXXizFIs', name: 'FerriteCore', roleKey: 'roleFerriteCore' },
+	{ projectId: '5ZwdcRci', name: 'ImmediatelyFast', roleKey: 'roleImmediatelyFast' },
+	{ projectId: 'NNAgCjsB', name: 'Entity Culling', roleKey: 'roleEntityCulling' },
+	{ projectId: 'nmDcB62a', name: 'ModernFix', roleKey: 'roleModernFix' },
 ]
 
 const FORGE_PERF_MODS: PerfModDef[] = [
-	{ projectId: 'sk9rgfiA', name: 'Embeddium', role: 'Sodium port for Forge / NeoForge' },
-	{ projectId: 'uXXizFIs', name: 'FerriteCore', role: 'Cuts RAM usage by 30–50%' },
-	{ projectId: 'nmDcB62a', name: 'ModernFix', role: 'Faster startup & memory fixes' },
-	{ projectId: 'NNAgCjsB', name: 'Entity Culling', role: 'Skips rendering hidden entities' },
-	{ projectId: '5ZwdcRci', name: 'ImmediatelyFast', role: 'Optimizes HUD, entities & particles' },
+	{ projectId: 'sk9rgfiA', name: 'Embeddium', roleKey: 'roleEmbeddium' },
+	{ projectId: 'uXXizFIs', name: 'FerriteCore', roleKey: 'roleFerriteCore' },
+	{ projectId: 'nmDcB62a', name: 'ModernFix', roleKey: 'roleModernFix' },
+	{ projectId: 'NNAgCjsB', name: 'Entity Culling', roleKey: 'roleEntityCulling' },
+	{ projectId: '5ZwdcRci', name: 'ImmediatelyFast', roleKey: 'roleImmediatelyFast' },
 ]
 
 const modal = ref<InstanceType<typeof NewModal> | null>(null)
@@ -157,7 +164,7 @@ async function applyJvmPreset(preset: JvmPreset) {
 		addNotification({
 			type: 'success',
 			title: formatMessage(messages.jvmAppliedTitle),
-			text: preset.name,
+			text: formatMessage(messages[preset.nameKey]),
 		})
 	} catch (error) {
 		handleError(error as Error)
@@ -250,6 +257,66 @@ const messages = defineMessages({
 		id: 'app.optimization.mods.installed-text',
 		defaultMessage: 'Installed {count} optimization mod(s).',
 	},
+	presetZgcName: {
+		id: 'app.optimization.preset.zgc.name',
+		defaultMessage: 'ZGC Generational (Java 21+)',
+	},
+	presetZgcDesc: {
+		id: 'app.optimization.preset.zgc.description',
+		defaultMessage: 'Sub-millisecond GC pauses — best for Minecraft 1.20.5+ on Java 21+.',
+	},
+	presetAikarName: {
+		id: 'app.optimization.preset.aikar.name',
+		defaultMessage: "Aikar's G1GC",
+	},
+	presetAikarDesc: {
+		id: 'app.optimization.preset.aikar.description',
+		defaultMessage: 'Battle-tested low-stutter G1GC tuning for modded packs (Java 17/21).',
+	},
+	presetShenandoahName: {
+		id: 'app.optimization.preset.shenandoah.name',
+		defaultMessage: 'Shenandoah GC',
+	},
+	presetShenandoahDesc: {
+		id: 'app.optimization.preset.shenandoah.description',
+		defaultMessage: 'Low-latency concurrent garbage collector for large modpacks.',
+	},
+	presetDefaultName: {
+		id: 'app.optimization.preset.default.name',
+		defaultMessage: 'Default (Reset flags)',
+	},
+	presetDefaultDesc: {
+		id: 'app.optimization.preset.default.description',
+		defaultMessage: 'Clears custom instance JVM launch arguments.',
+	},
+	roleSodium: {
+		id: 'app.optimization.mod-role.sodium',
+		defaultMessage: 'Modern rendering engine (+2-4x FPS)',
+	},
+	roleLithium: {
+		id: 'app.optimization.mod-role.lithium',
+		defaultMessage: 'Game physics, AI & chunk tick optimization',
+	},
+	roleFerriteCore: {
+		id: 'app.optimization.mod-role.ferritecore',
+		defaultMessage: 'Cuts RAM usage by 30–50%',
+	},
+	roleImmediatelyFast: {
+		id: 'app.optimization.mod-role.immediatelyfast',
+		defaultMessage: 'Optimizes HUD, entities & particles',
+	},
+	roleEntityCulling: {
+		id: 'app.optimization.mod-role.entityculling',
+		defaultMessage: 'Skips rendering hidden entities',
+	},
+	roleModernFix: {
+		id: 'app.optimization.mod-role.modernfix',
+		defaultMessage: 'Faster startup & memory fixes',
+	},
+	roleEmbeddium: {
+		id: 'app.optimization.mod-role.embeddium',
+		defaultMessage: 'Sodium port for Forge / NeoForge',
+	},
 })
 </script>
 
@@ -276,8 +343,12 @@ const messages = defineMessages({
 						class="flex flex-col justify-between gap-2 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-3.5"
 					>
 						<div class="flex flex-col gap-1">
-							<span class="text-sm font-semibold text-contrast">{{ preset.name }}</span>
-							<span class="text-xs leading-relaxed text-secondary">{{ preset.description }}</span>
+							<span class="text-sm font-semibold text-contrast">
+								{{ formatMessage(messages[preset.nameKey]) }}
+							</span>
+							<span class="text-xs leading-relaxed text-secondary">
+								{{ formatMessage(messages[preset.descKey]) }}
+							</span>
 						</div>
 						<div class="flex justify-end pt-1">
 							<Button
@@ -335,7 +406,9 @@ const messages = defineMessages({
 								/>
 								<div class="flex flex-col">
 									<span class="text-sm font-semibold text-contrast">{{ mod.name }}</span>
-									<span class="text-xs text-secondary">{{ mod.role }}</span>
+									<span class="text-xs text-secondary">{{
+										formatMessage(messages[mod.roleKey])
+									}}</span>
 								</div>
 							</div>
 							<span

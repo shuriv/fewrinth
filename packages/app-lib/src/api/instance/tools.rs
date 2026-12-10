@@ -1,7 +1,8 @@
 //! Cross-instance comparison, selective file transfer, and global update checking.
 
 use super::content::{
-    get_content_items, refresh_content_updates, sync_content_files,
+    get_content_items, get_linked_modpack_content, refresh_content_updates,
+    sync_content_files,
 };
 use super::get::{get, list};
 use super::paths::get_full_path;
@@ -13,7 +14,7 @@ use async_walkdir::WalkDir;
 use futures::{StreamExt, stream};
 use path_util::SafeRelativeUtf8UnixPathBuf;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use tokio::fs;
 
@@ -195,7 +196,110 @@ async fn scan_config_files(
     map
 }
 
-/// Compares installed content and `config/` files between two instances.
+const CONTENT_SCAN_DIRS: &[(&str, ProjectType)] = &[
+    ("mods", ProjectType::Mod),
+    ("resourcepacks", ProjectType::ResourcePack),
+    ("shaderpacks", ProjectType::ShaderPack),
+    ("datapacks", ProjectType::DataPack),
+];
+
+fn normalize_rel_path(raw: &str) -> String {
+    raw.trim().replace('\\', "/").to_ascii_lowercase()
+}
+
+async fn scan_unindexed_content_entries(
+    instance_dir: &Path,
+    seen_paths: &mut HashSet<String>,
+) -> Vec<DiffContentEntry> {
+    let mut extras = Vec::new();
+    for (folder, project_type) in CONTENT_SCAN_DIRS {
+        let dir = instance_dir.join(folder);
+        let Ok(mut entries) = fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let Ok(ft) = entry.file_type().await else {
+                continue;
+            };
+            if !ft.is_file() {
+                continue;
+            }
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            if file_name.starts_with('.') || file_name.ends_with(".bak") {
+                continue;
+            }
+            let rel_path = format!("{folder}/{file_name}");
+            let norm = normalize_rel_path(&rel_path);
+            if !seen_paths.insert(norm) {
+                continue;
+            }
+            let enabled = !file_name.ends_with(".disabled");
+            let clean_name = file_name.trim_end_matches(".disabled");
+            let display_name = clean_name
+                .strip_suffix(".jar")
+                .or_else(|| clean_name.strip_suffix(".zip"))
+                .unwrap_or(clean_name)
+                .to_string();
+            let size = entry.metadata().await.map(|m| m.len()).unwrap_or(0);
+            let key = format!(
+                "file:{project_type:?}:{}",
+                clean_name.to_ascii_lowercase()
+            );
+            extras.push(DiffContentEntry {
+                key,
+                name: display_name,
+                file_name,
+                file_path: rel_path,
+                project_type: *project_type,
+                project_id: None,
+                version_id: None,
+                version_number: None,
+                icon_url: None,
+                enabled,
+                size,
+            });
+        }
+    }
+    extras
+}
+
+async fn collect_all_diff_items(
+    instance_id: &str,
+    instance_dir: &Path,
+) -> Result<Vec<DiffContentEntry>> {
+    let (user_res, modpack_res) = tokio::join!(
+        get_content_items(instance_id, None),
+        get_linked_modpack_content(instance_id, None),
+    );
+
+    let mut combined: Vec<ContentItem> = user_res?;
+    match modpack_res {
+        Ok(modpack_items) => combined.extend(modpack_items),
+        Err(err) => {
+            tracing::warn!(
+                "Failed to load linked modpack content for diff on {instance_id}: {err}"
+            );
+        }
+    }
+
+    let mut seen_paths = HashSet::new();
+    let mut entries = Vec::with_capacity(combined.len());
+    for item in combined {
+        let norm = normalize_rel_path(&item.file_path);
+        if !norm.is_empty() && !seen_paths.insert(norm) {
+            continue;
+        }
+        entries.push(to_diff_entry(item));
+    }
+
+    let extras =
+        scan_unindexed_content_entries(instance_dir, &mut seen_paths).await;
+    entries.extend(extras);
+    Ok(entries)
+}
+
+/// Compares installed content (including linked/imported Modrinth & CurseForge
+/// modpack items) and `config/` files between two instances.
 pub async fn diff_instances(
     left_id: &str,
     right_id: &str,
@@ -214,22 +318,21 @@ pub async fn diff_instances(
         ErrorKind::UnmanagedInstanceError(right_id.to_string())
     })?;
 
-    let (left_items, right_items, left_dir, right_dir) = tokio::try_join!(
-        get_content_items(left_id, None),
-        get_content_items(right_id, None),
-        get_full_path(left_id),
-        get_full_path(right_id),
+    let (left_dir, right_dir) =
+        tokio::try_join!(get_full_path(left_id), get_full_path(right_id))?;
+
+    let (left_items, right_items) = tokio::try_join!(
+        collect_all_diff_items(left_id, &left_dir),
+        collect_all_diff_items(right_id, &right_dir),
     )?;
 
     let mut left_map: HashMap<String, DiffContentEntry> = HashMap::new();
-    for item in left_items {
-        let entry = to_diff_entry(item);
+    for entry in left_items {
         left_map.insert(entry.key.clone(), entry);
     }
 
     let mut right_map: HashMap<String, DiffContentEntry> = HashMap::new();
-    for item in right_items {
-        let entry = to_diff_entry(item);
+    for entry in right_items {
         right_map.insert(entry.key.clone(), entry);
     }
 

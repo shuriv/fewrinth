@@ -398,6 +398,75 @@
   "console.actions.share": {
     "defaultMessage": "Share"
   },
+  "console.crash.problems-detected": {
+    "defaultMessage": "{count, plural, one {# problem detected} other {# problems detected}}"
+  },
+  "console.delete-log.failed": {
+    "defaultMessage": "Failed to delete log file"
+  },
+  "console.delete-log.header": {
+    "defaultMessage": "Delete log file"
+  },
+  "console.delete-log.irreversible.body": {
+    "defaultMessage": "Deleting this log file cannot be undone. Are you sure you want to continue?"
+  },
+  "console.delete-log.irreversible.header": {
+    "defaultMessage": "This is irreversible"
+  },
+  "console.error.unknown": {
+    "defaultMessage": "Unknown error."
+  },
+  "console.filter.all": {
+    "defaultMessage": "All"
+  },
+  "console.filter.debug": {
+    "defaultMessage": "Debug"
+  },
+  "console.filter.error": {
+    "defaultMessage": "Error"
+  },
+  "console.filter.info": {
+    "defaultMessage": "Info"
+  },
+  "console.filter.trace": {
+    "defaultMessage": "Trace"
+  },
+  "console.filter.warn": {
+    "defaultMessage": "Warn"
+  },
+  "console.input.disabled": {
+    "defaultMessage": "Command input disabled"
+  },
+  "console.input.server-not-running": {
+    "defaultMessage": "Server is not running"
+  },
+  "console.search-logs": {
+    "defaultMessage": "Search logs"
+  },
+  "console.share-logs.failed": {
+    "defaultMessage": "Failed to share logs"
+  },
+  "console.share-logs.header": {
+    "defaultMessage": "Share Logs"
+  },
+  "console.terminal.empty-instance-line-1": {
+    "defaultMessage": "Start your instance in the top right to start"
+  },
+  "console.terminal.empty-instance-line-2": {
+    "defaultMessage": "receiving live logs!"
+  },
+  "console.terminal.empty-server-line-1": {
+    "defaultMessage": "Welcome to your server!"
+  },
+  "console.terminal.empty-server-line-2": {
+    "defaultMessage": "Press the start button to start your server!"
+  },
+  "console.terminal.scroll-to-bottom": {
+    "defaultMessage": "Scroll to bottom"
+  },
+  "console.terminal.send-command": {
+    "defaultMessage": "Send a command"
+  },
   "content-type.content.lowercase": {
     "defaultMessage": "content"
   },
@@ -2014,6 +2083,9 @@
   },
   "filter-bar.select-all": {
     "defaultMessage": "Select all"
+  },
+  "filter.pills.all": {
+    "defaultMessage": "All"
   },
   "form.label.address-line": {
     "defaultMessage": "Address line"
@@ -4349,6 +4421,9 @@
   "project.about.tags.title": {
     "defaultMessage": "Tags"
   },
+  "project.card.by-author-prefix": {
+    "defaultMessage": "by"
+  },
   "project.disclosure.advertising.title": {
     "defaultMessage": "Contains advertising"
   },
@@ -5257,6 +5332,27 @@
   },
   "search.server_content_type.vanilla": {
     "defaultMessage": "Vanilla"
+  },
+  "search.sort.downloads": {
+    "defaultMessage": "Downloads"
+  },
+  "search.sort.follows": {
+    "defaultMessage": "Followers"
+  },
+  "search.sort.newest": {
+    "defaultMessage": "Date published"
+  },
+  "search.sort.players": {
+    "defaultMessage": "Players"
+  },
+  "search.sort.relevance": {
+    "defaultMessage": "Relevance"
+  },
+  "search.sort.updated": {
+    "defaultMessage": "Date updated"
+  },
+  "search.sort.verified-plays": {
+    "defaultMessage": "Verified plays"
   },
   "server.settings.sharing.invites-error": {
     "defaultMessage": "Failed to load active invites"

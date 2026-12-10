@@ -17,7 +17,12 @@
 				/>
 			</Transition>
 			<div v-if="!isAtBottom" class="absolute bottom-4 right-4 z-10">
-				<IconButton size="xl" label="Scroll to bottom" class="!shadow-2xl" @click="scrollToBottom">
+				<IconButton
+					size="xl"
+					:label="formatMessage(messages.scrollToBottom)"
+					class="!shadow-2xl"
+					@click="scrollToBottom"
+				>
 					<ChevronDownIcon />
 				</IconButton>
 			</div>
@@ -31,7 +36,11 @@
 				v-model="commandInput"
 				v-tooltip="disableInput ? disableInputTooltip : undefined"
 				:icon="TerminalSquareIcon"
-				:placeholder="disableInput ? disabledInputPlaceholder : 'Send a command'"
+				:placeholder="
+					disableInput
+						? (disabledInputPlaceholder ?? formatMessage(messages.serverNotRunning))
+						: formatMessage(messages.sendCommand)
+				"
 				:disabled="disableInput"
 				wrapper-class="w-full"
 				size="medium"
@@ -48,7 +57,35 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { IconButton } from '#ui/components/base/buttons'
 import Input from '#ui/components/base/inputs/Input.vue'
+import { defineMessages, useVIntl } from '#ui/composables/i18n'
 import { useTerminal } from '#ui/composables/terminal'
+
+const { formatMessage } = useVIntl()
+
+const messages = defineMessages({
+	scrollToBottom: { id: 'console.terminal.scroll-to-bottom', defaultMessage: 'Scroll to bottom' },
+	sendCommand: { id: 'console.terminal.send-command', defaultMessage: 'Send a command' },
+	serverNotRunning: {
+		id: 'console.input.server-not-running',
+		defaultMessage: 'Server is not running',
+	},
+	emptyServerLine1: {
+		id: 'console.terminal.empty-server-line-1',
+		defaultMessage: 'Welcome to your server!',
+	},
+	emptyServerLine2: {
+		id: 'console.terminal.empty-server-line-2',
+		defaultMessage: 'Press the start button to start your server!',
+	},
+	emptyInstanceLine1: {
+		id: 'console.terminal.empty-instance-line-1',
+		defaultMessage: 'Start your instance in the top right to start',
+	},
+	emptyInstanceLine2: {
+		id: 'console.terminal.empty-instance-line-2',
+		defaultMessage: 'receiving live logs!',
+	},
+})
 
 const props = withDefaults(
 	defineProps<{
@@ -68,7 +105,7 @@ const props = withDefaults(
 		showInput: false,
 		disableInput: false,
 		disableInputTooltip: undefined,
-		disabledInputPlaceholder: 'Server is not running',
+		disabledInputPlaceholder: undefined,
 		fullscreen: false,
 		emptyStateType: undefined,
 		loading: false,
@@ -86,19 +123,21 @@ const FROG = [
 	'\x1B[32m   ~~  ~~  ~~\x1B[37m',
 ]
 
-const EMPTY_STATE_BUBBLES: Record<string, string[]> = {
-	server: [
-		'   __________________________________________________',
-		' /  Welcome to your \x1B[32mModrinth Server\x1B[37m!                  \\',
-		'|   Press the green start button to start your server! |',
-		' \\____________________________________________________/',
-	],
-	instance: [
-		'   _____________________________________________________________',
-		' /  Start your instance in the top right to start               \\',
-		'|   receiving live logs!                                        |',
-		' \\_____________________________________________________________/',
-	],
+function buildEmptyBubble(type: 'server' | 'instance'): string[] {
+	const line1 =
+		type === 'server'
+			? formatMessage(messages.emptyServerLine1)
+			: formatMessage(messages.emptyInstanceLine1)
+	const line2 =
+		type === 'server'
+			? formatMessage(messages.emptyServerLine2)
+			: formatMessage(messages.emptyInstanceLine2)
+	const width = Math.max(line1.length, line2.length) + 4
+	const top = `   ${'_'.repeat(width)}`
+	const bottom = ` \\${'_'.repeat(width + 2)}/`
+	const pad1 = ' '.repeat(Math.max(0, width - line1.length - 1))
+	const pad2 = ' '.repeat(Math.max(0, width - line2.length - 1))
+	return [top, ` /  ${line1}${pad1}\\`, `|   ${line2}${pad2}|`, bottom]
 }
 
 const emit = defineEmits<{
@@ -139,11 +178,9 @@ const {
 function writeEmptyState() {
 	if (!terminal.value || !props.emptyStateType) return
 	terminal.value.reset()
-	const bubble = EMPTY_STATE_BUBBLES[props.emptyStateType]
-	if (bubble) {
-		for (const line of [...bubble, ...FROG]) {
-			terminal.value.writeln(line)
-		}
+	const bubble = buildEmptyBubble(props.emptyStateType)
+	for (const line of [...bubble, ...FROG]) {
+		terminal.value.writeln(line)
 	}
 	showingEmptyState.value = true
 }

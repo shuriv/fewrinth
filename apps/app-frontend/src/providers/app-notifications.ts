@@ -1,9 +1,12 @@
 import {
 	AbstractWebNotificationManager,
+	commonMessages,
 	type NotificationPanelLocation,
 	type WebNotification,
 } from '@modrinth/ui'
 import { type Ref, ref } from 'vue'
+
+import i18n from '@/i18n.config'
 
 export class AppNotificationManager extends AbstractWebNotificationManager {
 	private readonly state: Ref<WebNotification[]>
@@ -13,6 +16,13 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 		super()
 		this.state = ref<WebNotification[]>([])
 		this.locationState = ref<NotificationPanelLocation>('right')
+	}
+
+	protected override getErrorTitle(): string {
+		const translated = i18n.global.t(commonMessages.errorNotificationTitle.id)
+		return translated && translated !== commonMessages.errorNotificationTitle.id
+			? translated
+			: commonMessages.errorNotificationTitle.defaultMessage
 	}
 
 	public getNotificationLocation(): NotificationPanelLocation {

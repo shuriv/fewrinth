@@ -60,9 +60,42 @@ const activeFilterSelection = computed<FilterValue[]>({
 const sortOptions = computed<ComboboxOption<SortType>[]>(() =>
 	ctx.effectiveSortTypes.value.map((st) => ({
 		value: st,
-		label: st.display,
+		label: formatSortDisplay(st),
 	})),
 )
+
+const sortTypeMessages = defineMessages({
+	relevance: { id: 'search.sort.relevance', defaultMessage: 'Relevance' },
+	downloads: { id: 'search.sort.downloads', defaultMessage: 'Downloads' },
+	follows: { id: 'search.sort.follows', defaultMessage: 'Followers' },
+	newest: { id: 'search.sort.newest', defaultMessage: 'Date published' },
+	updated: { id: 'search.sort.updated', defaultMessage: 'Date updated' },
+	verifiedPlays: { id: 'search.sort.verified-plays', defaultMessage: 'Verified plays' },
+	players: { id: 'search.sort.players', defaultMessage: 'Players' },
+})
+
+function formatSortDisplay(sortType: SortType): string {
+	switch (sortType.name) {
+		case 'relevance':
+			return formatMessage(sortTypeMessages.relevance)
+		case 'downloads':
+			return formatMessage(sortTypeMessages.downloads)
+		case 'follows':
+			return formatMessage(sortTypeMessages.follows)
+		case 'newest':
+		case 'date_created':
+			return formatMessage(sortTypeMessages.newest)
+		case 'updated':
+		case 'date_modified':
+			return formatMessage(sortTypeMessages.updated)
+		case 'minecraft_java_server.verified_plays_2w':
+			return formatMessage(sortTypeMessages.verifiedPlays)
+		case 'minecraft_java_server.ping.data.players_online':
+			return formatMessage(sortTypeMessages.players)
+		default:
+			return sortType.display
+	}
+}
 
 const maxResultsOptions = computed<ComboboxOption<number>[]>(() =>
 	(ctx.maxResultsOptions?.value ?? [5, 10, 15, 20, 50, 100]).map((n) => ({

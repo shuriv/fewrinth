@@ -7,7 +7,15 @@ import {
 	TextSearchIcon,
 	WrenchIcon,
 } from '@modrinth/assets'
-import { Admonition, Button, ButtonLink, Collapsible, NewModal } from '@modrinth/ui'
+import {
+	Admonition,
+	Button,
+	ButtonLink,
+	Collapsible,
+	defineMessages,
+	NewModal,
+	useVIntl,
+} from '@modrinth/ui'
 import { computed, ref } from 'vue'
 
 import { handleSevereError } from '@/composables/use-error.js'
@@ -15,11 +23,68 @@ import { injectMinecraftAccounts } from '@/features/minecraft-accounts/context'
 import { openExternalUrl } from '@/platform/external-links'
 import { useCopyAsPaste } from '@/shared/composables/use-copy-as-paste'
 
-import { type MinecraftAuthError, minecraftAuthErrors } from './minecraft-auth-errors'
+import { getMinecraftAuthError, type MinecraftAuthError } from './minecraft-auth-errors'
+
+const { formatMessage, locale } = useVIntl()
+
+const messages = defineMessages({
+	header: { id: 'app.mc-auth-error.header', defaultMessage: 'Sign in Failed' },
+	admonitionBody: {
+		id: 'app.mc-auth-error.admonition',
+		defaultMessage:
+			"We couldn't sign you into your Microsoft account. This may be due to account restrictions or regional limitations.",
+	},
+	whatHappenedHeading: {
+		id: 'app.mc-auth-error.what-happened',
+		defaultMessage: 'What we think happened',
+	},
+	howToFixHeading: {
+		id: 'app.mc-auth-error.how-to-fix',
+		defaultMessage: 'How to fix it',
+	},
+	unknownErrorHeading: {
+		id: 'app.mc-auth-error.unknown.heading',
+		defaultMessage: 'Unknown error',
+	},
+	unknownErrorBody1: {
+		id: 'app.mc-auth-error.unknown.body-1',
+		defaultMessage:
+			"We don't recognize this error and can't recommend specific steps to resolve it.",
+	},
+	unknownErrorBody2: {
+		id: 'app.mc-auth-error.unknown.body-2',
+		defaultMessage:
+			'Try signing in on minecraft.net or contact support with the debug details below.',
+	},
+	contactSupport: {
+		id: 'app.mc-auth-error.contact-support',
+		defaultMessage: 'Contact support',
+	},
+	signInAgain: {
+		id: 'app.mc-auth-error.sign-in-again',
+		defaultMessage: 'Sign in again',
+	},
+	debugInformation: {
+		id: 'app.error-modal.debug-info.heading',
+		defaultMessage: 'Debug information',
+	},
+	inspectDebugInfo: {
+		id: 'app.error.inspect-debug-info',
+		defaultMessage: 'Inspect debug info',
+	},
+	copiedDebugInfo: {
+		id: 'app.error.copied-debug-info',
+		defaultMessage: 'Copied',
+	},
+	noErrorMessage: { id: 'app.error-modal.no-message', defaultMessage: 'No error message.' },
+})
 
 const modal = ref<InstanceType<typeof NewModal>>()
 const rawError = ref<string>('')
-const matchedError = ref<MinecraftAuthError | null>(null)
+const errorCode = ref<string | undefined>(undefined)
+const matchedError = computed<MinecraftAuthError | null>(() =>
+	errorCode.value ? getMinecraftAuthError(errorCode.value, locale.value) : null,
+)
 const debugCollapsed = ref(true)
 const copied = ref(false)
 const copying = ref(false)
@@ -29,9 +94,7 @@ const loadingSignIn = ref(false)
 
 function show(errorVal: { message?: string; code?: string }) {
 	rawError.value = errorVal?.message ?? String(errorVal)
-
-	matchedError.value = (errorVal?.code && minecraftAuthErrors[errorVal.code]) || null
-
+	errorCode.value = errorVal?.code
 	debugCollapsed.value = true
 	modal.value?.show()
 }
@@ -57,7 +120,7 @@ async function signInAgain() {
 	}
 }
 
-const debugInfo = computed(() => rawError.value || 'No error message.')
+const debugInfo = computed(() => rawError.value || formatMessage(messages.noErrorMessage))
 
 async function inspectDebugInfo(text: string) {
 	copying.value = true
@@ -75,27 +138,24 @@ async function inspectDebugInfo(text: string) {
 </script>
 
 <template>
-	<NewModal ref="modal" header="Sign in Failed" :max-width="'548px'">
+	<NewModal ref="modal" :header="formatMessage(messages.header)" :max-width="'548px'">
 		<div class="flex flex-col gap-6">
-			<Admonition
-				type="warning"
-				body="	We couldn't sign you into your Microsoft account. This may be due to account restrictions or
-				regional limitations."
-			>
-			</Admonition>
+			<Admonition type="warning" :body="formatMessage(messages.admonitionBody)" />
 
 			<!-- Matched error details -->
 			<div class="bg-surface-2 rounded-2xl p-4 px-5 flex flex-col gap-3">
 				<template v-if="matchedError">
 					<div class="flex flex-col gap-1.5">
-						<h3 class="text-base font-bold m-0">What we think happened</h3>
+						<h3 class="text-base font-bold m-0">
+							{{ formatMessage(messages.whatHappenedHeading) }}
+						</h3>
 						<p class="text-sm text-secondary m-0">
 							{{ matchedError.whatHappened }}
 						</p>
 					</div>
 
 					<div class="flex flex-col gap-1.5">
-						<h3 class="text-base font-bold m-0">How to fix it</h3>
+						<h3 class="text-base font-bold m-0">{{ formatMessage(messages.howToFixHeading) }}</h3>
 						<ol class="list-none flex flex-col gap-2 m-0 pl-0">
 							<li
 								v-for="(step, index) in matchedError.stepsToFix"
@@ -118,19 +178,14 @@ async function inspectDebugInfo(text: string) {
 				</template>
 				<template v-else>
 					<div class="flex flex-col gap-1.5">
-						<h3 class="text-base font-bold m-0">Unknown error</h3>
+						<h3 class="text-base font-bold m-0">
+							{{ formatMessage(messages.unknownErrorHeading) }}
+						</h3>
 						<p class="text-sm text-secondary m-0">
-							We don’t recognize this error and can’t recommend specific steps to resolve it.
+							{{ formatMessage(messages.unknownErrorBody1) }}
 						</p>
 						<p class="text-sm text-secondary m-0">
-							Try visiting
-							<a
-								class="text-info font-medium underline hover:underline"
-								href="https://www.minecraft.net/en-us/login"
-								>Minecraft Login</a
-							>
-							and signing in, as it may prompt you with the necessary steps. You can also contact
-							support and we can look into it further.
+							{{ formatMessage(messages.unknownErrorBody2) }}
 						</p>
 					</div>
 				</template>
@@ -143,7 +198,7 @@ async function inspectDebugInfo(text: string) {
 					class="flex-1"
 					@click="modal?.hide()"
 				>
-					<MessagesSquareIcon /> Contact support
+					<MessagesSquareIcon /> {{ formatMessage(messages.contactSupport) }}
 				</ButtonLink>
 				<Button
 					type="colored"
@@ -152,7 +207,7 @@ async function inspectDebugInfo(text: string) {
 					class="flex-1"
 					@click="signInAgain"
 				>
-					<LogInIcon /> Sign in again
+					<LogInIcon /> {{ formatMessage(messages.signInAgain) }}
 				</Button>
 			</div>
 
@@ -167,7 +222,7 @@ async function inspectDebugInfo(text: string) {
 					>
 						<span class="flex items-center gap-2 text-contrast font-extrabold m-0">
 							<WrenchIcon class="h-4 w-4" />
-							Debug information
+							{{ formatMessage(messages.debugInformation) }}
 						</span>
 						<DropdownIcon
 							class="h-5 w-5 text-secondary transition-transform"
@@ -190,7 +245,7 @@ async function inspectDebugInfo(text: string) {
 							>
 								<CheckIcon v-if="copied" />
 								<TextSearchIcon v-else />
-								{{ copied ? 'Copied' : 'Inspect debug info' }}
+								{{ formatMessage(copied ? messages.copiedDebugInfo : messages.inspectDebugInfo) }}
 							</Button>
 						</div>
 					</Collapsible>

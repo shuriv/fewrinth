@@ -57,6 +57,10 @@ export abstract class AbstractWebNotificationManager {
 		return newNotification
 	}
 
+	protected getErrorTitle(): string {
+		return 'An error occurred'
+	}
+
 	/**
 	 * Query cancellations (e.g. navigating away mid-fetch) are ignored, as they are not user-facing failures.
 	 *
@@ -67,7 +71,7 @@ export abstract class AbstractWebNotificationManager {
 
 		console.error(error)
 		this.addNotification({
-			title: 'An error occurred',
+			title: this.getErrorTitle(),
 			text: error.message ?? error,
 			type: 'error',
 		})

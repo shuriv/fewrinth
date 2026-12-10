@@ -1580,9 +1580,6 @@
   "app.navigation.home": {
     "message": "Startpagina"
   },
-  "app.navigation.next-image": {
-    "message": "Volgende afbeelding"
-  },
   "app.news.title": {
     "message": "Nieuws"
   },

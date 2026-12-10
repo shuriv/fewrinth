@@ -107,6 +107,7 @@ import { maxMemoryQueryOptions } from '@/features/java/queries'
 import SharedInstanceLockNotice from '@/features/library/shared-instances/shared-instance-lock-notice.vue'
 import SharedInstanceModals from '@/features/library/shared-instances/shared-instance-modals.vue'
 import { provideMinecraftAccounts } from '@/features/minecraft-accounts/context'
+import LeftSidebarMinecraftAccount from '@/features/minecraft-accounts/left-sidebar-account.vue'
 import AppSettingsModal from '@/features/settings/app-settings-modal/index.vue'
 import { provideSettingsActions } from '@/features/settings/settings-actions'
 import NewUpdateModal from '@/features/updates/new-update-modal/index.vue'
@@ -205,24 +206,140 @@ const breadcrumbManager = createBreadcrumbManager()
 provideBreadcrumbManager(breadcrumbManager)
 
 const APP_LEFT_NAV_WIDTH = '4rem'
-const APP_SIDEBAR_WIDTH = 300
+const SIDEBAR_DEFAULT_WIDTH = 300
+const SIDEBAR_MIN_WIDTH = 220
+const SIDEBAR_MAX_WIDTH = 440
+const SIDEBAR_WIDTH_STORAGE_KEY = 'fewrinth:right-sidebar-width'
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'fewrinth:right-sidebar-collapsed'
+
+function loadStoredSidebarWidth() {
+	try {
+		const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY))
+		if (Number.isFinite(raw) && raw >= SIDEBAR_MIN_WIDTH && raw <= SIDEBAR_MAX_WIDTH) {
+			return Math.round(raw)
+		}
+	} catch {
+		// ignore storage errors
+	}
+	return SIDEBAR_DEFAULT_WIDTH
+}
+
+function loadStoredSidebarCollapsed() {
+	try {
+		return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true'
+	} catch {
+		return false
+	}
+}
+
 const credentials = ref()
 const storedModrinthAccounts = ref([])
 let credentialsRefreshId = 0
-const sidebarToggled = ref(true)
+const rightSidebarWidth = ref(loadStoredSidebarWidth())
+const rightSidebarCollapsed = ref(loadStoredSidebarCollapsed())
+const dragSidebarWidth = ref(null)
+
+function persistSidebarState() {
+	try {
+		localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(rightSidebarWidth.value))
+		localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(rightSidebarCollapsed.value))
+	} catch {
+		// ignore storage errors
+	}
+}
+
+function toggleRightSidebar() {
+	rightSidebarCollapsed.value = !rightSidebarCollapsed.value
+	persistSidebarState()
+}
+
+function onSidebarResize(width) {
+	dragSidebarWidth.value = width
+}
+
+function onSidebarResizeEnd(finalWidth, collapsed) {
+	dragSidebarWidth.value = null
+	if (Number.isFinite(finalWidth) && finalWidth >= SIDEBAR_MIN_WIDTH) {
+		rightSidebarWidth.value = Math.round(
+			Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, finalWidth)),
+		)
+	}
+	rightSidebarCollapsed.value = collapsed
+	persistSidebarState()
+}
+
+function onSidebarResetWidth() {
+	rightSidebarWidth.value = SIDEBAR_DEFAULT_WIDTH
+	rightSidebarCollapsed.value = false
+	persistSidebarState()
+}
+
+function startExpandSidebarFromEdge(event) {
+	if (event.button !== 0) return
+	event.preventDefault()
+	const startX = event.clientX
+	let dragged = false
+	document.body.classList.add('select-none', 'cursor-col-resize')
+
+	function handleMove(moveEvent) {
+		const raw = window.innerWidth - moveEvent.clientX
+		if (Math.abs(moveEvent.clientX - startX) > 4) {
+			dragged = true
+		}
+		const maxAllowed = Math.min(
+			SIDEBAR_MAX_WIDTH,
+			Math.max(SIDEBAR_MIN_WIDTH, window.innerWidth - 520),
+		)
+		if (raw >= 140) {
+			dragSidebarWidth.value = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxAllowed, raw)))
+		} else {
+			dragSidebarWidth.value = 0
+		}
+	}
+
+	function handleUp(upEvent) {
+		window.removeEventListener('pointermove', handleMove)
+		window.removeEventListener('pointerup', handleUp)
+		window.removeEventListener('pointercancel', handleUp)
+		document.body.classList.remove('select-none', 'cursor-col-resize')
+
+		const raw = window.innerWidth - upEvent.clientX
+		dragSidebarWidth.value = null
+		if (!dragged || raw >= 140) {
+			if (dragged && raw >= 140) {
+				const maxAllowed = Math.min(
+					SIDEBAR_MAX_WIDTH,
+					Math.max(SIDEBAR_MIN_WIDTH, window.innerWidth - 520),
+				)
+				rightSidebarWidth.value = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxAllowed, raw)))
+			}
+			rightSidebarCollapsed.value = false
+			persistSidebarState()
+		}
+	}
+
+	window.addEventListener('pointermove', handleMove)
+	window.addEventListener('pointerup', handleUp)
+	window.addEventListener('pointercancel', handleUp)
+}
+
 watch(
 	() => appSettings.toggleSidebar,
 	(toggleSidebar) => {
-		sidebarToggled.value = !toggleSidebar
+		if (toggleSidebar) {
+			rightSidebarCollapsed.value = true
+			persistSidebarState()
+		}
 	},
 )
-const forceSidebar = computed(
-	() =>
-		route.path.startsWith('/browse') ||
-		route.path.startsWith('/project') ||
-		route.path.startsWith('/user'),
+const activeSidebarWidth = computed(() =>
+	dragSidebarWidth.value !== null
+		? dragSidebarWidth.value
+		: rightSidebarCollapsed.value
+			? 0
+			: rightSidebarWidth.value,
 )
-const sidebarVisible = computed(() => sidebarToggled.value || forceSidebar.value)
+const sidebarVisible = computed(() => activeSidebarWidth.value > 0)
 const hostingRouteActive = computed(() => route.path.startsWith('/hosting'))
 const hostingUpdateRequired = computed(
 	() =>
@@ -285,7 +402,7 @@ providePageContext({
 	adConsentAvailable,
 	floatingActionBarOffsets: {
 		left: ref(APP_LEFT_NAV_WIDTH),
-		right: computed(() => (sidebarVisible.value ? `${APP_SIDEBAR_WIDTH}px` : '0px')),
+		right: computed(() => `${activeSidebarWidth.value}px`),
 	},
 	featureFlags: {
 		serverRamAsBytesAlwaysOn: computed(() =>
@@ -1934,6 +2051,10 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			>
 				<SettingsIcon />
 			</NavButton>
+			<LeftSidebarMinecraftAccount
+				v-if="!sidebarVisible"
+				:account-state="sidebar?.minecraftAccountsState ?? null"
+			/>
 			<IconButton
 				v-if="credentials === undefined"
 				v-tooltip.right="profileButtonTooltip"
@@ -2002,9 +2123,9 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		<AppTitleBar
 			:can-navigate-back="canNavigateBack"
 			:can-navigate-forward="canNavigateForward"
-			:show-sidebar-toggle="!forceSidebar && appSettings.toggleSidebar"
-			:sidebar-toggled="sidebarToggled"
-			@toggle-sidebar="sidebarToggled = !sidebarToggled"
+			:show-sidebar-toggle="true"
+			:sidebar-toggled="sidebarVisible"
+			@toggle-sidebar="toggleRightSidebar"
 		/>
 	</div>
 	<div
@@ -2013,6 +2134,10 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		:class="{
 			'sidebar-enabled': sidebarVisible,
 			'disable-advanced-rendering': !appTheme.advancedRendering,
+		}"
+		:style="{
+			'--right-bar-width': `${activeSidebarWidth}px`,
+			gridTemplateColumns: activeSidebarWidth > 0 ? `1fr ${activeSidebarWidth}px` : '1fr 0px',
 		}"
 	>
 		<div class="app-viewport flex-grow router-view">
@@ -2073,8 +2198,21 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			:has-plus="hasPlus"
 			:show-ad="showAd"
 			:visible="sidebarVisible"
+			:width="activeSidebarWidth"
 			:request-sign-in="() => requestSignIn()"
+			@resize="onSidebarResize"
+			@resize-end="onSidebarResizeEnd"
+			@reset-width="onSidebarResetWidth"
 		/>
+		<div
+			v-if="!sidebarVisible"
+			class="group fixed top-[var(--top-bar-height)] right-0 bottom-0 z-30 flex w-2 cursor-col-resize items-center justify-end"
+			@pointerdown="startExpandSidebarFromEdge"
+		>
+			<div
+				class="h-16 w-1 rounded-l-full bg-transparent transition-colors duration-150 group-hover:bg-brand/70"
+			/>
+		</div>
 	</div>
 	<I18nDebugPanel />
 	<NotificationPanel :has-sidebar="sidebarVisible" />
@@ -2181,11 +2319,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 
 	display: grid;
 	grid-template-columns: 1fr 0px;
-	// transition: grid-template-columns 0.4s ease-in-out;
-
-	&.sidebar-enabled {
-		grid-template-columns: 1fr 300px;
-	}
 }
 
 .loading-indicator-container {

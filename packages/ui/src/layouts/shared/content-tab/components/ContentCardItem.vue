@@ -635,7 +635,7 @@ const installTooltip = computed(() => {
 			<TeleportOverflowMenu
 				v-if="overflowOptions?.length"
 				type="quiet"
-				label="More options"
+				:label="formatMessage(commonMessages.moreOptionsButton)"
 				:options="overflowOptions"
 				:disabled="isDisabled"
 			>

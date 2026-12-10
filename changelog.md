@@ -9,6 +9,23 @@ version with a Fewrinth suffix.
 Upstream Modrinth App release notes are available on the
 [Modrinth changelog](https://modrinth.com/news/changelog?filter=app).
 
+## [0.25.1] - 2026-12-11
+
+### Added
+
+- **Resizable & Collapsible Right Sidebar + Left-Sidebar Account Switcher**: drag the left border of the right sidebar to smoothly resize it (`220–440 px`, double-click to reset) or drag past the threshold / click the top-bar panel button to hide the right sidebar completely (`0 px`). When hidden, the Minecraft account switcher automatically moves into the left rail as an avatar icon with a full account-switching popover, and a right-edge handle lets you drag the sidebar back open anytime.
+- **Full Modpack Comparison (`Modrinth` & `CurseForge`)**: instance comparison now includes linked Modrinth modpack items, imported CurseForge modpack items, and any unindexed files under `mods/`, `resourcepacks/`, `shaderpacks/`, and `datapacks/` so downloaded modpacks (such as Fabulously Optimized or CurseForge packs) can be diffed and transferred cleanly against any other instance.
+
+### Changed
+
+- **Redesigned Downloads Settings (Hidden by Default)**: the settings panel on `/downloads` is now collapsed by default and rebuilt with a clean two-card layout, native Modrinth `<Slider>` for concurrent downloads, cohesive inline bandwidth presets + custom `МБ/с` input, and localized units (`МБ/с`, `Б/с`).
+- **"Recent" ("Недавнее") Collapsed by Default**: the Jump Back In / Recent section on the Home page now starts collapsed by default.
+
+### Fixed
+
+- **Reliable Russian News Translation**: switched the primary news translator to MyMemory API (with Google Translate fallback, gentle concurrency, HTML-entity decoding, warning filtering, and refreshed TanStack Query caching) so sidebar news articles translate cleanly even on VPN/shared IPs where Google returns HTTP 429 CAPTCHA responses.
+- **Complete Russian Localization Pass**: localized remaining hardcoded English UI text across Browse sort options (`По релевантности`, `По загрузкам`, ...), project author prefix (`от`), filter pills (`Все`), loading indicators (`Загрузка`), console & logs (`Текущий лог`, search/filter/share/delete/terminal bubbles), instance header badges/tooltips/playtime units, JVM optimization presets & perf mod descriptions, CurseForge release tags (`Релиз`/`Бета`/`Альфа`), World Manager game modes (`Выживание`/`Творческий`/`Приключение`/`Наблюдатель`), toast error titles (`Произошла ошибка`), `ErrorModal`, `MinecraftAuthErrorModal`, `AddContentButton`, `URLConfirmModal`, window controls, feature-flag settings, and live RAM badge (`ГБ`).
+
 ## [0.25.0] - 2026-12-10
 
 ### Added

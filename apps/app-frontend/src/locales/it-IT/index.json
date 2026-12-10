@@ -1580,9 +1580,6 @@
   "app.navigation.home": {
     "message": "Home"
   },
-  "app.navigation.next-image": {
-    "message": "Immagine successiva"
-  },
   "app.news.title": {
     "message": "Notizie"
   },

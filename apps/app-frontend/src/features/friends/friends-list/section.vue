@@ -3,6 +3,7 @@ import { MoreVerticalIcon, TrashIcon, UserIcon, XIcon } from '@modrinth/assets'
 import type { ButtonMenuOption } from '@modrinth/ui'
 import {
 	Accordion,
+	commonMessages,
 	ContextMenu,
 	defineMessages,
 	IconButton,
@@ -152,7 +153,7 @@ const messages = defineMessages({
 					<TeleportOverflowMenu
 						v-if="friend.accepted"
 						type="quiet"
-						label="More options"
+						:label="formatMessage(commonMessages.moreOptionsButton)"
 						class="opacity-0 group-hover:opacity-100 transition-opacity"
 						:options="[
 							{

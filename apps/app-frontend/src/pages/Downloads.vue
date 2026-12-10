@@ -8,17 +8,20 @@ import {
 	SettingsIcon,
 	TrashIcon,
 	TriangleAlertIcon,
+	XIcon,
 } from '@modrinth/assets'
 import {
 	Button,
 	Checkbox,
 	defineMessages,
+	IconButton,
 	injectNotificationManager,
+	Slider,
 	Toggle,
 	useFormatBytes,
 	useVIntl,
 } from '@modrinth/ui'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import DownloadManagerJobRow from '@/components/ui/download-manager/download-manager-job.vue'
 import { useDownloadManager } from '@/components/ui/download-manager/use-download-manager'
@@ -39,8 +42,20 @@ const messages = defineMessages({
 	peakSpeed: { id: 'app.downloads.stat.peak', defaultMessage: 'Peak speed' },
 	avgSpeed: { id: 'app.downloads.stat.avg', defaultMessage: 'Average speed' },
 	totalSession: { id: 'app.downloads.stat.session-total', defaultMessage: 'Session downloaded' },
-	limitLabel: { id: 'app.downloads.limit.label', defaultMessage: 'Bandwidth limit (MB/s)' },
+	limitLabel: { id: 'app.downloads.limit.label', defaultMessage: 'Bandwidth limit' },
+	customLimitLabel: { id: 'app.downloads.limit.custom', defaultMessage: 'Custom limit' },
+	mbpsUnit: { id: 'app.downloads.unit.mbps', defaultMessage: 'MB/s' },
+	zeroRate: { id: 'app.downloads.unit.zero-rate', defaultMessage: '0 B/s' },
+	ratePerSecond: { id: 'app.downloads.unit.per-second', defaultMessage: '{value}/s' },
 	unlimited: { id: 'app.downloads.limit.unlimited', defaultMessage: 'Unlimited' },
+	speedSectionTitle: {
+		id: 'app.downloads.settings.speed-section',
+		defaultMessage: 'Speed & queue',
+	},
+	behaviorSectionTitle: {
+		id: 'app.downloads.settings.behavior-section',
+		defaultMessage: 'Behavior & display',
+	},
 	concurrentLabel: {
 		id: 'app.downloads.concurrent.label',
 		defaultMessage: 'Max concurrent downloads',
@@ -65,6 +80,7 @@ const messages = defineMessages({
 		defaultMessage: 'Show speed in top bar',
 	},
 	settingsButton: { id: 'app.downloads.settings', defaultMessage: 'Download settings' },
+	closeSettings: { id: 'app.downloads.settings.close', defaultMessage: 'Hide settings' },
 	pauseAll: { id: 'app.downloads.pause-all', defaultMessage: 'Pause all' },
 	resumeAll: { id: 'app.downloads.resume-all', defaultMessage: 'Resume all' },
 	clearCompleted: { id: 'app.downloads.clear-completed', defaultMessage: 'Clear completed' },
@@ -108,9 +124,10 @@ const {
 	copyDetails,
 } = useDownloadManager()
 
-const showSettings = ref(true)
+const showSettings = ref(false)
 const customLimitInput = ref<number>(0)
 const maxConcurrent = ref<number>(10)
+let concurrentSaveTimer: ReturnType<typeof setTimeout> | undefined
 
 const PRESET_LIMITS = [0, 5, 10, 25, 50]
 
@@ -138,19 +155,26 @@ const chartArea = computed(() => `0,116 ${chartPolyline.value} 600,116`)
 
 const limitBadgeText = computed(() =>
 	preferences.value.bandwidthLimitMbps > 0
-		? `${preferences.value.bandwidthLimitMbps} MB/s`
+		? `${preferences.value.bandwidthLimitMbps} ${formatMessage(messages.mbpsUnit)}`
 		: formatMessage(messages.unlimited),
 )
 
 async function applyBandwidthLimit(mbps: number) {
-	const clean = Number.isFinite(mbps) && mbps > 0 ? Math.round(mbps * 10) / 10 : 0
+	const clean = Number.isFinite(mbps) && mbps > 0 ? Math.min(1000, Math.round(mbps * 10) / 10) : 0
 	customLimitInput.value = clean
 	await updatePreferences({ bandwidthLimitMbps: clean })
 }
 
-async function applyConcurrentLimit(nextValue: number) {
+function scheduleConcurrentLimitSave(nextValue: number) {
 	const clamped = Math.max(1, Math.min(32, Math.round(nextValue || 10)))
 	maxConcurrent.value = clamped
+	if (concurrentSaveTimer) clearTimeout(concurrentSaveTimer)
+	concurrentSaveTimer = setTimeout(() => {
+		void persistConcurrentLimit(clamped)
+	}, 350)
+}
+
+async function persistConcurrentLimit(clamped: number) {
 	try {
 		const settings = await getSettings()
 		settings.max_concurrent_downloads = clamped
@@ -172,6 +196,10 @@ onMounted(async () => {
 	} catch {
 		// keep default
 	}
+})
+
+onUnmounted(() => {
+	if (concurrentSaveTimer) clearTimeout(concurrentSaveTimer)
 })
 </script>
 
@@ -218,18 +246,20 @@ onMounted(async () => {
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 				<div class="flex flex-col gap-0.5 rounded-xl bg-surface-2 px-3.5 py-2.5">
 					<span class="text-xs text-secondary">{{ formatMessage(messages.currentSpeed) }}</span>
-					<span class="text-lg font-bold text-brand tabular-nums">{{ rate || '0 B/s' }}</span>
+					<span class="text-lg font-bold text-brand tabular-nums">
+						{{ rate || formatMessage(messages.zeroRate) }}
+					</span>
 				</div>
 				<div class="flex flex-col gap-0.5 rounded-xl bg-surface-2 px-3.5 py-2.5">
 					<span class="text-xs text-secondary">{{ formatMessage(messages.peakSpeed) }}</span>
 					<span class="text-lg font-bold text-contrast tabular-nums">
-						{{ peakRate || '0 B/s' }}
+						{{ peakRate || formatMessage(messages.zeroRate) }}
 					</span>
 				</div>
 				<div class="flex flex-col gap-0.5 rounded-xl bg-surface-2 px-3.5 py-2.5">
 					<span class="text-xs text-secondary">{{ formatMessage(messages.avgSpeed) }}</span>
 					<span class="text-lg font-bold text-contrast tabular-nums">
-						{{ avgRate || '0 B/s' }}
+						{{ avgRate || formatMessage(messages.zeroRate) }}
 					</span>
 				</div>
 				<div class="flex flex-col gap-0.5 rounded-xl bg-surface-2 px-3.5 py-2.5">
@@ -250,7 +280,7 @@ onMounted(async () => {
 						{{ formatMessage(messages.limitLabel) }}:
 						<strong class="text-contrast">{{ limitBadgeText }}</strong>
 					</span>
-					<span>{{ formatBytes(chartMax) }}/s</span>
+					<span>{{ formatMessage(messages.ratePerSecond, { value: formatBytes(chartMax) }) }}</span>
 				</div>
 				<svg
 					viewBox="0 0 600 120"
@@ -279,112 +309,203 @@ onMounted(async () => {
 			</div>
 		</div>
 
-		<div
+		<section
 			v-if="showSettings"
-			class="grid grid-cols-1 gap-4 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-5 lg:grid-cols-2"
+			class="flex flex-col gap-4 rounded-2xl border border-solid border-surface-5 bg-surface-3 p-5"
 		>
-			<div class="flex flex-col gap-3">
-				<div class="flex flex-col gap-1.5">
-					<span class="text-xs font-semibold text-contrast">
-						{{ formatMessage(messages.limitLabel) }}
+			<div class="flex items-center justify-between gap-3">
+				<div class="flex items-center gap-2">
+					<SettingsIcon class="size-4 text-brand" aria-hidden="true" />
+					<h2 class="m-0 text-sm font-semibold text-contrast">
+						{{ formatMessage(messages.settingsButton) }}
+					</h2>
+				</div>
+				<IconButton
+					type="quiet"
+					size="sm"
+					:label="formatMessage(messages.closeSettings)"
+					@click="showSettings = false"
+				>
+					<XIcon />
+				</IconButton>
+			</div>
+
+			<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+				<div
+					class="flex flex-col gap-4 rounded-xl border border-solid border-surface-5 bg-surface-2 p-4"
+				>
+					<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
+						{{ formatMessage(messages.speedSectionTitle) }}
 					</span>
-					<div class="flex flex-wrap items-center gap-1.5">
-						<button
-							v-for="preset in PRESET_LIMITS"
-							:key="preset"
-							type="button"
-							class="cursor-pointer rounded-lg border border-solid px-2.5 py-1 text-xs font-semibold transition-colors"
-							:class="
-								preferences.bandwidthLimitMbps === preset
-									? 'border-brand bg-brand-highlight text-brand'
-									: 'border-surface-5 bg-surface-2 text-secondary hover:text-contrast'
-							"
-							@click="applyBandwidthLimit(preset)"
+
+					<div class="flex flex-col gap-2.5">
+						<div class="flex items-center justify-between gap-2">
+							<span class="text-sm font-medium text-contrast">
+								{{ formatMessage(messages.limitLabel) }}
+							</span>
+							<span
+								class="rounded-full bg-brand-highlight px-2.5 py-0.5 text-xs font-semibold text-brand tabular-nums"
+							>
+								{{ limitBadgeText }}
+							</span>
+						</div>
+
+						<div class="flex flex-wrap items-center gap-1.5">
+							<button
+								v-for="preset in PRESET_LIMITS"
+								:key="preset"
+								type="button"
+								class="cursor-pointer rounded-lg border border-solid px-2.5 py-1.5 text-xs font-semibold transition-colors"
+								:class="
+									preferences.bandwidthLimitMbps === preset
+										? 'border-brand bg-brand-highlight text-brand'
+										: 'border-surface-5 bg-surface-3 text-secondary hover:border-surface-4 hover:text-contrast'
+								"
+								@click="applyBandwidthLimit(preset)"
+							>
+								{{
+									preset === 0
+										? formatMessage(messages.unlimited)
+										: `${preset} ${formatMessage(messages.mbpsUnit)}`
+								}}
+							</button>
+						</div>
+
+						<div class="flex items-center justify-between gap-3 pt-0.5">
+							<span class="text-xs text-secondary">
+								{{ formatMessage(messages.customLimitLabel) }}
+							</span>
+							<div
+								class="flex items-center overflow-hidden rounded-lg border border-solid border-surface-5 bg-surface-3 focus-within:border-brand"
+							>
+								<input
+									v-model.number="customLimitInput"
+									type="number"
+									min="0"
+									max="1000"
+									step="1"
+									class="w-20 border-0 bg-transparent px-2.5 py-1.5 text-right text-xs font-semibold text-contrast outline-none tabular-nums"
+									@change="applyBandwidthLimit(customLimitInput)"
+								/>
+								<span
+									class="border-0 border-l border-solid border-surface-5 bg-surface-2/60 px-2.5 py-1.5 text-xs font-medium text-secondary select-none"
+								>
+									{{ formatMessage(messages.mbpsUnit) }}
+								</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="h-px w-full bg-surface-5" />
+
+					<div class="flex flex-col gap-2">
+						<div class="flex items-center justify-between gap-2">
+							<span class="text-sm font-medium text-contrast">
+								{{ formatMessage(messages.concurrentLabel) }}
+							</span>
+							<span class="text-xs font-semibold text-secondary tabular-nums">
+								{{ maxConcurrent }} / 32
+							</span>
+						</div>
+						<Slider
+							size="small"
+							:model-value="maxConcurrent"
+							:min="1"
+							:max="32"
+							:step="1"
+							:snap-points="[1, 4, 8, 16, 32]"
+							:snap-range="1"
+							:aria-label="formatMessage(messages.concurrentLabel)"
+							@update:model-value="scheduleConcurrentLimitSave"
+						/>
+					</div>
+				</div>
+
+				<div
+					class="flex flex-col gap-4 rounded-xl border border-solid border-surface-5 bg-surface-2 p-4"
+				>
+					<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
+						{{ formatMessage(messages.behaviorSectionTitle) }}
+					</span>
+
+					<div class="flex flex-col gap-2">
+						<div
+							class="flex items-center justify-between gap-3 rounded-lg border border-solid border-surface-5 bg-surface-3 px-3 py-2.5"
 						>
-							{{ preset === 0 ? formatMessage(messages.unlimited) : `${preset} MB/s` }}
-						</button>
-						<input
-							v-model.number="customLimitInput"
-							type="number"
-							min="0"
-							max="1000"
-							step="1"
-							class="w-20 rounded-lg border border-solid border-surface-5 bg-surface-2 px-2 py-1 text-xs text-contrast outline-none focus:border-brand tabular-nums"
-							@change="applyBandwidthLimit(customLimitInput)"
-						/>
-					</div>
-				</div>
+							<span class="text-sm text-primary">
+								{{ formatMessage(messages.pauseWhilePlaying) }}
+							</span>
+							<Toggle
+								:model-value="preferences.pauseWhilePlaying"
+								@update:model-value="
+									(val: boolean) => updatePreferences({ pauseWhilePlaying: val })
+								"
+							/>
+						</div>
 
-				<div class="flex items-center justify-between gap-3">
-					<span class="text-sm text-primary">{{ formatMessage(messages.concurrentLabel) }}</span>
-					<div class="flex items-center gap-2">
-						<input
-							v-model.number="maxConcurrent"
-							type="range"
-							min="1"
-							max="32"
-							class="w-28 accent-[var(--color-brand)]"
-							@change="applyConcurrentLimit(maxConcurrent)"
-						/>
-						<span class="w-8 text-right text-sm font-semibold text-contrast tabular-nums">
-							{{ maxConcurrent }}
+						<div
+							class="flex items-center justify-between gap-3 rounded-lg border border-solid border-surface-5 bg-surface-3 px-3 py-2.5"
+						>
+							<span class="text-sm text-primary">
+								{{ formatMessage(messages.autoClearCompleted) }}
+							</span>
+							<Toggle
+								:model-value="preferences.autoClearCompleted"
+								@update:model-value="
+									(val: boolean) => updatePreferences({ autoClearCompleted: val })
+								"
+							/>
+						</div>
+					</div>
+
+					<div class="flex flex-col gap-2">
+						<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
+							{{ formatMessage(messages.displayOptionsTitle) }}
 						</span>
+						<div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+							<label
+								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-primary transition-colors hover:bg-surface-3"
+							>
+								<Checkbox
+									:model-value="preferences.showSpeedGraph"
+									@update:model-value="(val: boolean) => updatePreferences({ showSpeedGraph: val })"
+								/>
+								<span>{{ formatMessage(messages.showGraph) }}</span>
+							</label>
+							<label
+								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-primary transition-colors hover:bg-surface-3"
+							>
+								<Checkbox
+									:model-value="preferences.showEta"
+									@update:model-value="(val: boolean) => updatePreferences({ showEta: val })"
+								/>
+								<span>{{ formatMessage(messages.showEta) }}</span>
+							</label>
+							<label
+								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-primary transition-colors hover:bg-surface-3"
+							>
+								<Checkbox
+									:model-value="preferences.showBytes"
+									@update:model-value="(val: boolean) => updatePreferences({ showBytes: val })"
+								/>
+								<span>{{ formatMessage(messages.showBytes) }}</span>
+							</label>
+							<label
+								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-primary transition-colors hover:bg-surface-3"
+							>
+								<Checkbox
+									:model-value="preferences.showSpeedInTitlebar"
+									@update:model-value="
+										(val: boolean) => updatePreferences({ showSpeedInTitlebar: val })
+									"
+								/>
+								<span>{{ formatMessage(messages.showTitlebarSpeed) }}</span>
+							</label>
+						</div>
 					</div>
 				</div>
-
-				<div class="flex items-center justify-between gap-3">
-					<span class="text-sm text-primary">{{ formatMessage(messages.pauseWhilePlaying) }}</span>
-					<Toggle
-						:model-value="preferences.pauseWhilePlaying"
-						@update:model-value="(val: boolean) => updatePreferences({ pauseWhilePlaying: val })"
-					/>
-				</div>
-
-				<div class="flex items-center justify-between gap-3">
-					<span class="text-sm text-primary">{{ formatMessage(messages.autoClearCompleted) }}</span>
-					<Toggle
-						:model-value="preferences.autoClearCompleted"
-						@update:model-value="(val: boolean) => updatePreferences({ autoClearCompleted: val })"
-					/>
-				</div>
 			</div>
-
-			<div
-				class="flex flex-col gap-2.5 rounded-xl border border-solid border-surface-5 bg-surface-2 p-4"
-			>
-				<span class="text-xs font-semibold uppercase tracking-wide text-secondary">
-					{{ formatMessage(messages.displayOptionsTitle) }}
-				</span>
-				<label class="flex cursor-pointer items-center gap-2 text-sm text-primary">
-					<Checkbox
-						:model-value="preferences.showSpeedGraph"
-						@update:model-value="(val: boolean) => updatePreferences({ showSpeedGraph: val })"
-					/>
-					<span>{{ formatMessage(messages.showGraph) }}</span>
-				</label>
-				<label class="flex cursor-pointer items-center gap-2 text-sm text-primary">
-					<Checkbox
-						:model-value="preferences.showEta"
-						@update:model-value="(val: boolean) => updatePreferences({ showEta: val })"
-					/>
-					<span>{{ formatMessage(messages.showEta) }}</span>
-				</label>
-				<label class="flex cursor-pointer items-center gap-2 text-sm text-primary">
-					<Checkbox
-						:model-value="preferences.showBytes"
-						@update:model-value="(val: boolean) => updatePreferences({ showBytes: val })"
-					/>
-					<span>{{ formatMessage(messages.showBytes) }}</span>
-				</label>
-				<label class="flex cursor-pointer items-center gap-2 text-sm text-primary">
-					<Checkbox
-						:model-value="preferences.showSpeedInTitlebar"
-						@update:model-value="(val: boolean) => updatePreferences({ showSpeedInTitlebar: val })"
-					/>
-					<span>{{ formatMessage(messages.showTitlebarSpeed) }}</span>
-				</label>
-			</div>
-		</div>
+		</section>
 
 		<section v-if="activeJobs.length > 0" class="flex flex-col gap-2.5">
 			<h2 class="m-0 flex items-center gap-2 text-sm font-semibold text-contrast">

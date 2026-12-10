@@ -1571,9 +1571,6 @@
   "app.navigation.home": {
     "message": "홈"
   },
-  "app.navigation.next-image": {
-    "message": "다음 이미지"
-  },
   "app.news.title": {
     "message": "뉴스"
   },

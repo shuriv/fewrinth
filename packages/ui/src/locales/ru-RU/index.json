@@ -354,10 +354,10 @@
     "defaultMessage": "Только что"
   },
   "changelog.product.app": {
-    "defaultMessage": "App"
+    "defaultMessage": "Приложение"
   },
   "changelog.product.hosting": {
-    "defaultMessage": "Hosting"
+    "defaultMessage": "Хостинг"
   },
   "changelog.product.web": {
     "defaultMessage": "Платформа"
@@ -397,6 +397,75 @@
   },
   "console.actions.share": {
     "defaultMessage": "Поделиться"
+  },
+  "console.crash.problems-detected": {
+    "defaultMessage": "{count, plural, one {Обнаружена # проблема} few {Обнаружено # проблемы} many {Обнаружено # проблем} other {Обнаружено # проблем}}"
+  },
+  "console.delete-log.failed": {
+    "defaultMessage": "Не удалось удалить файл логов"
+  },
+  "console.delete-log.header": {
+    "defaultMessage": "Удалить файл логов"
+  },
+  "console.delete-log.irreversible.body": {
+    "defaultMessage": "Удаление файла логов невозможно отменить. Вы уверены, что хотите продолжить?"
+  },
+  "console.delete-log.irreversible.header": {
+    "defaultMessage": "Это действие необратимо"
+  },
+  "console.error.unknown": {
+    "defaultMessage": "Неизвестная ошибка."
+  },
+  "console.filter.all": {
+    "defaultMessage": "Все"
+  },
+  "console.filter.debug": {
+    "defaultMessage": "Отладка"
+  },
+  "console.filter.error": {
+    "defaultMessage": "Ошибки"
+  },
+  "console.filter.info": {
+    "defaultMessage": "Инфо"
+  },
+  "console.filter.trace": {
+    "defaultMessage": "Трассировка"
+  },
+  "console.filter.warn": {
+    "defaultMessage": "Предупр."
+  },
+  "console.input.disabled": {
+    "defaultMessage": "Ввод команд отключён"
+  },
+  "console.input.server-not-running": {
+    "defaultMessage": "Сервер не запущен"
+  },
+  "console.search-logs": {
+    "defaultMessage": "Поиск по логам"
+  },
+  "console.share-logs.failed": {
+    "defaultMessage": "Не удалось поделиться логами"
+  },
+  "console.share-logs.header": {
+    "defaultMessage": "Поделиться логами"
+  },
+  "console.terminal.empty-instance-line-1": {
+    "defaultMessage": "Запустите сборку в правом верхнем углу,"
+  },
+  "console.terminal.empty-instance-line-2": {
+    "defaultMessage": "чтобы видеть логи в реальном времени!"
+  },
+  "console.terminal.empty-server-line-1": {
+    "defaultMessage": "Добро пожаловать на сервер!"
+  },
+  "console.terminal.empty-server-line-2": {
+    "defaultMessage": "Нажмите кнопку запуска, чтобы включить сервер!"
+  },
+  "console.terminal.scroll-to-bottom": {
+    "defaultMessage": "Прокрутить вниз"
+  },
+  "console.terminal.send-command": {
+    "defaultMessage": "Отправить команду"
   },
   "content-type.content.lowercase": {
     "defaultMessage": "контент"
@@ -2014,6 +2083,9 @@
   },
   "filter-bar.select-all": {
     "defaultMessage": "Выбрать всё"
+  },
+  "filter.pills.all": {
+    "defaultMessage": "Все"
   },
   "form.label.address-line": {
     "defaultMessage": "Строка адреса"
@@ -4349,6 +4421,9 @@
   "project.about.tags.title": {
     "defaultMessage": "Теги"
   },
+  "project.card.by-author-prefix": {
+    "defaultMessage": "от"
+  },
   "project.disclosure.advertising.title": {
     "defaultMessage": "Есть реклама"
   },
@@ -5257,6 +5332,27 @@
   },
   "search.server_content_type.vanilla": {
     "defaultMessage": "Ванильные"
+  },
+  "search.sort.downloads": {
+    "defaultMessage": "По загрузкам"
+  },
+  "search.sort.follows": {
+    "defaultMessage": "По подписчикам"
+  },
+  "search.sort.newest": {
+    "defaultMessage": "По дате публикации"
+  },
+  "search.sort.players": {
+    "defaultMessage": "По игрокам"
+  },
+  "search.sort.relevance": {
+    "defaultMessage": "По релевантности"
+  },
+  "search.sort.updated": {
+    "defaultMessage": "По дате обновления"
+  },
+  "search.sort.verified-plays": {
+    "defaultMessage": "По запускам"
   },
   "server.settings.sharing.invites-error": {
     "defaultMessage": "Не удалось загрузить активные приглашения"

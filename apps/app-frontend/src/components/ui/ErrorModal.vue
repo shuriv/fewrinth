@@ -47,6 +47,148 @@ const messages = defineMessages({
 		id: 'app.error.state-init.open-backups-folder',
 		defaultMessage: 'Open backups folder',
 	},
+	titleDefault: { id: 'app.error-modal.title.default', defaultMessage: 'An error occurred' },
+	titleMinecraftAuth: {
+		id: 'app.error-modal.title.minecraft-auth',
+		defaultMessage: 'Unable to sign in to Minecraft',
+	},
+	titleMinecraftSignIn: {
+		id: 'app.error-modal.title.minecraft-sign-in',
+		defaultMessage: 'Sign in to Minecraft',
+	},
+	titleDirectoryMove: {
+		id: 'app.error-modal.title.directory-move',
+		defaultMessage: 'Could not change app directory',
+	},
+	titleNoLoader: {
+		id: 'app.error-modal.title.no-loader',
+		defaultMessage: 'No loader selected',
+	},
+	titleStateInit: {
+		id: 'app.error-modal.title.state-init',
+		defaultMessage: 'Error initializing Fewrinth',
+	},
+	noErrorMessage: { id: 'app.error-modal.no-message', defaultMessage: 'No error message.' },
+	networkIssuesHeading: {
+		id: 'app.error-modal.network-issues.heading',
+		defaultMessage: 'Network issues',
+	},
+	networkIssuesBody: {
+		id: 'app.error-modal.network-issues.body',
+		defaultMessage:
+			"It looks like Fewrinth had trouble connecting to Microsoft's servers. Check your connection and try again, or sign in with an offline or Ely.by account.",
+	},
+	hostsFileBody: {
+		id: 'app.error-modal.hosts-file.body',
+		defaultMessage:
+			'Fewrinth tried to connect to Microsoft / Xbox / Minecraft services, but the remote server rejected the connection. Check your hosts file, VPN, or firewall, or use an offline / Ely.by account.',
+	},
+	tryAnotherAccountHeading: {
+		id: 'app.error-modal.try-another.heading',
+		defaultMessage: 'Try another Microsoft account',
+	},
+	tryAnotherAccountBody: {
+		id: 'app.error-modal.try-another.body',
+		defaultMessage:
+			"Double-check you've signed in with the right account. You may own Minecraft on a different Microsoft account, or you can use Ely.by / an offline account.",
+	},
+	tryAnotherAccountButton: {
+		id: 'app.error-modal.try-another.button',
+		defaultMessage: 'Try another account',
+	},
+	gamePassHeading: {
+		id: 'app.error-modal.gamepass.heading',
+		defaultMessage: 'Using PC Game Pass, coming from Bedrock, or just bought the game?',
+	},
+	gamePassBody: {
+		id: 'app.error-modal.gamepass.body',
+		defaultMessage:
+			'Try signing in with the official Minecraft Launcher once, then come back here and sign in again. You can also play using an Ely.by or offline account.',
+	},
+	trySignInAgainButton: {
+		id: 'app.error-modal.try-sign-in-again',
+		defaultMessage: 'Try signing in again',
+	},
+	signInToMinecraftButton: {
+		id: 'app.error-modal.sign-in-minecraft',
+		defaultMessage: 'Sign in to Minecraft',
+	},
+	dirPermissionsHeading: {
+		id: 'app.error-modal.dir-permissions.heading',
+		defaultMessage: 'Change directory permissions',
+	},
+	dirPermissionsBody: {
+		id: 'app.error-modal.dir-permissions.body',
+		defaultMessage:
+			'It looks like Fewrinth is unable to write to the directory you selected. Adjust directory permissions and try again, or cancel the directory change.',
+	},
+	notEnoughSpaceHeading: {
+		id: 'app.error-modal.no-space.heading',
+		defaultMessage: 'Not enough space',
+	},
+	notEnoughSpaceBody: {
+		id: 'app.error-modal.no-space.body',
+		defaultMessage:
+			'There is not enough free space on the disk containing the selected directory. Free up some space and try again, or cancel the directory change.',
+	},
+	dirMoveGenericBody: {
+		id: 'app.error-modal.dir-move.body',
+		defaultMessage:
+			'Fewrinth is unable to migrate to the new directory you selected. Contact support for help or cancel the directory change.',
+	},
+	retryDirChangeButton: {
+		id: 'app.error-modal.dir-move.retry',
+		defaultMessage: 'Retry directory change',
+	},
+	cancelDirChangeButton: {
+		id: 'app.error-modal.dir-move.cancel',
+		defaultMessage: 'Cancel directory change',
+	},
+	signInRequiredBody: {
+		id: 'app.error-modal.sign-in-required.body',
+		defaultMessage:
+			'To play this instance, you must sign in. You can use a Microsoft account, an Ely.by account, or an offline profile.',
+	},
+	stateInitBody: {
+		id: 'app.error-modal.state-init.body',
+		defaultMessage:
+			'Fewrinth failed to load correctly. This may be caused by a corrupted file or missing application files.',
+	},
+	stateInitStepsIntro: {
+		id: 'app.error-modal.state-init.steps-intro',
+		defaultMessage: 'Try fixing it in one of the following ways:',
+	},
+	stateInitStep1: {
+		id: 'app.error-modal.state-init.step-1',
+		defaultMessage: 'Make sure you are connected to the internet, then restart the app.',
+	},
+	stateInitStep2: {
+		id: 'app.error-modal.state-init.step-2',
+		defaultMessage: 'Redownload and reinstall the app.',
+	},
+	noLoaderBody1: {
+		id: 'app.error-modal.no-loader.body-1',
+		defaultMessage: 'Fewrinth could not find the loader version for this instance.',
+	},
+	noLoaderBody2: {
+		id: 'app.error-modal.no-loader.body-2',
+		defaultMessage: 'To resolve this, repair the instance using the button below.',
+	},
+	repairInstanceButton: {
+		id: 'app.error-modal.no-loader.repair',
+		defaultMessage: 'Repair instance',
+	},
+	supportHint: {
+		id: 'app.error-modal.support-hint',
+		defaultMessage:
+			'If nothing helps, open an issue on GitHub Issues and attach the debug information below:',
+	},
+	getSupportButton: { id: 'app.error-modal.get-support', defaultMessage: 'Get support' },
+	closeButton: { id: 'app.error-modal.close', defaultMessage: 'Close' },
+	debugInformationHeading: {
+		id: 'app.error-modal.debug-info.heading',
+		defaultMessage: 'Debug information',
+	},
 })
 
 const errorModal = ref()
@@ -54,7 +196,7 @@ const error = ref()
 const closable = ref(true)
 const errorCollapsed = ref(false)
 
-const title = ref('An error occurred')
+const title = ref(formatMessage(messages.titleDefault))
 const errorType = ref('unknown')
 const supportLink = ref('https://github.com/shuriv/fewrinth/issues')
 const metadata = ref({})
@@ -66,7 +208,7 @@ defineExpose({
 		closable.value = canClose
 
 		if (errorVal.code?.startsWith('minecraft_auth_')) {
-			title.value = 'Unable to sign in to Minecraft'
+			title.value = formatMessage(messages.titleMinecraftAuth)
 			errorType.value = 'minecraft_auth'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 
@@ -77,11 +219,11 @@ defineExpose({
 				metadata.value.hostsFile = true
 			}
 		} else if (errorVal.message && errorVal.message.includes('User is not logged in')) {
-			title.value = 'Sign in to Minecraft'
+			title.value = formatMessage(messages.titleMinecraftSignIn)
 			errorType.value = 'minecraft_sign_in'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 		} else if (errorVal.code?.startsWith('directory_move_')) {
-			title.value = 'Could not change app directory'
+			title.value = formatMessage(messages.titleDirectoryMove)
 			errorType.value = 'directory_move'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 
@@ -93,16 +235,16 @@ defineExpose({
 				metadata.value.notEnoughSpace = true
 			}
 		} else if (errorVal.code === 'no_loader_version') {
-			title.value = 'No loader selected'
+			title.value = formatMessage(messages.titleNoLoader)
 			errorType.value = 'no_loader_version'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 			metadata.value.instanceId = context.instanceId
 		} else if (source === 'state_init') {
-			title.value = 'Error initializing Fewrinth'
+			title.value = formatMessage(messages.titleStateInit)
 			errorType.value = 'state_init'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 		} else {
-			title.value = 'An error occurred'
+			title.value = formatMessage(messages.titleDefault)
 			errorType.value = 'unknown'
 			supportLink.value = 'https://github.com/shuriv/fewrinth/issues'
 			metadata.value = {}
@@ -163,7 +305,9 @@ const hasDebugInfo = computed(
 		errorType.value === 'no_loader_version',
 )
 
-const debugInfo = computed(() => error.value.message ?? error.value ?? 'No error message.')
+const debugInfo = computed(
+	() => error.value?.message ?? error.value ?? formatMessage(messages.noErrorMessage),
+)
 
 const copied = ref(false)
 const copying = ref(false)
@@ -189,137 +333,84 @@ async function inspectDebugInfo(text) {
 			<div class="markdown-body">
 				<template v-if="errorType === 'minecraft_auth'">
 					<template v-if="metadata.network">
-						<h3>Network issues</h3>
-						<p>
-							It looks like there were issues with the Fewrinth App connecting to Microsoft's
-							servers. This is often the result of a poor connection, so we recommend trying again
-							to see if it works. If issues continue to persist, follow the steps in
-							<a
-								href="https://support.modrinth.com/en/articles/9038231-minecraft-sign-in-issues#h_e71a5f805f"
-							>
-								Modrinth's support article
-							</a>
-							to troubleshoot.
-						</p>
-						<p>
-							If you want to use a offline account, you can do sign in using the following button:
-						</p>
+						<h3>{{ formatMessage(messages.networkIssuesHeading) }}</h3>
+						<p>{{ formatMessage(messages.networkIssuesBody) }}</p>
 						<div class="cta-button">
 							<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
-								<LogInIcon /> Sign in to Minecraft
+								<LogInIcon /> {{ formatMessage(messages.signInToMinecraftButton) }}
 							</button>
 						</div>
 					</template>
 					<template v-else-if="metadata.hostsFile">
-						<h3>Network issues</h3>
-						<p>
-							The Fewrinth App tried to connect to Microsoft / Xbox / Minecraft services, but the
-							remote server rejected the connection. This may indicate that these services are
-							blocked by the hosts file. Please visit
-							<a
-								href="https://support.modrinth.com/en/articles/9038231-minecraft-sign-in-issues#h_d694a29256"
-							>
-								Modrinth's support article
-							</a>
-							for steps on how to fix the issue.
-						</p>
-						<p>
-							If you want to use a offline account, you can do sign in using the following button:
-						</p>
+						<h3>{{ formatMessage(messages.networkIssuesHeading) }}</h3>
+						<p>{{ formatMessage(messages.hostsFileBody) }}</p>
 						<div class="cta-button">
 							<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
-								<LogInIcon /> Sign in to Minecraft
+								<LogInIcon /> {{ formatMessage(messages.signInToMinecraftButton) }}
 							</button>
 						</div>
 					</template>
 					<template v-else>
-						<h3>Try another Microsoft account</h3>
-						<p>
-							Double check you've signed in with the right account. You may own Minecraft on a
-							different Microsoft account.
-						</p>
+						<h3>{{ formatMessage(messages.tryAnotherAccountHeading) }}</h3>
+						<p>{{ formatMessage(messages.tryAnotherAccountBody) }}</p>
 						<div class="cta-button">
 							<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
-								<LogInIcon /> Try another account
+								<LogInIcon /> {{ formatMessage(messages.tryAnotherAccountButton) }}
 							</button>
 						</div>
-						<h3>Using PC Game Pass, coming from Bedrock, or just bought the game?</h3>
-						<p>
-							Try signing in with the
-							<a href="https://www.minecraft.net/en-us/download">official Minecraft Launcher</a>
-							first. Once you're done, come back here and sign in!
-						</p>
-						<p>
-							You can also try signing in with an offline account, which allows you to play
-							Minecraft but will not allow you to access premium features such as Realms, official
-							skins, and capes.
-						</p>
+						<h3>{{ formatMessage(messages.gamePassHeading) }}</h3>
+						<p>{{ formatMessage(messages.gamePassBody) }}</p>
 					</template>
 					<div class="cta-button">
 						<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
-							<LogInIcon /> Try signing in again
+							<LogInIcon /> {{ formatMessage(messages.trySignInAgainButton) }}
 						</button>
 					</div>
 				</template>
 				<template v-if="errorType === 'directory_move'">
 					<template v-if="metadata.readOnly">
-						<h3>Change directory permissions</h3>
-						<p>
-							It looks like Fewrinth is unable to write to the directory you selected. Please adjust
-							the permissions of the directory and try again or cancel the directory change.
-						</p>
+						<h3>{{ formatMessage(messages.dirPermissionsHeading) }}</h3>
+						<p>{{ formatMessage(messages.dirPermissionsBody) }}</p>
 					</template>
 					<template v-else-if="metadata.notEnoughSpace">
-						<h3>Not enough space</h3>
-						<p>
-							It looks like there is not enough space on the disk containing the directory you
-							selected. Please free up some space and try again or cancel the directory change.
-						</p>
+						<h3>{{ formatMessage(messages.notEnoughSpaceHeading) }}</h3>
+						<p>{{ formatMessage(messages.notEnoughSpaceBody) }}</p>
 					</template>
 					<template v-else>
-						<p>
-							Fewrinth is unable to migrate to the new directory you selected. Please contact
-							support for help or cancel the directory change.
-						</p>
+						<p>{{ formatMessage(messages.dirMoveGenericBody) }}</p>
 					</template>
 
 					<div class="cta-button">
 						<button class="btn" @click="retryDirectoryChange">
-							<UpdatedIcon /> Retry directory change
+							<UpdatedIcon /> {{ formatMessage(messages.retryDirChangeButton) }}
 						</button>
 						<button class="btn btn-danger" @click="cancelDirectoryChange">
-							<XIcon /> Cancel directory change
+							<XIcon /> {{ formatMessage(messages.cancelDirChangeButton) }}
 						</button>
 					</div>
 				</template>
 				<div v-else-if="errorType === 'minecraft_sign_in'">
-					<p>
-						To play this instance, you must sign in. You can sign in with a Microsoft account, an
-						Ely.by account, or an offline profile.
-					</p>
+					<p>{{ formatMessage(messages.signInRequiredBody) }}</p>
 					<div class="cta-button">
 						<button class="btn btn-primary" :disabled="loadingMinecraft" @click="loginMinecraft">
-							<LogInIcon /> Sign in to Minecraft
+							<LogInIcon /> {{ formatMessage(messages.signInToMinecraftButton) }}
 						</button>
 					</div>
 				</div>
 				<template v-else-if="errorType === 'state_init'">
-					<p>
-						Fewrinth App failed to load correctly. This may be because of a corrupted file, or
-						because the app is missing crucial files.
-					</p>
-					<p>You may be able to fix it through one of the following ways:</p>
+					<p>{{ formatMessage(messages.stateInitBody) }}</p>
+					<p>{{ formatMessage(messages.stateInitStepsIntro) }}</p>
 					<ul>
-						<li>Ensuring you are connected to the internet, then try restarting the app.</li>
-						<li>Redownloading the app.</li>
+						<li>{{ formatMessage(messages.stateInitStep1) }}</li>
+						<li>{{ formatMessage(messages.stateInitStep2) }}</li>
 					</ul>
 				</template>
 				<template v-else-if="errorType === 'no_loader_version'">
-					<p>The Fewrinth App failed to find the loader version for this instance.</p>
-					<p>To resolve this, you need to repair the instance. Click the button below to do so.</p>
+					<p>{{ formatMessage(messages.noLoaderBody1) }}</p>
+					<p>{{ formatMessage(messages.noLoaderBody2) }}</p>
 					<div class="cta-button">
 						<button class="btn btn-primary" :disabled="loadingRepair" @click="repairInstance">
-							<HammerIcon /> Repair instance
+							<HammerIcon /> {{ formatMessage(messages.repairInstanceButton) }}
 						</button>
 					</div>
 				</template>
@@ -328,18 +419,16 @@ async function inspectDebugInfo(text) {
 				</template>
 				<template v-if="hasDebugInfo">
 					<div class="w-full h-[1px] bg-surface-5 mb-3"></div>
-					<p>
-						If nothing is working and you need help, open an issue on
-						<a :href="supportLink">GitHub Issues</a>
-						and include the debug information below:
-					</p>
+					<p>{{ formatMessage(messages.supportHint) }}</p>
 				</template>
 			</div>
 			<div class="flex items-center gap-2">
 				<ButtonLink :href="supportLink" @click="errorModal.hide()"
-					><ChatIcon /> Get support</ButtonLink
+					><ChatIcon /> {{ formatMessage(messages.getSupportButton) }}</ButtonLink
 				>
-				<Button v-if="closable" @click="errorModal.hide()"><XIcon /> Close</Button>
+				<Button v-if="closable" @click="errorModal.hide()"
+					><XIcon /> {{ formatMessage(messages.closeButton) }}</Button
+				>
 			</div>
 			<template v-if="hasDebugInfo">
 				<div class="flex flex-col gap-2">
@@ -352,7 +441,7 @@ async function inspectDebugInfo(text) {
 						>
 							<span class="flex items-center gap-2 text-contrast font-extrabold m-0">
 								<WrenchIcon class="h-4 w-4" />
-								Debug information
+								{{ formatMessage(messages.debugInformationHeading) }}
 							</span>
 							<DropdownIcon
 								class="h-5 w-5 text-secondary transition-transform"

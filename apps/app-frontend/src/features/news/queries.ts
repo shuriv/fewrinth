@@ -44,14 +44,15 @@ export function newsArticlesQueryOptions(locale?: string | null) {
 					title: translated[idx * 2] || item.title,
 					summary: translated[idx * 2 + 1] || item.summary,
 				}))
-			} catch {
+			} catch (err) {
+				console.warn('[news] Failed to translate news articles:', err)
 				return visible
 			}
 		},
-		staleTime: Infinity,
-		retry: false,
-		refetchOnMount: false,
+		staleTime: 1000 * 60 * 30,
+		retry: 1,
+		refetchOnMount: true,
 		refetchOnWindowFocus: false,
-		refetchOnReconnect: false,
+		refetchOnReconnect: true,
 	})
 }

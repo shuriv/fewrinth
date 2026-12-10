@@ -284,6 +284,9 @@
   "app.action-bar.process-crashed.title": {
     "message": "{name} exited unexpectedly"
   },
+  "app.action-bar.ram-badge": {
+    "message": "{used}/{max} GB · {cpu}%"
+  },
   "app.action-bar.ram-high-warning": {
     "message": "High memory usage ({pct}%) — GC stutters possible!"
   },
@@ -313,6 +316,12 @@
   },
   "app.action-bar.view-logs": {
     "message": "View logs"
+  },
+  "app.add-content.add-from-file": {
+    "message": "Add from file"
+  },
+  "app.add-content.install-content": {
+    "message": "Install content"
   },
   "app.appearance-settings.compact-mode.description": {
     "message": "Display library instances in a compact row layout."
@@ -761,6 +770,15 @@
   "app.curseforge.install.success.title": {
     "message": "Installed from CurseForge"
   },
+  "app.curseforge.release-type.alpha": {
+    "message": "Alpha"
+  },
+  "app.curseforge.release-type.beta": {
+    "message": "Beta"
+  },
+  "app.curseforge.release-type.release": {
+    "message": "Release"
+  },
   "app.debug-export.canceling": {
     "message": "Canceling export…"
   },
@@ -875,8 +893,11 @@
   "app.downloads.empty.title": {
     "message": "No active downloads"
   },
+  "app.downloads.limit.custom": {
+    "message": "Custom limit"
+  },
   "app.downloads.limit.label": {
-    "message": "Bandwidth limit (MB/s)"
+    "message": "Bandwidth limit"
   },
   "app.downloads.limit.unlimited": {
     "message": "Unlimited"
@@ -902,8 +923,17 @@
   "app.downloads.settings": {
     "message": "Download settings"
   },
+  "app.downloads.settings.behavior-section": {
+    "message": "Behavior & display"
+  },
+  "app.downloads.settings.close": {
+    "message": "Hide settings"
+  },
   "app.downloads.settings.saved": {
     "message": "Download settings saved"
+  },
+  "app.downloads.settings.speed-section": {
+    "message": "Speed & queue"
   },
   "app.downloads.show-bytes": {
     "message": "Downloaded / total size"
@@ -934,6 +964,123 @@
   },
   "app.downloads.title": {
     "message": "Downloads"
+  },
+  "app.downloads.unit.mbps": {
+    "message": "MB/s"
+  },
+  "app.downloads.unit.per-second": {
+    "message": "{value}/s"
+  },
+  "app.downloads.unit.zero-rate": {
+    "message": "0 B/s"
+  },
+  "app.error-modal.close": {
+    "message": "Close"
+  },
+  "app.error-modal.debug-info.heading": {
+    "message": "Debug information"
+  },
+  "app.error-modal.dir-move.body": {
+    "message": "Fewrinth is unable to migrate to the new directory you selected. Contact support for help or cancel the directory change."
+  },
+  "app.error-modal.dir-move.cancel": {
+    "message": "Cancel directory change"
+  },
+  "app.error-modal.dir-move.retry": {
+    "message": "Retry directory change"
+  },
+  "app.error-modal.dir-permissions.body": {
+    "message": "It looks like Fewrinth is unable to write to the directory you selected. Adjust directory permissions and try again, or cancel the directory change."
+  },
+  "app.error-modal.dir-permissions.heading": {
+    "message": "Change directory permissions"
+  },
+  "app.error-modal.gamepass.body": {
+    "message": "Try signing in with the official Minecraft Launcher once, then come back here and sign in again. You can also play using an Ely.by or offline account."
+  },
+  "app.error-modal.gamepass.heading": {
+    "message": "Using PC Game Pass, coming from Bedrock, or just bought the game?"
+  },
+  "app.error-modal.get-support": {
+    "message": "Get support"
+  },
+  "app.error-modal.hosts-file.body": {
+    "message": "Fewrinth tried to connect to Microsoft / Xbox / Minecraft services, but the remote server rejected the connection. Check your hosts file, VPN, or firewall, or use an offline / Ely.by account."
+  },
+  "app.error-modal.network-issues.body": {
+    "message": "It looks like Fewrinth had trouble connecting to Microsoft's servers. Check your connection and try again, or sign in with an offline or Ely.by account."
+  },
+  "app.error-modal.network-issues.heading": {
+    "message": "Network issues"
+  },
+  "app.error-modal.no-loader.body-1": {
+    "message": "Fewrinth could not find the loader version for this instance."
+  },
+  "app.error-modal.no-loader.body-2": {
+    "message": "To resolve this, repair the instance using the button below."
+  },
+  "app.error-modal.no-loader.repair": {
+    "message": "Repair instance"
+  },
+  "app.error-modal.no-message": {
+    "message": "No error message."
+  },
+  "app.error-modal.no-space.body": {
+    "message": "There is not enough free space on the disk containing the selected directory. Free up some space and try again, or cancel the directory change."
+  },
+  "app.error-modal.no-space.heading": {
+    "message": "Not enough space"
+  },
+  "app.error-modal.sign-in-minecraft": {
+    "message": "Sign in to Minecraft"
+  },
+  "app.error-modal.sign-in-required.body": {
+    "message": "To play this instance, you must sign in. You can use a Microsoft account, an Ely.by account, or an offline profile."
+  },
+  "app.error-modal.state-init.body": {
+    "message": "Fewrinth failed to load correctly. This may be caused by a corrupted file or missing application files."
+  },
+  "app.error-modal.state-init.step-1": {
+    "message": "Make sure you are connected to the internet, then restart the app."
+  },
+  "app.error-modal.state-init.step-2": {
+    "message": "Redownload and reinstall the app."
+  },
+  "app.error-modal.state-init.steps-intro": {
+    "message": "Try fixing it in one of the following ways:"
+  },
+  "app.error-modal.support-hint": {
+    "message": "If nothing helps, open an issue on GitHub Issues and attach the debug information below:"
+  },
+  "app.error-modal.title.default": {
+    "message": "An error occurred"
+  },
+  "app.error-modal.title.directory-move": {
+    "message": "Could not change app directory"
+  },
+  "app.error-modal.title.minecraft-auth": {
+    "message": "Unable to sign in to Minecraft"
+  },
+  "app.error-modal.title.minecraft-sign-in": {
+    "message": "Sign in to Minecraft"
+  },
+  "app.error-modal.title.no-loader": {
+    "message": "No loader selected"
+  },
+  "app.error-modal.title.state-init": {
+    "message": "Error initializing Fewrinth"
+  },
+  "app.error-modal.try-another.body": {
+    "message": "Double-check you've signed in with the right account. You may own Minecraft on a different Microsoft account, or you can use Ely.by / an offline account."
+  },
+  "app.error-modal.try-another.button": {
+    "message": "Try another account"
+  },
+  "app.error-modal.try-another.heading": {
+    "message": "Try another Microsoft account"
+  },
+  "app.error-modal.try-sign-in-again": {
+    "message": "Try signing in again"
   },
   "app.error.copied-debug-info": {
     "message": "Copied"
@@ -1421,6 +1568,9 @@
   "app.instance.logs.analyze-crash": {
     "message": "Analyze latest crash"
   },
+  "app.instance.logs.cannot-delete-latest": {
+    "message": "Cannot delete latest.log while the instance is running"
+  },
   "app.instance.logs.detected-mods": {
     "message": "Mods mentioned in errors/warnings:"
   },
@@ -1439,8 +1589,14 @@
   "app.instance.logs.filter.warn": {
     "message": "Warnings"
   },
+  "app.instance.logs.live-log": {
+    "message": "Live Log"
+  },
   "app.instance.logs.mod-bisect": {
     "message": "Mod Bisect"
+  },
+  "app.instance.logs.unknown": {
+    "message": "Unknown"
   },
   "app.instance.modpack-already-installed.body": {
     "message": "This modpack is already installed in the <bold>{instanceName}</bold> instance. Are you sure you want to duplicate it?"
@@ -2135,6 +2291,33 @@
   "app.library.unpublish-shared-instance.modal.header": {
     "message": "{count, plural, one {Unpublish shared instance} other {Unpublish # shared instances}}"
   },
+  "app.mc-auth-error.admonition": {
+    "message": "We couldn't sign you into your Microsoft account. This may be due to account restrictions or regional limitations."
+  },
+  "app.mc-auth-error.contact-support": {
+    "message": "Contact support"
+  },
+  "app.mc-auth-error.header": {
+    "message": "Sign in Failed"
+  },
+  "app.mc-auth-error.how-to-fix": {
+    "message": "How to fix it"
+  },
+  "app.mc-auth-error.sign-in-again": {
+    "message": "Sign in again"
+  },
+  "app.mc-auth-error.unknown.body-1": {
+    "message": "We don't recognize this error and can't recommend specific steps to resolve it."
+  },
+  "app.mc-auth-error.unknown.body-2": {
+    "message": "Try signing in on minecraft.net or contact support with the debug details below."
+  },
+  "app.mc-auth-error.unknown.heading": {
+    "message": "Unknown error"
+  },
+  "app.mc-auth-error.what-happened": {
+    "message": "What we think happened"
+  },
   "app.modal.install-to-play.additional-context": {
     "message": "Additional context"
   },
@@ -2312,9 +2495,6 @@
   "app.navigation.home": {
     "message": "Home"
   },
-  "app.navigation.next-image": {
-    "message": "Next image"
-  },
   "app.news.title": {
     "message": "News"
   },
@@ -2342,6 +2522,27 @@
   "app.optimization.jvm.title": {
     "message": "JVM Garbage Collector Presets"
   },
+  "app.optimization.mod-role.embeddium": {
+    "message": "Sodium port for Forge / NeoForge"
+  },
+  "app.optimization.mod-role.entityculling": {
+    "message": "Skips rendering hidden entities"
+  },
+  "app.optimization.mod-role.ferritecore": {
+    "message": "Cuts RAM usage by 30–50%"
+  },
+  "app.optimization.mod-role.immediatelyfast": {
+    "message": "Optimizes HUD, entities & particles"
+  },
+  "app.optimization.mod-role.lithium": {
+    "message": "Game physics, AI & chunk tick optimization"
+  },
+  "app.optimization.mod-role.modernfix": {
+    "message": "Faster startup & memory fixes"
+  },
+  "app.optimization.mod-role.sodium": {
+    "message": "Modern rendering engine (+2-4x FPS)"
+  },
   "app.optimization.mods.install": {
     "message": "Install {count} selected mod(s)"
   },
@@ -2360,11 +2561,41 @@
   "app.optimization.mods.vanilla": {
     "message": "Switch this instance to Fabric, NeoForge, Forge, or Quilt to install performance mods."
   },
+  "app.optimization.preset.aikar.description": {
+    "message": "Battle-tested low-stutter G1GC tuning for modded packs (Java 17/21)."
+  },
+  "app.optimization.preset.aikar.name": {
+    "message": "Aikar's G1GC"
+  },
+  "app.optimization.preset.default.description": {
+    "message": "Clears custom instance JVM launch arguments."
+  },
+  "app.optimization.preset.default.name": {
+    "message": "Default (Reset flags)"
+  },
+  "app.optimization.preset.shenandoah.description": {
+    "message": "Low-latency concurrent garbage collector for large modpacks."
+  },
+  "app.optimization.preset.shenandoah.name": {
+    "message": "Shenandoah GC"
+  },
+  "app.optimization.preset.zgc.description": {
+    "message": "Sub-millisecond GC pauses — best for Minecraft 1.20.5+ on Java 21+."
+  },
+  "app.optimization.preset.zgc.name": {
+    "message": "ZGC Generational (Java 21+)"
+  },
   "app.project.actions.label": {
     "message": "Project actions"
   },
   "app.project.coming-soon": {
     "message": "Coming soon"
+  },
+  "app.project.gallery.image-alt": {
+    "message": "Gallery image"
+  },
+  "app.project.gallery.open-in-new-tab": {
+    "message": "Open image in new tab"
   },
   "app.project.install-button.already-installed": {
     "message": "This project is already installed"
@@ -2803,6 +3034,15 @@
   },
   "app.settings.downloading": {
     "message": "Downloading v{version}"
+  },
+  "app.settings.feature-flags.no-results": {
+    "message": "No flags found matching \"{query}\""
+  },
+  "app.settings.feature-flags.reset-default": {
+    "message": "Reset to default"
+  },
+  "app.settings.feature-flags.search-placeholder": {
+    "message": "Search flags..."
   },
   "app.settings.game-options.category.accessibility.description": {
     "message": "Accessibility preferences"
@@ -4400,8 +4640,17 @@
   "app.shared-instance.lock-notice.title": {
     "message": "Shared instance locked"
   },
+  "app.sidebar.hide": {
+    "message": "Hide sidebar"
+  },
   "app.sidebar.playing-as": {
     "message": "Playing as"
+  },
+  "app.sidebar.resize-hint": {
+    "message": "Drag to resize or hide sidebar (double-click to reset)"
+  },
+  "app.sidebar.show": {
+    "message": "Show sidebar"
   },
   "app.skins.add-button": {
     "message": "Add skin"
@@ -4700,6 +4949,15 @@
   "app.update.download-error.missing-version": {
     "message": "Failed to download update: no version available"
   },
+  "app.url-confirm.header": {
+    "message": "Install {name}"
+  },
+  "app.url-confirm.install": {
+    "message": "Install"
+  },
+  "app.url-confirm.installing-from-modrinth": {
+    "message": "Installing {version} from Modrinth"
+  },
   "app.user.project.install-to-instance": {
     "message": "Install to instance"
   },
@@ -4727,6 +4985,15 @@
   "app.welcome-screen.title": {
     "message": "Welcome to Fewrinth"
   },
+  "app.window.close": {
+    "message": "Close window"
+  },
+  "app.window.minimize": {
+    "message": "Minimize window"
+  },
+  "app.window.toggle-maximize": {
+    "message": "Toggle maximize window"
+  },
   "app.world-tools.copied-text": {
     "message": "Copied \"{world}\" to {target}."
   },
@@ -4753,6 +5020,18 @@
   },
   "app.world-tools.exported": {
     "message": "World exported to .zip"
+  },
+  "app.world-tools.gamemode.adventure": {
+    "message": "Adventure"
+  },
+  "app.world-tools.gamemode.creative": {
+    "message": "Creative"
+  },
+  "app.world-tools.gamemode.spectator": {
+    "message": "Spectator"
+  },
+  "app.world-tools.gamemode.survival": {
+    "message": "Survival"
   },
   "app.world-tools.hardcore": {
     "message": "Hardcore"
@@ -5069,6 +5348,18 @@
   "instance.add-server.title": {
     "message": "Add a server"
   },
+  "instance.badge.locked": {
+    "message": "Locked"
+  },
+  "instance.badge.locked.aria": {
+    "message": "Locked instance information"
+  },
+  "instance.badge.shared": {
+    "message": "Shared"
+  },
+  "instance.badge.shared.aria": {
+    "message": "Shared instance information"
+  },
   "instance.edit-server.title": {
     "message": "Edit server"
   },
@@ -5105,8 +5396,23 @@
   "instance.locked.play-tooltip": {
     "message": "This instance has been locked"
   },
+  "instance.metadata.loader-and-version": {
+    "message": "Mod loader and Minecraft version"
+  },
+  "instance.metadata.total-playtime": {
+    "message": "Total playtime"
+  },
+  "instance.playtime.hours": {
+    "message": "{count, plural, one {# hour} other {# hours}}"
+  },
+  "instance.playtime.minutes": {
+    "message": "{count, plural, one {# minute} other {# minutes}}"
+  },
   "instance.playtime.never-played": {
     "message": "Never played"
+  },
+  "instance.playtime.seconds": {
+    "message": "{count, plural, one {# second} other {# seconds}}"
   },
   "instance.server-modal.address": {
     "message": "Address"

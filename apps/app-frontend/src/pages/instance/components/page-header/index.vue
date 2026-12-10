@@ -17,18 +17,18 @@
 			<PageHeaderBadgeItem
 				v-if="instance.launch_blocked"
 				:icon="LockIcon"
-				aria-label="Locked instance information"
+				:aria-label="formatMessage(messages.lockedAria)"
 				class="!border-orange !bg-highlight-orange !text-orange"
 			>
-				Locked
+				{{ formatMessage(messages.lockedBadge) }}
 			</PageHeaderBadgeItem>
 			<PageHeaderBadgeItem
 				v-else
 				:tooltip="sharedInstanceTooltip"
-				aria-label="Shared instance information"
+				:aria-label="formatMessage(messages.sharedAria)"
 				class="!border-blue !bg-highlight-blue !text-blue"
 			>
-				Shared
+				{{ formatMessage(messages.sharedBadge) }}
 				<UnknownIcon class="block size-4 shrink-0 text-current" aria-hidden="true" />
 			</PageHeaderBadgeItem>
 		</template>
@@ -49,14 +49,14 @@
 				<PageHeaderMetadataItem
 					:icon="TagIcon"
 					:icon-props="{ tag: loaderDisplayName, enforceType: 'loader' }"
-					tooltip="Mod loader and Minecraft version"
+					:tooltip="formatMessage(messages.loaderAndVersionTooltip)"
 				>
 					{{ loaderLabel }}
 				</PageHeaderMetadataItem>
 				<PageHeaderMetadataItem
 					v-if="showInstancePlayTime && playtimeLabel"
 					:icon="TimerIcon"
-					tooltip="Total playtime"
+					:tooltip="formatMessage(messages.totalPlaytimeTooltip)"
 				>
 					{{ playtimeLabel }}
 				</PageHeaderMetadataItem>
@@ -66,7 +66,11 @@
 					:date="instance.last_played"
 					:label="formatMessage(messages.lastPlayed)"
 				/>
-				<PageHeaderMetadataItem v-else :icon="ClockIcon" tooltip="Last played">
+				<PageHeaderMetadataItem
+					v-else
+					:icon="ClockIcon"
+					:tooltip="formatMessage(messages.lastPlayed)"
+				>
 					{{ formatMessage(messages.neverPlayed) }}
 				</PageHeaderMetadataItem>
 			</PageHeaderMetadata>
@@ -296,6 +300,36 @@ const messages = defineMessages({
 		id: 'instance.shared-instance.owner-tooltip',
 		defaultMessage: "This instance's content is being shared to other users.",
 	},
+	lockedBadge: { id: 'instance.badge.locked', defaultMessage: 'Locked' },
+	lockedAria: {
+		id: 'instance.badge.locked.aria',
+		defaultMessage: 'Locked instance information',
+	},
+	sharedBadge: { id: 'instance.badge.shared', defaultMessage: 'Shared' },
+	sharedAria: {
+		id: 'instance.badge.shared.aria',
+		defaultMessage: 'Shared instance information',
+	},
+	loaderAndVersionTooltip: {
+		id: 'instance.metadata.loader-and-version',
+		defaultMessage: 'Mod loader and Minecraft version',
+	},
+	totalPlaytimeTooltip: {
+		id: 'instance.metadata.total-playtime',
+		defaultMessage: 'Total playtime',
+	},
+	playtimeHours: {
+		id: 'instance.playtime.hours',
+		defaultMessage: '{count, plural, one {# hour} other {# hours}}',
+	},
+	playtimeMinutes: {
+		id: 'instance.playtime.minutes',
+		defaultMessage: '{count, plural, one {# minute} other {# minutes}}',
+	},
+	playtimeSeconds: {
+		id: 'instance.playtime.seconds',
+		defaultMessage: '{count, plural, one {# second} other {# seconds}}',
+	},
 })
 
 const props = withDefaults(
@@ -379,15 +413,15 @@ const playtimeLabel = computed(() => {
 
 	const hours = Math.floor(seconds / 3600)
 	if (hours >= 1) {
-		return `${hours} hour${hours > 1 ? 's' : ''}`
+		return formatMessage(messages.playtimeHours, { count: hours })
 	}
 
 	const minutes = Math.floor(seconds / 60)
 	if (minutes >= 1) {
-		return `${minutes} minute${minutes > 1 ? 's' : ''}`
+		return formatMessage(messages.playtimeMinutes, { count: minutes })
 	}
 
-	return `${seconds} second${seconds === 1 ? '' : 's'}`
+	return formatMessage(messages.playtimeSeconds, { count: seconds })
 })
 const serverPlayOptions = computed<ButtonMenuOption[]>(() => [
 	{

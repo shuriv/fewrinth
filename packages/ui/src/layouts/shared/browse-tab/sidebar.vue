@@ -171,7 +171,7 @@ function getFilterOpenByDefault(filterId: string): boolean {
 			class="sticky top-0 z-10 mx-1 flex items-center justify-between gap-3 border-0 border-b-[1px] border-solid border-divider bg-bg-raised px-6 py-4"
 		>
 			<h3 class="m-0 text-lg text-contrast">{{ formatMessage(commonMessages.filtersLabel) }}</h3>
-			<IconButton label="Close" @click="closeFiltersMenu">
+			<IconButton :label="formatMessage(commonMessages.closeButton)" @click="closeFiltersMenu">
 				<XIcon />
 			</IconButton>
 		</div>
